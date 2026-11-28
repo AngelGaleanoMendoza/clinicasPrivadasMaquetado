@@ -543,6 +543,7 @@ async function verificarPantalla(db) {
     assert.match(await pagina.locator('#libro-diario-resultados').textContent(),/001-01.*Caja.*1,000\.01/s);
     for(const ancho of [360,430,1280]) {
       await pagina.setViewportSize({width:ancho,height:800});
+      await pagina.waitForTimeout(400);   // el modal entra con una animación que agranda un instante su contenido
       const ajusta = await pagina.locator('.libro-diario').evaluate(n=>n.scrollWidth <= n.clientWidth + 1);
       assert.equal(ajusta,true,`El modal del diario cabe a ${ancho}px`);
     }

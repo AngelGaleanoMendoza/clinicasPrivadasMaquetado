@@ -18,9 +18,10 @@ function extraer(name) {
 
 const ctx = {DOSIS_UNIDADES:['tableta(s)','cápsula(s)','mg','ml'], C:{ventas:[]}};
 vm.createContext(ctx);
+const lineaConst = name => { const m = new RegExp('^const ' + name + ' = .*$', 'm').exec(source); assert(m, 'No se encontró ' + name); return m[0]; };
 vm.runInContext(['fechaLocal','escAttr','_jsArg','_getEdadNum','calcEdad','_mismoDiaOtroMes','_lunesSemanaISO','_fechaAlertaVenc',
   'parseDosisStr','_siguienteNumeroVenta','_agregarFilasBackup','_tablasDesdeBackupV2'].map(extraer).join('\n')
-  + '\nconst _sanitizarUsuarioBackup = u => u;', ctx);
+  + '\n' + lineaConst('_partesNumeroVenta') + '\nconst _sanitizarUsuarioBackup = u => u;', ctx);
 const f = ctx;
 
 // Semana ISO: la semana 1 contiene el 4 de enero.
@@ -65,7 +66,15 @@ for (const nombre of ["O'Malley", 'x\');alert(1);(\'', 'Dr. "Juan" \\ Pérez']) 
 
 // Número de venta: los saldos importados (SI-…) no mueven la secuencia V-.
 ctx.C.ventas = [{numero:'V-000004'}, {numero:'SI-F-2025-889'}, {numero:'V-000010'}];
-assert.equal(f._siguienteNumeroVenta(), 11);
+assert.equal(f._siguienteNumeroVenta(), 'V-000011');
+assert.equal(f._siguienteNumeroVenta([]), 'V-000001', 'Sin ventas empieza en V-000001');
+// La numeración que se continúa es la de la última factura registrada, con su formato.
+assert.equal(f._siguienteNumeroVenta([{id:1,numero:'V-000003'},{id:2,numero:'001234'}]), '001235');
+assert.equal(f._siguienteNumeroVenta([{id:5,numero:'FAC-2026-0099'},{id:2,numero:'FAC-2026-0457'},{id:3,numero:'SI-0990'}]), 'FAC-2026-0458');
+assert.equal(f._siguienteNumeroVenta([{id:1,numero:'0998'},{id:2,numero:'0999'}]), '1000', 'Al pasar de 9999 crece el ancho');
+assert.equal(f._siguienteNumeroVenta([{id:1,numero:'A-7'},{id:2,numero:'A-8'}], ['A-9']), 'A-10', 'Salta los números ya tomados');
+assert.equal(f._siguienteNumeroVenta([{id:9,numero:'SI-77',saldoInicial:true}]), 'V-000001');
+assert.equal(f._siguienteNumeroVenta([{id:1,numero:'12345678901234567890'}]), '12345678901234567891', 'Números largos sin perder precisión');
 
 // Respaldo: compras, ventas, lotes, proveedores y clientes se restauran con sus líneas y pagos.
 const t = f._tablasDesdeBackupV2({datosClinica:{

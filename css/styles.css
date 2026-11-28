@@ -2420,7 +2420,8 @@ body.dark .compra-saldo td{color:#FCD34D}
 .compra-detalle-tabla tfoot td{font-weight:800}
 @media(max-width:600px){
   .compra-linea{grid-template-columns:1fr 1fr;padding:10px}
-  .compra-linea select{grid-column:1/-1}
+  .compra-linea select,.compra-linea>.prod-buscador{grid-column:1/-1}
+  .prod-buscador-lista{min-width:0;max-height:240px}
   .compra-linea-sub{grid-column:1;text-align:left;padding-bottom:0;align-self:center}
   .compra-quitar{grid-column:2;justify-self:end;align-self:center}
   .compra-check{margin-top:0}
@@ -2435,6 +2436,41 @@ body.dark .compra-saldo td{color:#FCD34D}
 .compra-linea.con-lote{grid-template-columns:minmax(0,2fr) minmax(110px,1fr) minmax(76px,.7fr) minmax(96px,.9fr) minmax(84px,.8fr) auto}
 .compra-linea-margen:empty{display:none}
 .venta-numero{font-size:13px;font-weight:700;color:var(--text-light);background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:2px 8px;vertical-align:middle;margin-left:6px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+/* Exportar el control de inventario a Excel (Inventario → Reportes). */
+.ctrl-inv-excel{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 16px;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--bg)}
+.ctrl-inv-excel-info{flex:1 1 260px;min-width:0}
+.ctrl-inv-excel-info strong{display:block;font-size:13.5px}
+.ctrl-inv-excel-info span{display:block;font-size:12px;color:var(--text-light);margin-top:2px;line-height:1.4}
+.ctrl-inv-excel-acciones{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ctrl-inv-excel-acciones input{padding:8px 10px;border:1.5px solid var(--border);border-radius:9px;background:var(--card);color:var(--text);font-family:inherit;font-size:13px;min-width:0}
+.ctrl-inv-excel-acciones .btn{margin:0}
+@media(max-width:600px){
+  .ctrl-inv-excel-acciones{width:100%;display:grid;grid-template-columns:1fr}
+  .ctrl-inv-excel-acciones input{width:100%;min-height:42px}
+  .ctrl-inv-excel-acciones .btn{width:100%;justify-content:center;min-height:40px}
+}
+/* Aviso al editar una venta o una compra. */
+.venta-editando{margin:-6px 0 14px;padding:9px 12px;border-radius:10px;background:#FFFBEB;border:1px solid #FDE68A;color:#92400E;font-size:12.5px;line-height:1.45}
+.venta-editando[hidden]{display:none}
+body.dark .venta-editando{background:rgba(245,158,11,.12);border-color:rgba(245,158,11,.35);color:#FCD34D}
+.compra-linea-margen.compra-linea-aviso{color:#B45309}
+body.dark .compra-linea-margen.compra-linea-aviso{color:#FCD34D}
+
+/* Buscador de productos de cada línea: la lista se abre bajo el campo. */
+.prod-buscador{position:relative;min-width:0;align-self:end}
+.compra-linea .prod-buscador-campo{width:100%;padding-right:10px}
+.prod-buscador-campo::-webkit-search-cancel-button{cursor:pointer}
+.prod-buscador-lista{position:absolute;z-index:40;top:calc(100% + 4px);left:0;width:100%;min-width:min(360px,calc(100vw - 72px));max-height:280px;overflow-y:auto;
+  background:var(--card);border:1.5px solid var(--border);border-radius:12px;box-shadow:0 12px 32px rgba(15,23,42,.18);padding:4px;overscroll-behavior:contain}
+.prod-buscador-lista[hidden]{display:none}
+.prod-buscador-op{display:flex;flex-direction:column;gap:1px;padding:9px 10px;border-radius:8px;cursor:pointer;line-height:1.3}
+.prod-buscador-op:hover,.prod-buscador-op.activo{background:var(--primary-light)}
+.prod-buscador-op.elegido .prod-buscador-nombre::after{content:' ✓';color:var(--primary)}
+.prod-buscador-op.agotado{cursor:not-allowed;opacity:.5}
+.prod-buscador-nombre{font-size:13.5px;font-weight:600;color:var(--text);overflow-wrap:anywhere}
+.prod-buscador-det{font-size:11.5px;color:var(--text-light)}
+.prod-buscador-mas{padding:9px 10px;font-size:12px;color:var(--text-light);line-height:1.4}
 .venta-ganancia{font-size:12.5px!important;color:var(--text-light)}
 .venta-ganancia strong{color:#15803D}
 body.dark .venta-ganancia strong{color:#6EE7B7}
@@ -2549,7 +2585,7 @@ body.dark .bg-cuadre{color:#6EE7B7}
 
 @media(max-width:900px){
   .compra-linea.con-lote{grid-template-columns:1fr 1fr 1fr}
-  .compra-linea.con-lote>select{grid-column:1/-1}
+  .compra-linea.con-lote>select,.compra-linea.con-lote>.prod-buscador{grid-column:1/-1}
   .bg-columnas{grid-template-columns:1fr}
 }
 @media(max-width:600px){

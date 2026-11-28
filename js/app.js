@@ -406,7 +406,7 @@ const fromCompra  = r => ({ id:r.id, proveedorId:r.proveedor_id||null, fecha:r.f
   // Saldo que se debía al migrar (importado de Excel): se paga como cualquier
   // compra al crédito, pero no es una compra del período.
   saldoInicial:r.saldo_inicial===true,
-  items:(r.compra_items||[]).map(i => ({ id:i.id, invId:i.inventario_id||null, lote:i.lote||'', descripcion:i.descripcion||'', cantidad:Number(i.cantidad||0), costo:Number(i.costo_unitario||0),
+  items:(r.compra_items||[]).map(i => ({ id:i.id, invId:i.inventario_id||null, lote:i.lote||'', loteId:i.lote_id||null, descripcion:i.descripcion||'', cantidad:Number(i.cantidad||0), costo:Number(i.costo_unitario||0),
     subtotal:Number(i.subtotal||0), ivaPct:i.iva_pct==null ? null : Number(i.iva_pct), iva:i.iva==null ? null : Number(i.iva) })),
   pagos:(r.compra_pagos||[]).map(p => ({ id:p.id, fecha:p.fecha, monto:Number(p.monto||0), metodoPago:p.metodo_pago||'efectivo', referencia:p.referencia||'', finanzasId:p.finanzas_id||null, creadoPor:p.creado_por||'' }))
     .sort((a, b) => (a.fecha||'').localeCompare(b.fecha||'') || a.id - b.id) });
@@ -421,7 +421,7 @@ const fromVenta   = r => ({ id:r.id, clienteId:r.cliente_id||null, numero:r.nume
   items:(r.venta_items||[]).map(i => ({ id:i.id, invId:i.inventario_id||null, loteId:i.lote_id||null, lote:i.lote||'', descripcion:i.descripcion||'', cantidad:Number(i.cantidad||0),
     precio:Number(i.precio_unitario||0), costo:Number(i.costo_unitario||0), subtotal:Number(i.subtotal||0),
     ivaPct:i.iva_pct == null ? null : Number(i.iva_pct), iva:i.iva == null ? null : Number(i.iva) })),
-  cobros:(r.venta_cobros||[]).map(p => ({ id:p.id, fecha:p.fecha, monto:Number(p.monto||0), metodoPago:p.metodo_pago||'efectivo', referencia:p.referencia||'', finanzasId:p.finanzas_id||null, creadoPor:p.creado_por||'' }))
+  cobros:(r.venta_cobros||[]).map(p => ({ id:p.id, fecha:p.fecha, monto:Number(p.monto||0), metodoPago:p.metodo_pago||'efectivo', referencia:p.referencia||'', recibo:p.numero_recibo||'', finanzasId:p.finanzas_id||null, creadoPor:p.creado_por||'' }))
     .sort((a, b) => (a.fecha||'').localeCompare(b.fecha||'') || a.id - b.id) });
 const fromMov     = r => ({ id:r.id, invId:r.inventario_id, tipo:r.tipo, cantidad:Number(r.cantidad), motivo:r.motivo||null, fecha:r.fecha, referencia:r.referencia||null, notas:r.notas||null,
   costoUnitario:r.costo_unitario == null ? null : Number(r.costo_unitario), valorCosto:r.valor_costo == null ? null : Number(r.valor_costo),
@@ -11745,6 +11745,8 @@ function switchRepTab(tab){
 
 function renderReportesInv(){
   const el=document.getElementById('rep-inv-content'); if(!el) return;
+  const mesExcel=document.getElementById('ctrl-inv-mes');
+  if(mesExcel && !mesExcel.value) { mesExcel.value=hoy().slice(0,7); mesExcel.max=hoy().slice(0,7); }
   const now=new Date();
   let movsFiltro=[], titulo='', rangoLabel='';
 
@@ -12365,6 +12367,122 @@ function _montosCompra(lineas = _lineasCompra) {
   return _montosIvaProductos('compra', lineas, 'costo');
 }
 
+// ── Buscador de productos en las líneas de compra y de venta ──
+// Con cientos de productos una lista desplegable no sirve: se escribe parte
+// del nombre, del código o de la categoría y se elige de los resultados.
+const _BUSCADOR_MAXIMO = 40;
+const _lineasDe = tipo => tipo === 'venta' ? _lineasVenta : _lineasCompra;
+function _htmlBuscadorProducto(tipo, l, i) {
+  const p = C.inv.find(x => x.id === l.invId);
+  const lista = `${tipo}-buscador-lista-${l.id}`;
+  return `<div class="prod-buscador">
+    <input type="search" class="prod-buscador-campo" id="${tipo}-buscador-${l.id}" value="${escAttr(p?.nombre || '')}"
+      placeholder="🔍 Buscar producto o código…" autocomplete="off" spellcheck="false" enterkeyhint="search"
+      role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${lista}" aria-label="Producto ${i + 1}"
+      data-tipo="${tipo}" data-linea="${l.id}" onfocus="this.select(); _abrirBuscadorProducto(this)" oninput="_abrirBuscadorProducto(this)"
+      onkeydown="_teclaBuscadorProducto(event)" onblur="_cerrarBuscadorProducto(this)">
+    <div class="prod-buscador-lista" id="${lista}" role="listbox" aria-label="Productos" hidden></div>
+  </div>`;
+}
+// Ordena primero lo que empieza con lo escrito; en una venta, lo que tiene existencia.
+function _resultadosBuscadorProducto(tipo, texto) {
+  const palabras = _lumiNormal(texto).split(' ').filter(Boolean);
+  const inicio = palabras.join(' ');
+  return C.inv.map(p => ({ p, nombre:_lumiNormal(p.nombre), clave:_lumiNormal(`${p.nombre} ${p.sku || ''} ${p.codigoMinsa || ''} ${p.categoria || ''}`) }))
+    .filter(x => palabras.every(w => x.clave.includes(w)))
+    .sort((a, b) => (tipo === 'venta' ? (b.p.stock > 0) - (a.p.stock > 0) : 0)
+      || (inicio ? (b.nombre.startsWith(inicio) || _lumiNormal(b.p.sku).startsWith(inicio)) - (a.nombre.startsWith(inicio) || _lumiNormal(a.p.sku).startsWith(inicio)) : 0)
+      || a.p.nombre.localeCompare(b.p.nombre, 'es'))
+    .map(x => x.p);
+}
+function _abrirBuscadorProducto(campo) {
+  const tipo = campo.dataset.tipo, id = Number(campo.dataset.linea);
+  const l = _lineasDe(tipo).find(x => x.id === id);
+  const lista = document.getElementById(`${tipo}-buscador-lista-${id}`);
+  if(!l || !lista) return;
+  // En una venta que se está editando, sus propias unidades cuentan como disponibles.
+  const pintar = () => {
+    const actual = C.inv.find(x => x.id === l.invId);
+    const texto = actual && campo.value === actual.nombre ? '' : campo.value;
+    const todos = _resultadosBuscadorProducto(tipo, texto);
+    const vistos = todos.slice(0, _BUSCADOR_MAXIMO);
+    lista.innerHTML = vistos.length ? vistos.map(p => {
+      const agotado = tipo === 'venta' && !(p.stock > 0) && p.id !== l.invId;
+      const detalle = [p.sku, tipo === 'venta' ? (p.stock > 0 ? `${_cant(p.stock)} ${p.unidad}` : 'sin stock') : p.unidad].filter(Boolean);
+      return `<div class="prod-buscador-op${p.id === l.invId ? ' elegido' : ''}${agotado ? ' agotado' : ''}" role="option" id="${tipo}-op-${id}-${p.id}"
+        data-id="${p.id}" aria-selected="false"${agotado ? ' aria-disabled="true"' : ''} onmousedown="event.preventDefault()"
+        onclick="_elegirProductoBuscador('${tipo}',${id},${p.id})">
+        <span class="prod-buscador-nombre">${escAttr(p.nombre)}</span><span class="prod-buscador-det">${detalle.map(escAttr).join(' · ')}</span></div>`;
+    }).join('') + (todos.length > vistos.length ? `<div class="prod-buscador-mas">Hay ${todos.length - vistos.length} más: escribe más letras para encontrarlo.</div>` : '')
+      : `<div class="prod-buscador-mas">Ningún producto coincide con «${escAttr(campo.value.trim())}». Créalo en Inventario con <strong>+ Producto</strong>.</div>`;
+    lista.hidden = false;
+    campo.setAttribute('aria-expanded', 'true');
+    _marcarOpcionBuscador(campo, lista.querySelector('.prod-buscador-op:not(.agotado)'));
+  };
+  if(tipo === 'venta') _conVentaDevuelta(pintar); else pintar();
+}
+function _marcarOpcionBuscador(campo, op) {
+  const lista = document.getElementById(campo.getAttribute('aria-controls'));
+  lista?.querySelectorAll('.prod-buscador-op.activo').forEach(x => { x.classList.remove('activo'); x.setAttribute('aria-selected', 'false'); });
+  if(!op) { campo.removeAttribute('aria-activedescendant'); return; }
+  op.classList.add('activo');
+  op.setAttribute('aria-selected', 'true');
+  campo.setAttribute('aria-activedescendant', op.id);
+  op.scrollIntoView({ block:'nearest' });
+}
+function _teclaBuscadorProducto(e) {
+  const campo = e.target, lista = document.getElementById(campo.getAttribute('aria-controls'));
+  if(!lista) return;
+  if(e.key === 'Escape') {
+    if(!lista.hidden) { e.preventDefault(); e.stopPropagation(); campo.blur(); }
+    return;
+  }
+  if(!['ArrowDown','ArrowUp','Enter'].includes(e.key)) return;
+  if(lista.hidden) { if(e.key !== 'Enter') { e.preventDefault(); _abrirBuscadorProducto(campo); } return; }
+  e.preventDefault();
+  const ops = [...lista.querySelectorAll('.prod-buscador-op:not(.agotado)')];
+  const i = ops.findIndex(x => x.classList.contains('activo'));
+  if(e.key === 'Enter') { if(ops[i]) _elegirProductoBuscador(campo.dataset.tipo, Number(campo.dataset.linea), Number(ops[i].dataset.id)); return; }
+  if(!ops.length) return;
+  _marcarOpcionBuscador(campo, ops[(i + (e.key === 'ArrowDown' ? 1 : -1) + ops.length) % ops.length]);
+}
+// Al salir sin elegir: si lo escrito es exactamente un nombre o un código se
+// toma ese producto; si no, el campo vuelve al producto que ya tenía la línea.
+function _cerrarBuscadorProducto(campo) {
+  setTimeout(() => {
+    if(document.activeElement === campo || !campo.isConnected) return;
+    const tipo = campo.dataset.tipo, id = Number(campo.dataset.linea);
+    const l = _lineasDe(tipo).find(x => x.id === id);
+    const lista = document.getElementById(campo.getAttribute('aria-controls'));
+    if(lista) lista.hidden = true;
+    campo.setAttribute('aria-expanded', 'false');
+    if(!l) return;
+    const texto = _lumiNormal(campo.value);
+    const exacto = texto && C.inv.filter(p => _lumiNormal(p.nombre) === texto || (p.sku && _lumiNormal(p.sku) === texto));
+    if(exacto?.length === 1 && exacto[0].id !== l.invId && !(tipo === 'venta' && !(exacto[0].stock > 0))) {
+      _elegirProductoBuscador(tipo, id, exacto[0].id, false);
+      return;
+    }
+    campo.value = C.inv.find(x => x.id === l.invId)?.nombre || '';
+  }, 160);
+}
+function _elegirProductoBuscador(tipo, lineaId, prodId, enfocar = true) {
+  const p = C.inv.find(x => x.id === prodId);
+  const l = _lineasDe(tipo).find(x => x.id === lineaId);
+  if(!p || !l) return;
+  if(tipo === 'venta' && p.id !== l.invId && !_conVentaDevuelta(() => p.stock > 0)) {
+    toast(`${escAttr(p.nombre)} no tiene existencias para vender.`, 'warning');
+    return;
+  }
+  if(p.id === l.invId) document.getElementById(`${tipo}-buscador-${lineaId}`)?.blur();
+  else if(tipo === 'venta') cambiarLineaVenta(lineaId, 'invId', String(prodId));
+  else cambiarLineaCompra(lineaId, 'invId', String(prodId));
+  if(!enfocar) return;
+  // Se sigue con la cantidad de esa misma línea.
+  const cantidad = document.querySelector(`#${tipo}-lineas [data-cantidad="${lineaId}"]`);
+  if(cantidad) { cantidad.focus(); cantidad.select?.(); }
+}
+
 // ── Proveedores ──
 function renderProveedores() {
   const el = document.getElementById('tabla-proveedores');
@@ -12554,6 +12672,8 @@ function abrirNuevaCompra() {
     openModalCompra(); return;
   }
   if(!C.inv.length) { toast('Primero agrega tus productos con + Producto','warning'); return; }
+  _compraEditando = null;
+  _modoFormularioCompra(null);
   _lineasCompra = [];
   _llenarProveedoresCompra('');
   document.getElementById('compra-fecha').value = hoy();
@@ -12571,6 +12691,59 @@ function abrirNuevaCompra() {
   _ajustarCondicionCompra();
   _ajustarIvaCompra();
   agregarLineaCompra();
+  openModalOverlay('modal-compra');
+}
+
+function _modoFormularioCompra(c) {
+  document.getElementById('compra-titulo').textContent = c ? `✏️ Editar compra a ${_nombreProveedor(c.proveedorId)}` : '🛒 Nueva compra';
+  const nota = document.getElementById('compra-editando');
+  nota.hidden = !c;
+  nota.textContent = c ? 'Al guardar se corrigen las existencias, los lotes, el costo promedio y los pagos en Finanzas. Lo que ya se vendió de un lote no se puede quitar.' : '';
+  document.getElementById('btn-guardar-compra').textContent = c ? '💾 Guardar cambios' : '🛒 Registrar compra';
+}
+
+// ── Edición de una compra ──
+let _compraEditando = null;
+async function abrirEditarCompra(id) {
+  if(!_exigeClinica()) return;
+  const c = C.comp.find(x => x.id === id);
+  if(!c || c.estado === 'anulada') return;
+  if(!_comprasDisponibles) { toast('Falta ejecutar migracion_compras_proveedores.sql en Supabase para editar compras.','error'); return; }
+  if(c.saldoInicial) { toast('Los saldos iniciales importados no se editan: solo se pagan.','warning'); return; }
+  if(c.finanzasId) { toast('Esta compra se registró con una versión anterior del sistema: para corregirla, anúlala y regístrala de nuevo.','warning'); return; }
+  if(!c.items.length || c.items.some(i => !i.invId || !C.inv.some(p => p.id === i.invId))) {
+    toast('Uno de los productos de esta compra ya no existe en Inventario: no se puede editar. Si hace falta, anúlala y regístrala de nuevo.','error'); return;
+  }
+  const cerrado = await _cierreAprobadoDesde(c.fecha);
+  if(cerrado) { toast(`El inventario de ${cerrado} ya tiene el cierre aprobado: esta compra no se puede editar.`,'error'); return; }
+  closeModal('modal-compra-detalle');
+  _compraEditando = c;
+  _modoFormularioCompra(c);
+  _llenarProveedoresCompra(String(c.proveedorId || ''));
+  document.getElementById('compra-fecha').value = c.fecha;
+  document.getElementById('compra-numero').value = c.numeroFactura || '';
+  document.getElementById('compra-condicion').value = c.condicion === 'credito' ? 'credito' : 'contado';
+  document.getElementById('compra-vencimiento').value = c.vencimiento || '';
+  document.getElementById('compra-metodo').value = c.metodoPago in _METODOS_PAGO ? c.metodoPago : (c.pagos[0]?.metodoPago in _METODOS_PAGO ? c.pagos[0].metodoPago : 'efectivo');
+  document.getElementById('compra-gasto').checked = c.pagos.some(p => p.finanzasId);
+  // Una compra siempre lleva el tratamiento del IVA: sin IVA es "manual, todo exento".
+  const iva = _modoIvaDocumento(c);
+  const modo = iva.modo === 'sin' ? 'manual' : iva.modo;
+  document.getElementById('compra-con-iva').checked = modo === 'todos';
+  document.getElementById('compra-iva-manual').checked = modo === 'manual';
+  document.getElementById('compra-iva-pct').value = iva.pct;
+  document.getElementById('compra-retencion-ir-2').checked = c.retencionIr2 != null;
+  document.getElementById('compra-retencion-ir-1').checked = c.retencionIr1 != null;
+  document.getElementById('compra-notas').value = c.notas || '';
+  _lineasCompra = c.items.map(i => {
+    const lote = (i.loteId && C.lotes.find(l => l.id === i.loteId))
+      || C.lotes.find(l => l.compraId === c.id && l.invId === i.invId && l.lote === i.lote) || null;
+    return { id:++_lineaCompraSec, invId:i.invId, cantidad:i.cantidad, costo:i.costo, lote:i.lote || lote?.lote || '',
+      conIva:modo === 'manual' ? (i.ivaPct == null ? (iva.modo === 'sin' ? false : null) : i.ivaPct > 0) : null,
+      itemId:i.id, loteId:lote?.id || null, loteOriginal:lote?.lote || i.lote || '', invOriginal:i.invId };
+  });
+  _ajustarCondicionCompra();
+  _ajustarIvaCompra();
   openModalOverlay('modal-compra');
 }
 
@@ -12605,18 +12778,15 @@ const _comprasConLotes = () => esEmpresaMedica() && _contabilidadDisponible;
 
 function _pintarLineasCompra() {
   const cont = document.getElementById('compra-lineas');
-  const opciones = [...C.inv].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   const conLotes = _comprasConLotes();
   const manual = _modoIvaProductos('compra') === 'manual';
   cont.innerHTML = _lineasCompra.map((l, i) => {
     const p = C.inv.find(x => x.id === l.invId);
+    const consumido = _consumoLoteCompra(l);
     return `<div class="compra-linea${conLotes ? ' con-lote' : ''}">
-      <select aria-label="Producto ${i + 1}" onchange="cambiarLineaCompra(${l.id},'invId',this.value)">
-        <option value="">Producto…</option>
-        ${opciones.map(o => `<option value="${o.id}"${o.id === l.invId ? ' selected' : ''}>${escAttr(o.nombre)} (${escAttr(o.unidad)})</option>`).join('')}
-      </select>
+      ${_htmlBuscadorProducto('compra', l, i)}
       ${conLotes ? `<label class="compra-campo compra-campo-lote"><span>Lote</span><input type="text" maxlength="60" placeholder="Automático" value="${escAttr(l.lote || '')}" oninput="cambiarLineaCompra(${l.id},'lote',this.value)"></label>` : ''}
-      <label class="compra-campo"><span>Cantidad</span><input type="number" min="0" step="any" value="${l.cantidad ?? ''}" oninput="cambiarLineaCompra(${l.id},'cantidad',this.value)"></label>
+      <label class="compra-campo"><span>Cantidad${p ? ' (' + escAttr(p.unidad) + ')' : ''}</span><input type="number" min="0" step="any" inputmode="decimal" data-cantidad="${l.id}" value="${l.cantidad ?? ''}" oninput="cambiarLineaCompra(${l.id},'cantidad',this.value)"></label>
       <label class="compra-campo"><span>Costo sin IVA</span><input type="number" min="0" step="0.01" placeholder="0.00" value="${l.costo ?? ''}" oninput="cambiarLineaCompra(${l.id},'costo',this.value)"></label>
       <div class="compra-linea-sub" id="compra-sub-${l.id}"></div>
       <button type="button" class="btn btn-secondary btn-sm compra-quitar" onclick="quitarLineaCompra(${l.id})" aria-label="Quitar producto">✕</button>
@@ -12628,9 +12798,16 @@ function _pintarLineasCompra() {
         </select>
       </label>` : ''}
       ${p && p.precio > 0 && l.costo != null ? `<div class="compra-linea-margen${l.costo > p.precio ? ' prod-margen-neg' : ''}">Lo vendes a ${fmtC(p.precio)} · margen ${_pctMargen(l.costo, p.precio)}</div>` : ''}
+      ${consumido > 0 ? `<div class="compra-linea-margen compra-linea-aviso">Del lote ${escAttr(l.loteOriginal || '')} ya salieron ${_cant(consumido)} ${escAttr(p?.unidad || '')}: la cantidad no puede bajar de ${_cant(consumido)} ni cambiar de producto.</div>` : ''}
     </div>`;
   }).join('');
   _totalCompra();
+}
+// Unidades que ya salieron del lote que creó esta línea (al editar una compra).
+function _consumoLoteCompra(l) {
+  if(!l.loteId) return 0;
+  const lote = C.lotes.find(x => x.id === l.loteId);
+  return lote ? Math.max(0, _r4(lote.inicial - lote.disponible)) : 0;
 }
 
 function _retencionesCompraFormulario(subtotal) {
@@ -12709,6 +12886,12 @@ async function guardarCompra() {
   const metodo = credito ? 'credito' : document.getElementById('compra-metodo').value;
   const anotarGasto = !credito && (esEmpresaMedica() || document.getElementById('compra-gasto').checked);
   const proveedor = _nombreProveedor(proveedorId);
+  const notas = document.getElementById('compra-notas').value.trim() || null;
+  if(_compraEditando) {
+    await _guardarEdicionCompra(_compraEditando, { proveedorId, proveedor, fecha, numero, credito, vencimiento, metodo, anotarGasto, notas,
+      lineas, modoIva, aplicaIva, montos:{ subtotal, iva, pct, total, detalle }, retenciones, conRetenciones, neto });
+    return;
+  }
   const btn = document.getElementById('btn-guardar-compra');
   btn.disabled = true;
   setLoading(true);
@@ -12790,6 +12973,214 @@ async function _registrarPagoProveedor({ compraId, proveedor, numero, fecha, mon
   if(rf.error) return 'el gasto en Finanzas';
   await sb.from('compra_pagos').update({ finanzas_id:rf.data.id }).eq('id', rp.data.id);
   return '';
+}
+const _motivoCompra = (proveedor, numero) => `Compra a ${proveedor}${numero ? ' · Fact. ' + numero : ''}`;
+const _descripcionPagoCompra = (proveedor, numero) => `Pago a ${proveedor}${numero ? ' (fact. ' + numero + ')' : ''}`;
+
+// Valida que la compra se pueda cambiar así. Devuelve el motivo o ''.
+function _problemaEdicionCompra(c, lineas, fecha) {
+  const conservadas = new Set(lineas.filter(l => l.itemId).map(l => l.itemId));
+  for(const l of lineas.filter(l => l.loteId)) {
+    const consumido = _consumoLoteCompra(l);
+    if(!consumido) continue;
+    const nombre = l.loteOriginal || 'de esta compra';
+    if(l.invId !== l.invOriginal) return `Del lote ${nombre} ya salieron ${_cant(consumido)} unidades: esa línea no puede cambiar de producto.`;
+    if(l.cantidad < consumido) return `Del lote ${nombre} ya salieron ${_cant(consumido)} unidades: la cantidad no puede bajar de ${_cant(consumido)}.`;
+  }
+  for(const i of c.items.filter(i => !conservadas.has(i.id))) {
+    const lote = i.loteId && C.lotes.find(l => l.id === i.loteId);
+    if(lote && lote.disponible < lote.inicial)
+      return `Del lote ${lote.lote} ya salieron ${_cant(_r4(lote.inicial - lote.disponible))} unidades: no se puede quitar ${i.descripcion} de la compra.`;
+  }
+  // Un lote no puede llegar después de haberse vendido.
+  const lotes = new Set(lineas.filter(l => l.loteId && l.invId === l.invOriginal).map(l => l.loteId));
+  if(fecha > c.fecha) {
+    const venta = C.ventas.filter(v => v.estado !== 'anulada' && v.fecha < fecha && v.items.some(i => lotes.has(i.loteId)))
+      .sort((a, b) => a.fecha.localeCompare(b.fecha))[0];
+    if(venta) return `Un lote de esta compra se vendió el ${formatFecha(venta.fecha)} (venta ${venta.numero}): la compra no puede tener una fecha posterior.`;
+  }
+  // Lo que entró y ya salió no puede desaparecer de la existencia.
+  const antes = new Map(), despues = new Map();
+  c.items.forEach(i => antes.set(i.invId, _r4((antes.get(i.invId) || 0) + i.cantidad)));
+  lineas.forEach(l => despues.set(l.invId, _r4((despues.get(l.invId) || 0) + l.cantidad)));
+  for(const [invId, q] of antes) {
+    const p = C.inv.find(x => x.id === invId);
+    if(p && _r4(p.stock - q + (despues.get(invId) || 0)) < 0)
+      return `Ya salió parte de lo que entró de ${p.nombre}: la cantidad no puede bajar de ${_cant(_r4(q - p.stock))} ${p.unidad}.`;
+  }
+  return '';
+}
+
+// Guarda los cambios de una compra sin anularla: cabecera, líneas, lotes,
+// existencias, costo promedio, movimientos y pagos quedan como si se hubiera
+// registrado así. De contado el pago se rehace por el nuevo neto; al crédito
+// los pagos se conservan y el neto no puede quedar por debajo de lo pagado.
+async function _guardarEdicionCompra(c, { proveedorId, proveedor, fecha, numero, credito, vencimiento, metodo, anotarGasto, notas,
+  lineas, modoIva, aplicaIva, montos, retenciones, conRetenciones, neto }) {
+  const { subtotal, iva, pct, total, detalle } = montos;
+  const problema = _problemaEdicionCompra(c, lineas, fecha);
+  if(problema) { toast(escAttr(problema),'error'); return; }
+  const eraContado = c.condicion !== 'credito';
+  const conservados = eraContado ? [] : c.pagos;
+  const pagadoConservado = _r2(conservados.reduce((s, p) => s + p.monto, 0));
+  if(pagadoConservado > neto) { toast(`Ya se pagaron ${fmtC(pagadoConservado)} de esta compra: el neto a pagar no puede quedar por debajo de eso.`,'error'); return; }
+  const primerPago = conservados.map(p => p.fecha).sort()[0];
+  if(primerPago && primerPago < fecha) { toast(`La compra tiene un pago del ${formatFecha(primerPago)}: su fecha no puede ser posterior a ese pago.`,'error'); return; }
+  const cerrado = await _cierreAprobadoDesde(c.fecha, fecha);
+  if(cerrado) { toast(`El inventario de ${cerrado} ya tiene el cierre aprobado: esta compra no se puede cambiar a esa fecha.`,'error'); return; }
+  if(eraContado && credito && c.pagos.length) {
+    const ok = await customConfirm({ icon:'📆', title:'Pasar la compra a crédito',
+      msg:`El pago de contado (${fmtC(_pagadoCompra(c))}) se quitará de Finanzas y la compra quedará por pagar.`, okText:'Pasar a crédito', danger:false });
+    if(!ok) return;
+  }
+  const conLotes = _comprasConLotes();
+  const btn = document.getElementById('btn-guardar-compra');
+  btn.disabled = true;
+  setLoading(true);
+  const avisos = [];
+  const cabeceraAnterior = { proveedor_id:c.proveedorId, fecha:c.fecha, numero_factura:c.numeroFactura || null, metodo_pago:c.metodoPago,
+    subtotal:c.subtotal, iva:c.iva, iva_pct:c.ivaPct, total:c.total, condicion:c.condicion, vencimiento:c.vencimiento, notas:c.notas || null,
+    ...(_tieneRetencionesCompra(c) ? { retencion_ir_2:c.retencionIr2, retencion_ir_1:c.retencionIr1 } : {}) };
+  let cabeceraCambiada = false, terminado = false, lotesNuevos = [];
+  const deshacerLotesNuevos = async () => { for(const l of lotesNuevos) await sb.from('inventario_lotes').delete().eq('id', l.id); };
+  try {
+    if(aplicaIva) _validarTasaIvaProductos('compra', modoIva);
+    const guardaIva = await _esquemaIvaProductos('compra_items', modoIva);
+    const ru = await sb.from('compras').update({ proveedor_id:proveedorId, fecha, numero_factura:numero, metodo_pago:credito ? 'credito' : metodo,
+      subtotal, iva, iva_pct:aplicaIva ? pct : 0, total, condicion:credito ? 'credito' : 'contado', vencimiento, notas,
+      ...(conRetenciones || _tieneRetencionesCompra(c) ? { retencion_ir_2:retenciones.retencionIr2, retencion_ir_1:retenciones.retencionIr1 } : {}) }).eq('id', c.id);
+    if(ru.error && ['retencion_ir_2','retencion_ir_1'].some(col => _faltaColumna(ru.error, col)))
+      throw new Error('Ejecuta migracion_retenciones_compras.sql en Supabase para guardar esta factura con sus retenciones.');
+    if(ru.error) throw new Error(ru.error.message);
+    cabeceraCambiada = true;
+    // Lotes: la línea que conserva su producto conserva su lote; las demás crean uno.
+    const reusa = l => conLotes && l.loteId && l.invId === l.invOriginal && C.lotes.some(x => x.id === l.loteId);
+    if(conLotes) {
+      const usados = new Set(C.lotes.filter(x => x.compraId === c.id).map(x => x.lote.toLowerCase()));
+      let n = 1;
+      const nuevas = lineas.filter(l => !reusa(l)).map(l => {
+        let lote = String(l.lote || '').trim();
+        if(!lote || (l.loteId && lote === l.loteOriginal)) { do { lote = `C${c.id}-${n++}`; } while(usados.has(lote.toLowerCase())); }
+        usados.add(lote.toLowerCase());
+        return { ...l, lote };
+      });
+      if(nuevas.length) {
+        const creados = await _crearLotesCompra(c.id, proveedorId, fecha, nuevas);
+        if(!creados || creados.some(x => !x)) { lotesNuevos = (creados || []).filter(Boolean); throw new Error('no se pudieron crear los lotes nuevos.'); }
+        lotesNuevos = creados;
+        nuevas.forEach((l, i) => { const x = lineas.find(y => y.id === l.id); x.loteNuevo = creados[i]; });
+      }
+    }
+    const items = lineas.map(l => {
+      const p = C.inv.find(x => x.id === l.invId);
+      const impuesto = detalle.get(l.id);
+      const lote = l.loteNuevo || (reusa(l) ? { id:l.loteId, lote:String(l.lote || '').trim() || l.loteOriginal } : null);
+      return { compra_id:c.id, clinica_id:currentClinicaId, inventario_id:l.invId, descripcion:p?.nombre || 'Producto',
+        cantidad:l.cantidad, costo_unitario:l.costo, subtotal:impuesto.subtotal,
+        ...(guardaIva ? { iva_pct:impuesto.pct, iva:impuesto.iva } : {}),
+        ...(lote ? { lote:lote.lote, lote_id:lote.id } : {}) };
+    });
+    const ri = await sb.from('compra_items').insert(items).select('id');
+    if(ri.error) throw new Error(ri.error.message);
+    const rd = await sb.from('compra_items').delete().in('id', c.items.map(i => i.id));
+    if(rd.error) {
+      const nuevos = (ri.data || []).map(x => x.id);
+      if(nuevos.length) await sb.from('compra_items').delete().in('id', nuevos);
+      throw new Error(rd.error.message);
+    }
+    terminado = true;
+    // Los lotes que se conservan toman la nueva cantidad (menos lo ya vendido) y el nuevo costo.
+    if(conLotes) {
+      const conservadosLote = new Set();
+      for(const l of lineas.filter(reusa)) {
+        conservadosLote.add(l.loteId);
+        const { error } = await sb.from('inventario_lotes').update({ lote:String(l.lote || '').trim() || l.loteOriginal, proveedor_id:proveedorId,
+          fecha_ingreso:fecha, cantidad_inicial:l.cantidad, cantidad_disponible:Math.max(0, _r4(l.cantidad - _consumoLoteCompra(l))), costo_unitario:l.costo }).eq('id', l.loteId);
+        if(error) { avisos.push('los lotes'); break; }
+      }
+      for(const l of C.lotes.filter(x => x.compraId === c.id && !conservadosLote.has(x.id))) {
+        if(l.disponible < l.inicial) { avisos.push(`el lote ${l.lote} (ya tiene salidas)`); continue; }
+        const { error } = await sb.from('inventario_lotes').delete().eq('id', l.id);
+        if(error) { avisos.push('los lotes'); break; }
+      }
+    }
+    // Existencias y costo promedio: se quita lo que entró antes y entra lo nuevo.
+    const productos = new Set([...c.items.map(i => i.invId), ...lineas.map(l => l.invId)]);
+    for(const invId of productos) {
+      const p = C.inv.find(x => x.id === invId);
+      if(!p) continue;
+      const viejos = c.items.filter(i => i.invId === invId), nuevos = lineas.filter(l => l.invId === invId);
+      const cantAntes = _r4(viejos.reduce((s, i) => s + i.cantidad, 0)), valorAntes = viejos.reduce((s, i) => s + i.cantidad * i.costo, 0);
+      let stock = Math.max(0, _r4(p.stock - cantAntes)), costo = p.costo;
+      if(cantAntes && stock > 0 && p.costo != null) { const previo = (p.stock * p.costo - valorAntes) / stock; if(previo >= 0) costo = previo; }
+      for(const l of nuevos) { costo = _costoPromedio(stock, costo, l.cantidad, l.costo); stock = _r4(stock + l.cantidad); }
+      const { error } = await sb.from('inventario').update({ stock_actual:stock, costo_unitario:costo == null ? null : _r4(costo) }).eq('id', invId);
+      if(error) avisos.push(p.nombre);
+    }
+    // Movimientos: las entradas anteriores se reemplazan por las nuevas.
+    const motivoAnterior = _motivoCompra(_nombreProveedor(c.proveedorId), c.numeroFactura);
+    const tomados = new Set();
+    const ops = [];
+    for(const i of c.items) {
+      const m = C.mov.find(x => !tomados.has(x.id) && x.tipo === 'entrada' && x.invId === i.invId && x.fecha === c.fecha
+        && x.motivo === motivoAnterior && Math.abs(x.cantidad - i.cantidad) < 0.0005);
+      if(m) { tomados.add(m.id); ops.push(sb.from('inventario_movimientos').delete().eq('id', m.id)); }
+      else ops.push(sb.from('inventario_movimientos').insert({ inventario_id:i.invId, clinica_id:currentClinicaId, tipo:'salida', cantidad:i.cantidad,
+        motivo:`Corrección de compra${c.numeroFactura ? ' · Fact. ' + c.numeroFactura : ''}`, fecha:c.fecha }));
+    }
+    const motivo = _motivoCompra(proveedor, numero);
+    ops.push(sb.from('inventario_movimientos').insert(lineas.map(l => ({ inventario_id:l.invId, clinica_id:currentClinicaId, tipo:'entrada', cantidad:l.cantidad, motivo, fecha }))));
+    if((await Promise.all(ops)).some(r => r.error)) avisos.push('el historial de movimientos');
+    // Pagos.
+    const descripcion = _descripcionPagoCompra(proveedor, numero);
+    const quitarPago = async p => {
+      if(p.finanzasId) { const { error } = await sb.from('finanzas').delete().eq('id', p.finanzasId); if(error) return false; }
+      return !(await sb.from('compra_pagos').delete().eq('id', p.id)).error;
+    };
+    if(!credito && eraContado && c.pagos.length === 1 && neto > 0) {
+      const p = c.pagos[0];
+      const rp = await sb.from('compra_pagos').update({ fecha, monto:neto, metodo_pago:metodo }).eq('id', p.id);
+      let rf = { error:null };
+      if(p.finanzasId && anotarGasto) rf = await sb.from('finanzas').update({ fecha, monto:neto, metodo_pago:metodo, descripcion }).eq('id', p.finanzasId);
+      else if(p.finanzasId) {
+        rf = await sb.from('finanzas').delete().eq('id', p.finanzasId);
+        if(!rf.error) await sb.from('compra_pagos').update({ finanzas_id:null }).eq('id', p.id);
+      } else if(anotarGasto) {
+        const nuevo = await sb.from('finanzas').insert({ clinica_id:currentClinicaId, tipo:'egreso', categoria:'compras', descripcion, monto:neto, fecha,
+          metodo_pago:metodo, referencia:`COMPRA-${c.id}`, creado_por:currentUser?.name || null }).select('id').single();
+        rf = nuevo;
+        if(!nuevo.error) await sb.from('compra_pagos').update({ finanzas_id:nuevo.data.id }).eq('id', p.id);
+      }
+      if(rp.error || rf.error) avisos.push('el pago en Finanzas');
+    } else {
+      if(eraContado) for(const p of c.pagos) if(!(await quitarPago(p))) { avisos.push('el pago anterior en Finanzas'); break; }
+      const pendiente = _r2(neto - pagadoConservado);
+      if(!credito && pendiente > 0) {
+        const aviso = await _registrarPagoProveedor({ compraId:c.id, proveedor, numero, fecha, monto:pendiente, metodo, referencia:null, anotarGasto });
+        if(aviso) avisos.push(aviso);
+      }
+    }
+    if(proveedorId !== c.proveedorId || (numero || '') !== (c.numeroFactura || '')) {
+      for(const p of conservados.filter(p => p.finanzasId)) {
+        const { error } = await sb.from('finanzas').update({ descripcion }).eq('id', p.finanzasId);
+        if(error) { avisos.push('la descripción de los pagos en Finanzas'); break; }
+      }
+    }
+    _compraEditando = null;
+    closeModal('modal-compra');
+    toast(avisos.length ? `Compra guardada, pero no se pudo actualizar: ${avisos.map(escAttr).join(', ')}. Revisa Inventario y Finanzas.`
+      : `Compra actualizada ✅ · ${fmtC(neto)}${credito ? ' · por pagar ' + fmtC(_r2(neto - pagadoConservado)) : ''}`, avisos.length ? 'warning' : 'success');
+  } catch(e) {
+    if(!terminado) {
+      await deshacerLotesNuevos();
+      if(cabeceraCambiada) await sb.from('compras').update(cabeceraAnterior).eq('id', c.id);
+    }
+    toast('No se pudieron guardar los cambios: ' + escAttr(e.message || e) + (terminado ? ' Revisa Inventario y Finanzas.' : ' La compra quedó como estaba.'),'error');
+  } finally {
+    btn.disabled = false;
+    await loadAll(); renderInventario(); setLoading(false);
+    if(_compraEditando) _compraEditando = C.comp.find(x => x.id === c.id) || null;
+  }
 }
 
 // ── Reportes de compras (PDF) ──
@@ -12998,6 +13389,7 @@ function verCompra(id) {
   document.getElementById('compra-detalle-acciones').innerHTML = `
     <button class="btn btn-secondary" onclick="closeModal('modal-compra-detalle')">Cerrar</button>
     <button class="btn btn-secondary" onclick="imprimirCompra(${c.id})">🖨️ Imprimir</button>
+    ${c.estado !== 'anulada' && !c.saldoInicial && !c.finanzasId && _comprasDisponibles ? `<button class="btn btn-secondary" onclick="abrirEditarCompra(${c.id})">✏️ Editar</button>` : ''}
     ${c.estado !== 'anulada' ? `<button class="btn btn-danger" onclick="anularCompra(${c.id})">❌ Anular</button>` : ''}
     ${saldo > 0 ? `<button class="btn btn-primary" onclick="abrirPagoCompra(${c.id})">💵 Registrar pago</button>` : ''}`;
   openModalOverlay('modal-compra-detalle');
@@ -13070,8 +13462,9 @@ async function anularCompra(id) {
 // - el costo de cada venta es el del lote del que salió (o el costo promedio
 //   si el producto tenía existencia anterior sin lote), y queda guardado en
 //   la venta para que su ganancia no cambie después.
-// Las ventas no se editan: se anulan, y la anulación devuelve el stock a sus
-// lotes y borra de Finanzas lo cobrado.
+// Una venta se corrige con «Editar» (ajusta lotes, stock y cobros por
+// diferencia) o se anula: la anulación devuelve el stock a sus lotes y borra
+// de Finanzas lo cobrado.
 let _contabilidadDisponible = true;
 let contTab = 'resumen', contPeriodo = 'mes', ventasFiltro = 'todas';
 let editingClienteComId = null, _clienteDesdeVenta = false;
@@ -13752,20 +14145,46 @@ function _ajustarIvaVenta(cambio) {
 function _montosVenta() {
   return _montosIvaProductos('venta',_lineasVenta,'precio');
 }
-function _siguienteNumeroVenta() {
-  // Solo cuentan los números propios (V-000123): los saldos importados llevan
-  // el documento del sistema anterior (SI-…) y no deben mover la secuencia.
-  return C.ventas.reduce((m, v) => /^V-\d+$/.test(v.numero) ? Math.max(m, Number(v.numero.slice(2))) : m, 0) + 1;
+// El número de la venta es el de la factura de la empresa: se escribe a mano o
+// se acepta el que se propone, que continúa la última numeración usada
+// (FAC-0457 → FAC-0458; 001234 → 001235). Sin ventas propias empieza en
+// V-000001. Los saldos importados (SI-…) llevan el documento del sistema
+// anterior y no mueven la secuencia.
+const _partesNumeroVenta = n => /^(.*?)(\d+)(\D*)$/.exec(String(n ?? '').trim());
+function _siguienteNumeroVenta(ventas = C.ventas, ocupados = []) {
+  const propias = ventas.filter(v => !v.saldoInicial && !/^SI-/i.test(v.numero || '') && _partesNumeroVenta(v.numero));
+  const ultima = propias.reduce((m, v) => !m || (v.id ?? 0) >= (m.id ?? 0) ? v : m, null);
+  const [, prefijo, , sufijo] = ultima ? _partesNumeroVenta(ultima.numero) : [null, 'V-', '', ''];
+  const misma = propias.map(v => _partesNumeroVenta(v.numero))
+    .filter(p => p[1].toLowerCase() === prefijo.toLowerCase() && p[3].toLowerCase() === sufijo.toLowerCase());
+  let n = misma.reduce((m, p) => BigInt(p[2]) > m ? BigInt(p[2]) : m, 0n) + 1n;
+  const ancho = misma.reduce((m, p) => Math.max(m, p[2].length), ultima ? 1 : 6);
+  const usados = new Set([...ventas.map(v => v.numero), ...ocupados].map(x => String(x || '').trim().toLowerCase()));
+  let numero;
+  do { numero = prefijo + String(n++).padStart(ancho, '0') + sufijo; } while(usados.has(numero.toLowerCase()));
+  return numero;
 }
-const _formatoNumeroVenta = n => 'V-' + String(n).padStart(6, '0');
+// Devuelve el número limpio o lanza un error con el motivo.
+function _validarNumeroVenta(numero, ventaId = null) {
+  if(!numero) throw new Error('Escribe el número de factura de la venta.');
+  if(numero.length > 40 || /[<>\u0000-\u001f]/.test(numero)) throw new Error('El número de factura no puede llevar los signos < o > y admite hasta 40 caracteres.');
+  if(/^SI-/i.test(numero)) throw new Error('Los números que empiezan con SI- se reservan para los saldos iniciales importados.');
+  const otra = C.ventas.find(v => v.id !== ventaId && String(v.numero).trim().toLowerCase() === numero.toLowerCase());
+  if(otra) throw new Error(`Ya existe la venta ${otra.numero} (${formatFecha(otra.fecha)}${otra.estado === 'anulada' ? ', anulada' : ''}). Revisa el número de factura.`);
+  return numero;
+}
+let _numeroVentaPropuesto = '';
 
 function abrirNuevaVenta(clienteId = null) {
   if(!_exigeClinica()) return;
   if(!_contabilidadDisponible) { toast('Falta ejecutar migracion_contabilidad.sql en Supabase para registrar ventas.','error'); return; }
   if(!C.inv.length) { toast('Primero agrega tus productos en Inventario','warning'); return; }
+  _ventaEditando = null;
   _lineasVenta = [];
+  _modoFormularioVenta(null);
   _llenarSelectClientes(document.getElementById('venta-cliente'), clienteId ? String(clienteId) : '', '<option value="">Venta de mostrador (sin cliente)</option>');
-  document.getElementById('venta-numero-sig').textContent = _formatoNumeroVenta(_siguienteNumeroVenta());
+  _numeroVentaPropuesto = _siguienteNumeroVenta();
+  document.getElementById('venta-numero').value = _numeroVentaPropuesto;
   document.getElementById('venta-fecha').value = hoy();
   document.getElementById('venta-condicion').value = 'contado';
   document.getElementById('venta-vencimiento').value = '';
@@ -13777,6 +14196,79 @@ function abrirNuevaVenta(clienteId = null) {
   document.getElementById('venta-notas').value = '';
   _ajustarCondicionVenta();
   agregarLineaVenta();
+  _ajustarIvaVenta();
+  openModalOverlay('modal-venta');
+}
+function _modoFormularioVenta(v) {
+  document.getElementById('venta-titulo').textContent = v ? `✏️ Editar venta ${v.numero}` : '🧾 Nueva venta';
+  const nota = document.getElementById('venta-editando');
+  nota.hidden = !v;
+  nota.textContent = v ? 'Al guardar se corrigen el inventario (lotes y existencias) y los cobros en Finanzas. Los productos que ya tenía la venta cuentan como disponibles.' : '';
+  document.getElementById('venta-numero-ayuda').textContent = v ? 'Puedes corregir el número de factura.' : 'Se propone el siguiente número; escríbelo como está en tu factura.';
+  document.getElementById('btn-guardar-venta').textContent = v ? '💾 Guardar cambios' : '🧾 Registrar venta';
+}
+// El IVA con que se guardó cada línea decide cómo se vuelve a abrir el formulario.
+function _modoIvaDocumento(doc) {
+  const items = doc.items || [];
+  if(items.length && items.every(i => i.ivaPct != null)) {
+    const gravados = items.filter(i => i.ivaPct > 0);
+    const pct = gravados[0]?.ivaPct || doc.ivaPct || 15;
+    if(!gravados.length) return { modo:'sin', pct:doc.ivaPct || 15 };
+    return { modo:gravados.length === items.length && gravados.every(i => i.ivaPct === pct) ? 'todos' : 'manual', pct };
+  }
+  return doc.iva > 0 ? { modo:'todos', pct:doc.ivaPct || 15 } : { modo:'sin', pct:doc.ivaPct || 15 };
+}
+// Mes con el cierre de inventario aprobado en el Informe maestro (o posterior a
+// la fecha): lo que ya se cerró no se cambia. Sin la tabla no hay cierres.
+async function _cierreAprobadoDesde(...fechas) {
+  const desde = fechas.filter(Boolean).sort()[0];
+  if(!desde || typeof sb === 'undefined') return null;
+  try {
+    const { data, error } = await sb.from('cierres_maestro').select('mes').eq('clinica_id', currentClinicaId)
+      .gte('mes', desde.slice(0, 7) + '-01').order('mes').limit(1);
+    if(error || !Array.isArray(data) || !data.length) return null;
+    return new Date(data[0].mes.slice(0, 10) + 'T12:00:00').toLocaleDateString('es-NI', { month:'long', year:'numeric' });
+  } catch(e) { return null; }
+}
+
+async function abrirEditarVenta(id) {
+  if(!_exigeClinica()) return;
+  const v = C.ventas.find(x => x.id === id);
+  if(!v || v.estado === 'anulada') return;
+  if(v.saldoInicial) { toast('Los saldos iniciales importados no se editan: solo se cobran.','warning'); return; }
+  if(v.items.some(i => !i.invId || !C.inv.some(p => p.id === i.invId))) {
+    toast('Uno de los productos de esta venta ya no existe en Inventario: no se puede editar. Si hace falta, anúlala y regístrala de nuevo.','error'); return;
+  }
+  const cerrado = await _cierreAprobadoDesde(v.fecha);
+  if(cerrado) { toast(`El inventario de ${cerrado} ya tiene el cierre aprobado: esta venta no se puede editar.`,'error'); return; }
+  closeModal('modal-venta-detalle');
+  _ventaEditando = v;
+  _modoFormularioVenta(v);
+  _llenarSelectClientes(document.getElementById('venta-cliente'), v.clienteId ? String(v.clienteId) : '', '<option value="">Venta de mostrador (sin cliente)</option>');
+  _numeroVentaPropuesto = '';
+  document.getElementById('venta-numero').value = v.numero;
+  document.getElementById('venta-fecha').value = v.fecha;
+  document.getElementById('venta-condicion').value = v.condicion === 'credito' ? 'credito' : 'contado';
+  document.getElementById('venta-vencimiento').value = v.vencimiento || '';
+  document.getElementById('venta-metodo').value = v.cobros[0]?.metodoPago in _METODOS_PAGO ? v.cobros[0].metodoPago : 'efectivo';
+  const iva = _modoIvaDocumento(v);
+  document.getElementById('venta-con-iva').checked = iva.modo === 'todos';
+  document.getElementById('venta-iva-manual').checked = iva.modo === 'manual';
+  document.getElementById('venta-iva-pct').value = iva.pct;
+  document.getElementById('venta-notas').value = v.notas || '';
+  // Las partes que salieron de varios lotes vuelven a ser una línea; si salió
+  // de un solo lote se conserva ese lote, si no queda en automático.
+  const grupos = [];
+  v.items.forEach(i => {
+    const conIva = i.ivaPct == null ? null : i.ivaPct > 0;
+    let g = grupos.find(x => x.invId === i.invId && x.precio === i.precio && x.conIva === conIva);
+    if(!g) grupos.push(g = { invId:i.invId, precio:i.precio, conIva, cantidad:0, lotes:new Set() });
+    g.cantidad = _r4(g.cantidad + i.cantidad);
+    g.lotes.add(i.loteId || null);
+  });
+  _lineasVenta = grupos.map(g => ({ id:++_lineaVentaSec, invId:g.invId, cantidad:g.cantidad, precio:g.precio,
+    conIva:iva.modo === 'manual' ? g.conIva : null, loteId:g.lotes.size === 1 ? [...g.lotes][0] : null }));
+  _ajustarCondicionVenta();
   _ajustarIvaVenta();
   openModalOverlay('modal-venta');
 }
@@ -13808,24 +14300,24 @@ function cambiarLineaVenta(id, campo, valor) {
   _totalVenta();
 }
 function _pintarLineasVenta() {
+  _conVentaDevuelta(_pintarLineasVentaAhora);
+}
+function _pintarLineasVentaAhora() {
   const cont = document.getElementById('venta-lineas');
-  const opciones = [...C.inv].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   const fecha = document.getElementById('venta-fecha').value;
   const ivaManual = _modoIvaProductos('venta') === 'manual';
   cont.innerHTML = _lineasVenta.map((l, i) => {
     const lotes = l.invId ? _lotesDisponibles(l.invId, fecha) : [];
     if(l.loteId && !lotes.some(x => x.id === l.loteId)) l.loteId = null;
+    const p = C.inv.find(x => x.id === l.invId);
     return `<div class="compra-linea con-lote">
-      <select aria-label="Producto ${i + 1}" onchange="cambiarLineaVenta(${l.id},'invId',this.value)">
-        <option value="">Producto…</option>
-        ${opciones.map(o => `<option value="${o.id}"${o.id === l.invId ? ' selected' : ''}${o.stock > 0 || o.id === l.invId ? '' : ' disabled'}>${escAttr(o.nombre)} (${o.stock > 0 ? _cant(o.stock) + ' ' + escAttr(o.unidad) : 'sin stock'})</option>`).join('')}
-      </select>
+      ${_htmlBuscadorProducto('venta', l, i)}
       <label class="compra-campo compra-campo-lote"><span>Lote</span>
         <select onchange="cambiarLineaVenta(${l.id},'loteId',this.value)"${l.invId ? '' : ' disabled'}>
           <option value="">Automático (más antiguo)</option>
           ${lotes.map(x => `<option value="${x.id}"${x.id === l.loteId ? ' selected' : ''}>${escAttr(x.lote)} · ${_cant(x.disponible)} disp.</option>`).join('')}
         </select></label>
-      <label class="compra-campo"><span>Cantidad</span><input type="number" min="0" step="any" value="${l.cantidad ?? ''}" oninput="cambiarLineaVenta(${l.id},'cantidad',this.value)"></label>
+      <label class="compra-campo"><span>Cantidad${p ? ' (' + escAttr(p.unidad) + ')' : ''}</span><input type="number" min="0" step="any" inputmode="decimal" data-cantidad="${l.id}" value="${l.cantidad ?? ''}" oninput="cambiarLineaVenta(${l.id},'cantidad',this.value)"></label>
       <label class="compra-campo"><span>Precio sin IVA</span><input type="number" min="0" step="0.01" placeholder="0.00" value="${l.precio ?? ''}" oninput="cambiarLineaVenta(${l.id},'precio',this.value)"></label>
       <div class="compra-linea-sub" id="venta-sub-${l.id}"></div>
       <button type="button" class="btn btn-secondary btn-sm compra-quitar" onclick="quitarLineaVenta(${l.id})" aria-label="Quitar producto">✕</button>
@@ -13839,8 +14331,42 @@ function _pintarLineasVenta() {
   }).join('');
   _totalVenta();
 }
+// ── Edición de una venta ──
+// Mientras se edita, lo que la venta ya sacó vuelve "de mentira" a sus lotes y
+// al stock (y su salida deja de contar en el historial) solo durante cada
+// cálculo: así sus mismas unidades se pueden volver a elegir. Los datos reales
+// no se tocan hasta guardar.
+let _ventaEditando = null, _devolucionVirtual = 0;
+function _movimientosVenta(v, mov = C.mov) {
+  const productos = new Set(v.items.map(i => i.invId).filter(Boolean));
+  return mov.filter(m => m.tipo === 'salida' && m.fecha === v.fecha && productos.has(m.invId)
+    && String(m.motivo || '').startsWith(`Venta ${v.numero} ·`));
+}
+function _conVentaDevuelta(fn) {
+  const v = _ventaEditando;
+  if(!v || _devolucionVirtual) return fn();
+  const lotes = [], productos = [];
+  const sumar = (lista, obj, campo, q) => { if(obj) { obj[campo] = _r4(obj[campo] + q); lista.push([obj, q]); } };
+  v.items.forEach(i => {
+    if(i.loteId) sumar(lotes, C.lotes.find(x => x.id === i.loteId), 'disponible', i.cantidad);
+    if(i.invId) sumar(productos, C.inv.find(x => x.id === i.invId), 'stock', i.cantidad);
+  });
+  const movOriginal = C.mov, propios = new Set(_movimientosVenta(v));
+  C.mov = movOriginal.filter(m => !propios.has(m));
+  _devolucionVirtual++;
+  try { return fn(); }
+  finally {
+    _devolucionVirtual--;
+    lotes.forEach(([l, q]) => { l.disponible = _r4(l.disponible - q); });
+    productos.forEach(([p, q]) => { p.stock = _r4(p.stock - q); });
+    C.mov = movOriginal;
+  }
+}
 // Reparto de cada línea entre lotes, en orden, sin contar dos veces un lote.
 function _calculoLineasVenta() {
+  return _conVentaDevuelta(_calculoLineasVentaAhora);
+}
+function _calculoLineasVentaAhora() {
   const usado = new Map();
   const fecha = document.getElementById('venta-fecha').value;
   return _lineasVenta.map(l => {
@@ -13851,6 +14377,9 @@ function _calculoLineasVenta() {
   });
 }
 function _totalVenta() {
+  return _conVentaDevuelta(_totalVentaAhora);
+}
+function _totalVentaAhora() {
   const montos = _montosVenta();
   let ganancia = 0;
   _calculoLineasVenta().forEach(({ l, partes, falta, costo }) => {
@@ -13926,34 +14455,40 @@ async function guardarVenta() {
   if(credito && vencimiento && vencimiento < fecha) { toast('El vencimiento no puede ser antes de la fecha de la venta','error'); return; }
   const { subtotal, iva, pct, total, detalle, fueraRango } = _montosVenta();
   if(fueraRango) { toast('El importe de la venta supera el máximo permitido.','error'); return; }
+  const editando = _ventaEditando;
+  let numeroElegido;
+  try { numeroElegido = _validarNumeroVenta(document.getElementById('venta-numero').value.trim(), editando?.id ?? null); }
+  catch(e) { toast(escAttr(e.message),'error'); document.getElementById('venta-numero').focus(); return; }
   const metodo = document.getElementById('venta-metodo').value;
   const cliente = _nombreCliente(clienteId);
+  const notas = document.getElementById('venta-notas').value.trim() || null;
+  if(editando) {
+    await _guardarEdicionVenta(editando, { numero:numeroElegido, clienteId, cliente, fecha, credito, vencimiento, metodo, notas,
+      modoIva, montos:{ subtotal, iva, pct, total, detalle }, calc });
+    return;
+  }
   const btn = document.getElementById('btn-guardar-venta');
   btn.disabled = true;
   setLoading(true);
   try {
     if(modoIva === 'todos' || lineas.some(l=>l.conIva === true)) _validarTasaIvaProductos('venta',modoIva);
     const guardarDetalleIva = await _esquemaIvaProductos('venta_items',modoIva);
-    let n = _siguienteNumeroVenta(), rv = null;
-    // Si otra persona tomó el mismo número a la vez, se prueba el siguiente.
+    let numeroIntento = numeroElegido, rv = null;
+    const tomados = [];
+    // Si otra persona tomó el número propuesto a la vez, se prueba el siguiente.
+    // Un número escrito a mano no se cambia: se avisa.
     for(let intento = 0; intento < 5; intento++) {
-      rv = await sb.from('ventas').insert({ clinica_id:currentClinicaId, cliente_id:clienteId, numero:_formatoNumeroVenta(n), fecha,
+      rv = await sb.from('ventas').insert({ clinica_id:currentClinicaId, cliente_id:clienteId, numero:numeroIntento, fecha,
         subtotal, iva_pct:pct, iva, total, condicion:credito ? 'credito' : 'contado', vencimiento, estado:'registrada',
-        notas:document.getElementById('venta-notas').value.trim() || null, creado_por:currentUser?.name || null }).select().single();
+        notas, creado_por:currentUser?.name || null }).select().single();
       if(!rv.error || rv.error.code !== '23505') break;
-      n++;
+      if(numeroElegido !== _numeroVentaPropuesto) throw new Error(`ya existe una venta con el número ${numeroIntento}. Revisa el número de factura.`);
+      tomados.push(numeroIntento);
+      numeroIntento = _siguienteNumeroVenta(C.ventas, tomados);
     }
-    if(rv.error) throw new Error(rv.error.message);
+    if(rv.error) throw new Error(rv.error.code === '23505' ? `ya existe una venta con el número ${numeroIntento}.` : rv.error.message);
     const ventaId = rv.data.id, numero = rv.data.numero;
-    const items = calc.flatMap(({ l, partes }) => {
-      const p = C.inv.find(x => x.id === l.invId);
-      const lineaIva = detalle.get(l.id);
-      const subtotales = _repartirImporteProductos(lineaIva.subtotal,partes.map(x=>x.cantidad));
-      const impuestos = _repartirImporteProductos(lineaIva.iva,subtotales);
-      return partes.map((x,i) => ({ venta_id:ventaId, clinica_id:currentClinicaId, inventario_id:l.invId, lote_id:x.loteId, lote:x.lote || null,
-        descripcion:p?.nombre || 'Producto', cantidad:x.cantidad, precio_unitario:l.precio, costo_unitario:_r4(x.costo), subtotal:subtotales[i],
-        ...(guardarDetalleIva ? {iva_pct:lineaIva.pct, iva:impuestos[i]} : {}) }));
-    });
+    const items = _itemsVenta(ventaId, calc, detalle, guardarDetalleIva);
     const ri = await sb.from('venta_items').insert(items);
     // Sin sus líneas la venta no vale: se borra y no se toca el inventario.
     if(ri.error) { await sb.from('ventas').delete().eq('id', ventaId); throw new Error(ri.error.message); }
@@ -13986,19 +14521,171 @@ async function guardarVenta() {
     await loadAll(); renderContabilidad(); setLoading(false);
   }
 }
+// Las líneas que se guardan: una por cada lote del que sale cada producto.
+function _itemsVenta(ventaId, calc, detalle, guardarDetalleIva) {
+  return calc.flatMap(({ l, partes }) => {
+    const p = C.inv.find(x => x.id === l.invId);
+    const lineaIva = detalle.get(l.id);
+    const subtotales = _repartirImporteProductos(lineaIva.subtotal,partes.map(x=>x.cantidad));
+    const impuestos = _repartirImporteProductos(lineaIva.iva,subtotales);
+    return partes.map((x,i) => ({ venta_id:ventaId, clinica_id:currentClinicaId, inventario_id:l.invId, lote_id:x.loteId, lote:x.lote || null,
+      descripcion:p?.nombre || 'Producto', cantidad:x.cantidad, precio_unitario:l.precio, costo_unitario:_r4(x.costo), subtotal:subtotales[i],
+      ...(guardarDetalleIva ? {iva_pct:lineaIva.pct, iva:impuestos[i]} : {}) }));
+  });
+}
+// Ajusta cada lote por la diferencia (+ vuelve, − sale). false si algo falló.
+async function _ajustarLotesNeto(cambios) {
+  let ok = true;
+  for(const [id, q] of cambios) {
+    const l = C.lotes.find(x => x.id === id);
+    if(!l || !_r4(q)) continue;
+    const disp = Math.max(0, Math.min(l.inicial, _r4(l.disponible + q)));
+    const { error } = await sb.from('inventario_lotes').update({ cantidad_disponible:disp }).eq('id', id);
+    if(error) ok = false; else l.disponible = disp;
+  }
+  return ok;
+}
+const _descripcionCobroVenta = (numero, cliente, recibo) => `Cobro venta ${numero}${recibo ? ' · Recibo ' + recibo : ''} · ${cliente}`;
+
+// Guarda los cambios de una venta sin anularla: cabecera, líneas, lotes,
+// existencias, movimientos y cobros quedan como si se hubiera registrado así.
+// De contado el cobro se rehace por el nuevo total; al crédito los cobros se
+// conservan y el total no puede quedar por debajo de lo ya cobrado.
+async function _guardarEdicionVenta(v, { numero, clienteId, cliente, fecha, credito, vencimiento, metodo, notas, modoIva, montos, calc }) {
+  const { subtotal, iva, pct, total, detalle } = montos;
+  const eraContado = v.condicion !== 'credito';
+  const conservados = eraContado ? [] : v.cobros;
+  const cobradoConservado = _r2(conservados.reduce((s, c) => s + c.monto, 0));
+  if(cobradoConservado > total) {
+    toast(`Ya se cobraron ${fmtC(cobradoConservado)} de esta venta: el total no puede quedar por debajo de eso.`,'error'); return;
+  }
+  const primerCobro = conservados.map(c => c.fecha).sort()[0];
+  if(primerCobro && primerCobro < fecha) {
+    toast(`La venta tiene un cobro del ${formatFecha(primerCobro)}: su fecha no puede ser posterior a ese cobro.`,'error'); return;
+  }
+  const cerrado = await _cierreAprobadoDesde(v.fecha, fecha);
+  if(cerrado) { toast(`El inventario de ${cerrado} ya tiene el cierre aprobado: esta venta no se puede cambiar a esa fecha.`,'error'); return; }
+  if(eraContado && credito && v.cobros.length) {
+    const ok = await customConfirm({ icon:'📆', title:'Pasar la venta a crédito',
+      msg:`El cobro de contado (${fmtC(_cobradoVenta(v))}) se quitará de Finanzas y la venta quedará por cobrar.`, okText:'Pasar a crédito', danger:false });
+    if(!ok) return;
+  }
+  const btn = document.getElementById('btn-guardar-venta');
+  btn.disabled = true;
+  setLoading(true);
+  const avisos = [];
+  const cabeceraAnterior = { numero:v.numero, cliente_id:v.clienteId, fecha:v.fecha, subtotal:v.subtotal, iva_pct:v.ivaPct, iva:v.iva, total:v.total,
+    condicion:v.condicion, vencimiento:v.vencimiento, notas:v.notas || null };
+  let cabeceraCambiada = false, terminado = false;
+  try {
+    if(modoIva === 'todos' || calc.some(c => c.l.conIva === true)) _validarTasaIvaProductos('venta', modoIva);
+    const guardarDetalleIva = await _esquemaIvaProductos('venta_items', modoIva);
+    const ru = await sb.from('ventas').update({ numero, cliente_id:clienteId, fecha, subtotal, iva_pct:pct, iva, total,
+      condicion:credito ? 'credito' : 'contado', vencimiento, notas }).eq('id', v.id);
+    if(ru.error) throw new Error(ru.error.code === '23505' ? `ya existe una venta con el número ${numero}.` : ru.error.message);
+    cabeceraCambiada = true;
+    // Las líneas anteriores se borran solo cuando las nuevas ya quedaron guardadas.
+    const ri = await sb.from('venta_items').insert(_itemsVenta(v.id, calc, detalle, guardarDetalleIva)).select('id');
+    if(ri.error) throw new Error(ri.error.message);
+    const rd = await sb.from('venta_items').delete().in('id', v.items.map(i => i.id));
+    if(rd.error) {
+      const nuevas = (ri.data || []).map(x => x.id);
+      if(nuevas.length) await sb.from('venta_items').delete().in('id', nuevas);
+      throw new Error(rd.error.message);
+    }
+    terminado = true;
+    // Lotes: vuelve lo que salió antes y sale lo nuevo, por diferencia.
+    const cambios = new Map();
+    v.items.filter(i => i.loteId).forEach(i => cambios.set(i.loteId, (cambios.get(i.loteId) || 0) + i.cantidad));
+    calc.flatMap(c => c.partes).filter(x => x.loteId).forEach(x => cambios.set(x.loteId, (cambios.get(x.loteId) || 0) - x.cantidad));
+    if(!(await _ajustarLotesNeto(cambios))) avisos.push('los lotes');
+    // Existencias y movimientos: la salida anterior se reemplaza por la nueva.
+    const antes = new Map(), despues = new Map();
+    v.items.filter(i => i.invId).forEach(i => antes.set(i.invId, _r4((antes.get(i.invId) || 0) + i.cantidad)));
+    calc.forEach(c => despues.set(c.l.invId, _r4((despues.get(c.l.invId) || 0) + c.l.cantidad)));
+    const movimientos = _movimientosVenta(v);
+    for(const invId of new Set([...antes.keys(), ...despues.keys()])) {
+      const p = C.inv.find(x => x.id === invId);
+      const diferencia = _r4((antes.get(invId) || 0) - (despues.get(invId) || 0));
+      const viejos = movimientos.filter(m => m.invId === invId);
+      const ops = viejos.map(m => sb.from('inventario_movimientos').delete().eq('id', m.id));
+      if(!viejos.length && antes.get(invId))
+        ops.push(sb.from('inventario_movimientos').insert({ inventario_id:invId, clinica_id:currentClinicaId, tipo:'entrada', cantidad:antes.get(invId),
+          motivo:`Corrección de venta ${v.numero}`, fecha:v.fecha }));
+      if(despues.get(invId))
+        ops.push(sb.from('inventario_movimientos').insert({ inventario_id:invId, clinica_id:currentClinicaId, tipo:'salida', cantidad:despues.get(invId),
+          motivo:`Venta ${numero} · ${cliente}`, fecha }));
+      if(diferencia && p) ops.push(sb.from('inventario').update({ stock_actual:Math.max(0, _r4(p.stock + diferencia)) }).eq('id', invId));
+      if((await Promise.all(ops)).some(r => r.error)) avisos.push(p?.nombre || 'producto');
+    }
+    // Cobros.
+    const quitarCobro = async c => {
+      if(c.finanzasId) { const { error } = await sb.from('finanzas').delete().eq('id', c.finanzasId); if(error) return false; }
+      return !(await sb.from('venta_cobros').delete().eq('id', c.id)).error;
+    };
+    if(!credito && eraContado && v.cobros.length === 1 && total > 0) {
+      const c = v.cobros[0];
+      const rc = await sb.from('venta_cobros').update({ fecha, monto:total, metodo_pago:metodo }).eq('id', c.id);
+      const rf = c.finanzasId ? await sb.from('finanzas').update({ fecha, monto:total, metodo_pago:metodo,
+        descripcion:_descripcionCobroVenta(numero, cliente, c.recibo) }).eq('id', c.finanzasId) : { error:null };
+      if(rc.error || rf.error) avisos.push('el cobro en Finanzas');
+    } else {
+      if(eraContado) for(const c of v.cobros) if(!(await quitarCobro(c))) { avisos.push('el cobro anterior en Finanzas'); break; }
+      const pendiente = _r2(total - cobradoConservado);
+      if(!credito && pendiente > 0) {
+        const aviso = await _registrarCobroVenta({ ventaId:v.id, numero, cliente, fecha, monto:pendiente, metodo, referencia:null });
+        if(aviso) avisos.push(aviso);
+      }
+    }
+    if(numero !== v.numero || clienteId !== v.clienteId) {
+      for(const c of conservados.filter(c => c.finanzasId)) {
+        const { error } = await sb.from('finanzas').update({ descripcion:_descripcionCobroVenta(numero, cliente, c.recibo) }).eq('id', c.finanzasId);
+        if(error) { avisos.push('la descripción de los cobros en Finanzas'); break; }
+      }
+    }
+    _ventaEditando = null;
+    closeModal('modal-venta');
+    toast(avisos.length ? `Venta ${escAttr(numero)} guardada, pero no se pudo actualizar: ${avisos.map(escAttr).join(', ')}. Revisa Inventario y Finanzas.`
+      : `Venta ${escAttr(numero)} actualizada ✅ · ${fmtC(total)}`, avisos.length ? 'warning' : 'success');
+  } catch(e) {
+    // Si las líneas no se pudieron cambiar, la venta vuelve a quedar como estaba.
+    if(cabeceraCambiada && !terminado) await sb.from('ventas').update(cabeceraAnterior).eq('id', v.id);
+    toast('No se pudieron guardar los cambios: ' + escAttr(e.message || e) + (terminado ? ' Revisa Inventario y Finanzas.' : ' La venta quedó como estaba.'),'error');
+  } finally {
+    btn.disabled = false;
+    await loadAll(); renderContabilidad(); setLoading(false);
+    if(_ventaEditando) _ventaEditando = C.ventas.find(x => x.id === v.id) || null;
+  }
+}
 
 // Un cobro al cliente: se guarda en venta_cobros y entra en Finanzas como
 // ingreso enlazado al cobro. Devuelve un aviso si algo falló.
-async function _registrarCobroVenta({ ventaId, numero, cliente, fecha, monto, metodo, referencia }) {
-  const rc = await sb.from('venta_cobros').insert({ venta_id:ventaId, clinica_id:currentClinicaId, fecha, monto, metodo_pago:metodo,
-    referencia:referencia || null, creado_por:currentUser?.name || null }).select().single();
+// El número de recibo va en su columna y también en la descripción del ingreso,
+// así se conserva aunque falte ejecutar migracion_recibo_cobros.sql.
+let _reciboSinColumna = false;
+async function _registrarCobroVenta({ ventaId, numero, cliente, fecha, monto, metodo, referencia, recibo = '' }) {
+  const fila = { venta_id:ventaId, clinica_id:currentClinicaId, fecha, monto, metodo_pago:metodo,
+    referencia:referencia || null, creado_por:currentUser?.name || null };
+  let rc = await sb.from('venta_cobros').insert(recibo ? { ...fila, numero_recibo:recibo } : fila).select().single();
+  if(rc.error && recibo && _faltaColumna(rc.error, 'numero_recibo')) {
+    _reciboSinColumna = true;
+    rc = await sb.from('venta_cobros').insert(fila).select().single();
+  }
   if(rc.error) return 'el cobro';
   const rf = await sb.from('finanzas').insert({ clinica_id:currentClinicaId, tipo:'ingreso', categoria:'ventas',
-    descripcion:`Cobro venta ${numero} · ${cliente}`, monto, fecha, metodo_pago:metodo,
+    descripcion:_descripcionCobroVenta(numero, cliente, recibo), monto, fecha, metodo_pago:metodo,
     referencia:`VENTA-${ventaId}`, creado_por:currentUser?.name || null }).select('id').single();
   if(rf.error) return 'el ingreso en Finanzas';
   await sb.from('venta_cobros').update({ finanzas_id:rf.data.id }).eq('id', rc.data.id);
   return '';
+}
+// Propone el recibo siguiente al último anotado (000124 → 000125).
+function _siguienteRecibo() {
+  const cobros = C.ventas.flatMap(v => v.cobros).filter(c => c.recibo && _partesNumeroVenta(c.recibo));
+  if(!cobros.length) return '';
+  const ultimo = cobros.reduce((m, c) => (c.id ?? 0) >= (m.id ?? 0) ? c : m);
+  const [, prefijo, digitos, sufijo] = _partesNumeroVenta(ultimo.recibo);
+  return prefijo + String(BigInt(digitos) + 1n).padStart(digitos.length, '0') + sufijo;
 }
 
 // ── Cobros ──
@@ -14013,6 +14700,9 @@ function abrirCobroVenta(id) {
   document.getElementById('cobro-venta-monto').value = saldo;
   document.getElementById('cobro-venta-metodo').value = 'efectivo';
   document.getElementById('cobro-venta-referencia').value = '';
+  const recibo = document.getElementById('cobro-venta-recibo');
+  recibo.value = '';
+  recibo.placeholder = _siguienteRecibo() ? 'Siguiente: ' + _siguienteRecibo() : 'Ej. 000125';
   openModalOverlay('modal-cobro-venta');
 }
 async function guardarCobroVenta() {
@@ -14025,16 +14715,28 @@ async function guardarCobroVenta() {
   if(fecha < v.fecha) { toast('El cobro no puede ser antes de la fecha de la venta','error'); return; }
   if(!(monto > 0)) { toast('Indica el monto cobrado','error'); return; }
   if(monto > saldo) { toast(`El cobro no puede pasar de lo que falta: ${fmtC(saldo)}`,'error'); return; }
+  const recibo = document.getElementById('cobro-venta-recibo').value.trim();
+  if(recibo.length > 40 || /[<>\u0000-\u001f]/.test(recibo)) { toast('El número de recibo no puede llevar los signos < o > y admite hasta 40 caracteres.','error'); return; }
+  const repetido = recibo && C.ventas.find(x => x.estado !== 'anulada' && x.cobros.some(c => c.recibo.toLowerCase() === recibo.toLowerCase()));
+  if(repetido) {
+    const ok = await customConfirm({ icon:'🧾', title:'Recibo repetido', msg:`El recibo ${escAttr(recibo)} ya está anotado en la venta ${escAttr(repetido.numero)}. ¿Registrar el cobro de todos modos?`, okText:'Registrar', danger:false });
+    if(!ok) return;
+  }
   const btn = document.getElementById('btn-guardar-cobro-venta');
   btn.disabled = true;
   setLoading(true);
-  const aviso = await _registrarCobroVenta({ ventaId:v.id, numero:v.numero, cliente:_nombreCliente(v.clienteId), fecha, monto,
+  _reciboSinColumna = false;
+  const aviso = await _registrarCobroVenta({ ventaId:v.id, numero:v.numero, cliente:_nombreCliente(v.clienteId), fecha, monto, recibo,
     metodo:document.getElementById('cobro-venta-metodo').value, referencia:document.getElementById('cobro-venta-referencia').value.trim() });
   btn.disabled = false;
   closeModal('modal-cobro-venta');
   closeModal('modal-venta-detalle');
   await loadAll(); renderContabilidad(); setLoading(false);
   if(aviso === 'el cobro') { toast('No se pudo registrar el cobro. Intenta de nuevo.','error'); return; }
+  if(_reciboSinColumna) {
+    toast(`Cobro registrado ✅. Falta ejecutar migracion_recibo_cobros.sql en Supabase: el recibo ${escAttr(recibo)} quedó solo en la descripción del ingreso en Finanzas.`,'warning');
+    return;
+  }
   toast(aviso ? `Cobro registrado, pero no se pudo anotar ${aviso}.` : (monto === saldo ? 'Cobro registrado ✅ · venta saldada' : `Cobro registrado ✅ · falta ${fmtC(_r2(saldo - monto))}`), aviso ? 'warning' : 'success');
 }
 
@@ -14079,12 +14781,13 @@ function verVenta(id) {
     ${v.saldoInicial ? '<p class="text-light venta-ganancia-det">Saldo inicial importado: lo que el cliente debía al empezar a usar el sistema. Se cobra como cualquier venta al crédito, pero no cuenta como venta del período.</p>'
       : `<p class="text-light venta-ganancia-det">Costo de lo vendido ${fmtC(costo)} · ganancia ${fmtC(v.subtotal - costo)} (${_pctMargen(costo, v.subtotal)})</p>`}
     ${v.cobros.length ? `<div class="lumi-sub" style="margin:14px 0 6px">Cobros</div>
-      <div class="compra-pagos">${v.cobros.map(p => `<div><span>${formatFecha(p.fecha)} · ${escAttr(_METODOS_PAGO[p.metodoPago] || p.metodoPago)}${p.referencia ? ' · ' + escAttr(p.referencia) : ''}</span><strong>${fmtC(p.monto)}</strong></div>`).join('')}</div>` : ''}
+      <div class="compra-pagos">${v.cobros.map(p => `<div><span>${p.recibo ? `<b>Recibo ${escAttr(p.recibo)}</b> · ` : ''}${formatFecha(p.fecha)} · ${escAttr(_METODOS_PAGO[p.metodoPago] || p.metodoPago)}${p.referencia ? ' · ' + escAttr(p.referencia) : ''}</span><strong>${fmtC(p.monto)}</strong></div>`).join('')}</div>` : ''}
     ${v.notas ? `<p class="text-light" style="margin-top:10px">📝 ${escAttr(v.notas)}</p>` : ''}
     ${v.creadoPor ? `<p class="text-light" style="font-size:12px;margin-top:8px">Registrada por ${escAttr(v.creadoPor)}.</p>` : ''}`;
   document.getElementById('venta-detalle-acciones').innerHTML = `
     <button class="btn btn-secondary" onclick="closeModal('modal-venta-detalle')">Cerrar</button>
     <button class="btn btn-secondary" onclick="imprimirVenta(${v.id})">🖨️ Imprimir</button>
+    ${v.estado !== 'anulada' && !v.saldoInicial ? `<button class="btn btn-secondary" onclick="abrirEditarVenta(${v.id})">✏️ Editar</button>` : ''}
     ${v.estado !== 'anulada' ? `<button class="btn btn-danger" onclick="anularVenta(${v.id})">❌ Anular</button>` : ''}
     ${saldo > 0 ? `<button class="btn btn-primary" onclick="abrirCobroVenta(${v.id})">💵 Registrar cobro</button>` : ''}`;
   openModalOverlay('modal-venta-detalle');
@@ -14479,7 +15182,7 @@ function imprimirEstadoCuenta(clienteId) {
   const vs = C.ventas.filter(v => v.clienteId === clienteId && v.estado !== 'anulada');
   const movs = [
     ...vs.map(v => ({ fecha:v.fecha, orden:0, doc:`Venta ${v.numero}`, detalle:v.condicion === 'credito' ? 'Crédito · vence ' + formatFecha(_venceVenta(v)) : 'Contado', cargo:v.total, abono:0 })),
-    ...vs.flatMap(v => v.cobros.map(p => ({ fecha:p.fecha, orden:1, doc:`Cobro ${v.numero}`, detalle:(_METODOS_PAGO[p.metodoPago] || p.metodoPago) + (p.referencia ? ' · ' + p.referencia : ''), cargo:0, abono:p.monto }))),
+    ...vs.flatMap(v => v.cobros.map(p => ({ fecha:p.fecha, orden:1, doc:`Cobro ${v.numero}${p.recibo ? ' · Recibo ' + p.recibo : ''}`, detalle:(_METODOS_PAGO[p.metodoPago] || p.metodoPago) + (p.referencia ? ' · ' + p.referencia : ''), cargo:0, abono:p.monto }))),
   ].sort((a, b) => a.fecha.localeCompare(b.fecha) || a.orden - b.orden);
   let saldo = 0;
   const vendido = _r2(vs.reduce((s, v) => s + v.total, 0)), cobrado = _r2(vs.reduce((s, v) => s + _cobradoVenta(v), 0));
@@ -14581,8 +15284,8 @@ function imprimirVenta(id) {
     <tr><td colspan="${columnas}" style="${_num};font-weight:700">Subtotal sin IVA</td><td style="${_num}">${fmtC(v.subtotal)}</td></tr>
     ${v.iva || desglose ? `<tr><td colspan="${columnas}" style="${_num};font-weight:700">IVA${v.ivaPct ? ` (${v.ivaPct.toLocaleString('es-NI')} %)` : ''}</td><td style="${_num}">${fmtC(v.iva)}</td></tr>` : ''}
     <tr style="${_PDF_SUB}"><td colspan="${columnas}" style="${_num}">Total</td><td style="${_num}">${fmtC(v.total)}</td></tr></tbody></table>
-    ${v.cobros.length ? `<div class="section-title">💵 Pagos recibidos</div><table><thead><tr><th>Fecha</th><th>Forma</th><th>Referencia</th><th style="${_num}">Monto</th></tr></thead>
-      <tbody>${v.cobros.map(x => `<tr><td>${formatFecha(x.fecha)}</td><td>${escAttr(_METODOS_PAGO[x.metodoPago] || x.metodoPago)}</td><td>${escAttr(x.referencia || '—')}</td><td style="${_num}">${fmtC(x.monto)}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${v.cobros.length ? `<div class="section-title">💵 Pagos recibidos</div><table><thead><tr><th>Fecha</th><th>Recibo</th><th>Forma</th><th>Referencia</th><th style="${_num}">Monto</th></tr></thead>
+      <tbody>${v.cobros.map(x => `<tr><td>${formatFecha(x.fecha)}</td><td>${escAttr(x.recibo || '—')}</td><td>${escAttr(_METODOS_PAGO[x.metodoPago] || x.metodoPago)}</td><td>${escAttr(x.referencia || '—')}</td><td style="${_num}">${fmtC(x.monto)}</td></tr>`).join('')}</tbody></table>` : ''}
     ${v.estado !== 'anulada' ? `<p style="font-size:13px;font-weight:800;margin-top:12px">Saldo pendiente: ${fmtC(_saldoVenta(v))}</p>` : ''}
     ${v.notas ? `<p style="font-size:12px;color:#475569;margin-top:8px">Notas: ${escAttr(v.notas)}</p>` : ''}`;
   return pdfAbrir(`Venta ${v.numero} — ${_nombreCliente(v.clienteId)}`, body);
@@ -19765,6 +20468,83 @@ function imprimirReporteInventario() {
     }).join('')}</tbody></table>`:'<p style="color:#94A3B8;text-align:center;padding:16px">Sin movimientos este mes</p>'}`;
 
   pdfAbrir('Control de Inventario — '+nomMes, body, cfg);
+}
+
+// ── Control de inventario en Excel (formato «Maestro de inventario») ──
+// Por producto y para un mes: saldo anterior, entradas, salidas y saldo (se
+// reconstruyen hacia atrás desde la existencia actual con los movimientos),
+// costo por unidad (promedio actual) y, en empresa privada, el costo y la venta
+// sin IVA de lo vendido en el mes según las facturas.
+const _CATEGORIAS_INV_TXT = { medicamento:'Medicamentos', material:'Material', insumo:'Insumos', equipo:'Equipo', papeleria:'Papelería', general:'General' };
+function _datosControlInventario(mes) {
+  const [y, m] = mes.split('-').map(Number);
+  const desde = mes + '-01', hasta = fechaLocal(new Date(y, m, 0));
+  const empresa = esEmpresaMedica();
+  const vendido = new Map();
+  if(empresa) C.ventas.filter(v => v.estado !== 'anulada' && !v.saldoInicial && v.fecha >= desde && v.fecha <= hasta)
+    .forEach(v => v.items.forEach(i => {
+      if(!i.invId) return;
+      const x = vendido.get(i.invId) || { costo:0, venta:0 };
+      x.costo += _costoLineaInventario(i.cantidad, i.costo); x.venta += i.subtotal;
+      vendido.set(i.invId, x);
+    }));
+  const movs = new Map();
+  C.mov.forEach(x => { if(x.fecha >= desde) (movs.get(x.invId) || movs.set(x.invId, []).get(x.invId)).push(x); });
+  const filas = C.inv.map(p => {
+    const lista = movs.get(p.id) || [];
+    const suma = (f, tipo) => _r4(lista.filter(x => x.tipo === tipo && f(x.fecha)).reduce((s, x) => s + x.cantidad, 0));
+    const despues = f => f > hasta, enMes = f => f <= hasta;
+    const entrada = suma(enMes, 'entrada'), salida = suma(enMes, 'salida');
+    const saldo = _r4(p.stock - suma(despues, 'entrada') + suma(despues, 'salida'));
+    const v = vendido.get(p.id);
+    const costoVenta = empresa ? _r2(v?.costo || 0) : (p.costo == null ? null : _r2(salida * p.costo));
+    const venta = empresa ? _r2(v?.venta || 0) : null;
+    return { grupo:_CATEGORIAS_INV_TXT[p.categoria] || p.categoria || 'General', codigo:p.sku || p.codigoMinsa || '', nombre:p.nombre,
+      anterior:_r4(saldo - entrada + salida), entrada, salida, saldo, costo:p.costo,
+      costoVenta, venta, utilidad:venta == null || costoVenta == null ? null : _r2(venta - costoVenta),
+      valor:p.costo == null ? null : _r2(saldo * p.costo) };
+  }).sort((a, b) => a.grupo.localeCompare(b.grupo, 'es') || a.nombre.localeCompare(b.nombre, 'es'));
+  const nombres = new Map(C.inv.map(p => [p.id, p]));
+  const movimientos = C.mov.filter(x => x.fecha >= desde && x.fecha <= hasta)
+    .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.id - b.id)
+    .map(x => ({ fecha:x.fecha, codigo:nombres.get(x.invId)?.sku || '', producto:nombres.get(x.invId)?.nombre || 'Producto eliminado',
+      tipo:x.tipo === 'entrada' ? 'Entrada' : 'Salida', cantidad:x.cantidad, motivo:x.motivo || '' }));
+  const etiqueta = new Date(y, m - 1, 1).toLocaleDateString('es-NI', { month:'long', year:'numeric' }).replace(' de ', ' - ');
+  const notas = [
+    'Saldo anterior y saldo del mes se calculan con los movimientos registrados en el sistema.',
+    'Costo x unidad: costo promedio actual de cada producto. Las celdas vacías son costos pendientes de valorar.',
+    empresa ? 'Costo de venta y venta (sin IVA): según las ventas del mes, con el costo del lote del que salió cada unidad.'
+      : 'Costo de venta: salidas del mes por el costo promedio. Los establecimientos de salud no registran ventas aquí.'
+  ];
+  return { mes:etiqueta.charAt(0).toUpperCase() + etiqueta.slice(1), filas, movimientos, notas };
+}
+async function exportarControlInventarioExcel() {
+  const campo = document.getElementById('ctrl-inv-mes');
+  const mes = campo?.value || hoy().slice(0, 7);
+  if(!/^\d{4}-\d{2}$/.test(mes)) { toast('Elige el mes del control de inventario.','error'); return; }
+  if(!C.inv.length) { toast('Aún no hay productos en el inventario.','warning'); return; }
+  const btn = document.getElementById('btn-ctrl-inv-excel');
+  if(btn) btn.disabled = true;
+  setLoading(true);
+  try {
+    const cfg = getClinicaConfig();
+    const empresa = cfg.nombreClinica || currentClinica?.nombre || 'Lumea Med';
+    const datos = { ..._datosControlInventario(mes), empresa, generado:new Date().toLocaleString('es-NI') };
+    const archivo = await new Promise((listo, fallo) => {
+      const worker = new Worker('js/control-inventario-xlsx.js?v=20261128a');
+      worker.onmessage = ({ data }) => { worker.terminate(); data.error ? fallo(new Error(data.error)) : listo(data.archivo); };
+      worker.onerror = () => { worker.terminate(); fallo(new Error('No se pudo generar el Excel. Revisa la conexión y vuelve a intentar.')); };
+      worker.postMessage(datos);
+    });
+    _descargarArchivo(new Blob([archivo], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+      `Control de inventario - ${empresa.replace(/[\\/:*?"<>|]/g, '-')} - ${mes}.xlsx`);
+    toast(`Control de inventario de ${escAttr(datos.mes.toLowerCase())} descargado en Excel ✅`,'success');
+  } catch(e) {
+    toast(escAttr(e.message || 'No se pudo generar el Excel.'),'error');
+  } finally {
+    if(btn) btn.disabled = false;
+    setLoading(false);
+  }
 }
 
 // ════════════════════ MIGRACIÓN A SUPABASE AUTH ════════════════════

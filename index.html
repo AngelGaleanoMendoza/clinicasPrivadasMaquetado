@@ -22,7 +22,7 @@
 <!-- Lectura local de machotes. El archivo se procesa en el navegador antes de
      guardarlo; Mammoth extrae DOCX y PDF.js se carga al elegir un PDF. -->
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js" defer></script>
-<link rel="stylesheet" href="css/styles.css?v=20261123iva">
+<link rel="stylesheet" href="css/styles.css?v=20261128ventas">
 </head>
 <body>
 <script>
@@ -946,6 +946,15 @@
               <button class="btn btn-secondary btn-sm" onclick="imprimirReporteInventario()">🖨️ Imprimir</button>
               <button class="btn btn-primary btn-sm" onclick="descargarDocumento(imprimirReporteInventario)">⬇️ Descargar PDF</button>
             </div></div>
+            <div class="ctrl-inv-excel">
+              <div class="ctrl-inv-excel-info"><strong>📊 Control de inventario en Excel</strong>
+                <span>Maestro por producto: saldo anterior, entradas, salidas, saldo, costo, costo de venta, venta y utilidad.</span></div>
+              <div class="ctrl-inv-excel-acciones">
+                <label class="sr-only" for="ctrl-inv-mes">Mes del control de inventario</label>
+                <input type="month" id="ctrl-inv-mes">
+                <button class="btn btn-secondary btn-sm" id="btn-ctrl-inv-excel" onclick="exportarControlInventarioExcel()">⬇️ Exportar a Excel</button>
+              </div>
+            </div>
             <div class="tabs" style="margin-bottom:16px">
               <button class="tab active" id="tab-rep-dia"    onclick="switchRepTab('dia')">📅 Diario</button>
               <button class="tab"        id="tab-rep-semana" onclick="switchRepTab('semana')">📆 Semanal</button>
@@ -1339,7 +1348,8 @@
 <!-- MODAL COMPRA -->
 <div class="modal-overlay" id="modal-compra">
   <div class="modal modal-compra">
-    <h2>🛒 Nueva compra</h2>
+    <h2 id="compra-titulo">🛒 Nueva compra</h2>
+    <p class="venta-editando" id="compra-editando" hidden></p>
     <div class="form-grid">
       <div class="form-group full"><label>Proveedor *</label>
         <div class="compra-prov-fila">
@@ -1463,7 +1473,8 @@
 <!-- MODAL VENTA (contabilidad) -->
 <div class="modal-overlay" id="modal-venta">
   <div class="modal modal-compra">
-    <h2>🧾 Nueva venta <span class="venta-numero" id="venta-numero-sig"></span></h2>
+    <h2 id="venta-titulo">🧾 Nueva venta</h2>
+    <p class="venta-editando" id="venta-editando" hidden></p>
     <div class="form-grid">
       <div class="form-group full"><label>Cliente</label>
         <div class="compra-prov-fila">
@@ -1471,6 +1482,9 @@
           <button type="button" class="btn btn-secondary btn-sm" onclick="abrirClienteCom(null,true)">+ Nuevo</button>
         </div>
       </div>
+      <div class="form-group"><label for="venta-numero">N.º de factura *</label>
+        <input type="text" id="venta-numero" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Ej. 001234">
+        <small class="form-ayuda" id="venta-numero-ayuda">Se propone el siguiente número; escríbelo como está en tu factura.</small></div>
       <div class="form-group"><label>Fecha *</label><input type="date" id="venta-fecha" onchange="_ajustarCondicionVenta(true); _pintarLineasVenta()"></div>
       <div class="form-group"><label>Condición</label>
         <select id="venta-condicion" onchange="_ajustarCondicionVenta(true)">
@@ -1525,7 +1539,8 @@
     <p class="text-light" id="cobro-venta-info" style="margin-bottom:12px"></p>
     <div class="form-grid">
       <div class="form-group"><label>Fecha *</label><input type="date" id="cobro-venta-fecha"></div>
-      <div class="form-group"><label>Monto (C$) *</label><input type="number" id="cobro-venta-monto" min="0" step="0.01"></div>
+      <div class="form-group"><label>Monto (C$) *</label><input type="number" id="cobro-venta-monto" min="0" step="0.01" inputmode="decimal"></div>
+      <div class="form-group"><label for="cobro-venta-recibo">N.º de recibo</label><input type="text" id="cobro-venta-recibo" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Ej. 000125"></div>
       <div class="form-group"><label>Forma de cobro</label>
         <select id="cobro-venta-metodo">
           <option value="efectivo">💵 Efectivo</option>
@@ -1534,9 +1549,9 @@
           <option value="cheque">🧾 Cheque</option>
         </select>
       </div>
-      <div class="form-group"><label>Referencia</label><input type="text" id="cobro-venta-referencia" placeholder="N.º de cheque o transferencia"></div>
+      <div class="form-group full"><label>Referencia</label><input type="text" id="cobro-venta-referencia" placeholder="N.º de cheque o transferencia"></div>
     </div>
-    <p class="text-light" style="font-size:12px;margin-top:4px">El cobro se anota solo en Finanzas como ingreso «Cobro de ventas».</p>
+    <p class="text-light" style="font-size:12px;margin-top:4px">El cobro se anota solo en Finanzas como ingreso «Cobro de ventas», con su número de recibo.</p>
     <div class="modal-footer">
       <button class="btn btn-secondary" onclick="closeModal('modal-cobro-venta')">Cancelar</button>
       <button class="btn btn-primary" id="btn-guardar-cobro-venta" onclick="guardarCobroVenta()">💵 Registrar cobro</button>
@@ -3327,7 +3342,7 @@
     </div>
   </section>
 </div>
-<script src="js/app.js?v=20261124retenciones" defer></script>
+<script src="js/app.js?v=20261128ventas" defer></script>
 <script src="js/reportes-zip.js?v=20261124retenciones" defer></script>
 <script src="js/importar-excel.js?v=20261123inventario" defer></script>
 <script src="js/libro-diario.js?v=20261119libro" defer></script>

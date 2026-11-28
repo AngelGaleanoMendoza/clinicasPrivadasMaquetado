@@ -62,7 +62,8 @@ const preambulo=`
   const sb={from(t){
     const q={t,op:'select',datos:null,filtros:[]};
     const b={insert(d){q.op='insert';q.datos=d;return b;},update(d){q.op='update';q.datos=d;return b;},delete(){q.op='delete';return b;},
-      select(){q.sel=true;return b;},single(){q.single=true;return b;},eq(c,v){q.filtros.push([c,v]);return b;},order(){return b;},limit(){return b;},
+      select(){q.sel=true;return b;},single(){q.single=true;return b;},eq(c,v){q.filtros.push([c,v]);return b;},in(c,v){q.filtros.push([c,v]);return b;},
+      gte(c,v){q.filtros.push([c,v]);return b;},order(){return b;},limit(){return b;},
       then(ok,ko){__llamadas.push(q);
         const f=__fallar&&__fallar(q);
         if(f) return Promise.resolve({data:null,error:typeof f==='object'?f:{message:f}}).then(ok,ko);
@@ -302,10 +303,14 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
       cambiarLineaVenta(l.id,'invId','1');
       const precio=_lineasV()[0].precio;
       cambiarLineaVenta(_lineasV()[0].id,'cantidad','18');
-      const ui={numero:document.getElementById('venta-numero-sig').textContent,total:document.getElementById('venta-total').textContent,
+      const buscador=document.querySelector('#venta-lineas .prod-buscador-campo');
+      _abrirBuscadorProducto(buscador);
+      const ui={numero:document.getElementById('venta-numero').value,total:document.getElementById('venta-total').textContent,
         ganancia:document.getElementById('venta-ganancia').textContent,info:document.querySelector('.compra-linea-margen').textContent,
         ivaOculto:document.getElementById('venta-iva-linea').hidden,lotes:[...document.querySelectorAll('.compra-campo-lote option')].map(o=>o.textContent),
-        sinStock:document.querySelector('#venta-lineas select option[value="2"]').disabled};
+        producto:buscador.value,
+        sinStock:document.querySelector('#venta-lineas .prod-buscador-op[data-id="2"]').getAttribute('aria-disabled')==='true'};
+      document.getElementById('venta-buscador-lista-'+_lineasV()[0].id).hidden=true;
       // A crédito sin cliente no se puede
       document.getElementById('venta-condicion').value='credito'; _ajustarCondicionVenta(true);
       __llamadas.length=0; await guardarVenta();
@@ -328,6 +333,7 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
     assert.equal(contado.ui.ivaOculto,true,'El IVA no se cobra si no se marca');
     assert.deepEqual(contado.ui.lotes,['Automático (más antiguo)','L-A · 10 disp.','L-B · 15 disp.']);
     assert.equal(contado.ui.sinStock,true,'Un producto sin stock no se puede elegir');
+    assert.equal(contado.ui.producto,'Guantes de nitrilo M','El buscador muestra el producto elegido');
     assert.deepEqual([contado.sinCliente.toast[0],contado.sinCliente.llamadas],['error',0]);
     assert.match(contado.sinCliente.toast[1],/al crédito necesita un cliente/);
     assert.match(contado.falta,/Solo hay 30 caja disponibles/);
@@ -494,7 +500,7 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
       __llamadas.length=0; await anularVenta(300);
       return {detalle,llamadas:JSON.parse(JSON.stringify(__llamadas))};
     },{VENTA_CRED,INV,LOTES});
-    assert.deepEqual(anular.detalle.botones,['Cerrar','🖨️ Imprimir','❌ Anular','💵 Registrar cobro']);
+    assert.deepEqual(anular.detalle.botones,['Cerrar','🖨️ Imprimir','✏️ Editar','❌ Anular','💵 Registrar cobro']);
     assert.equal(anular.detalle.filas,2);
     assert.match(anular.detalle.ganancia,/Costo de lo vendido C\$ 62\.00 · ganancia C\$ 38\.00 \(38 %\)/);
     assert.deepEqual(de(anular.llamadas,'inventario_lotes','update').map(q=>[q.filtros[0][1],q.datos.cantidad_disponible]),[[11,10]],'Las 10 vuelven a L-A');
@@ -552,6 +558,177 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
     assert.match(anularCompraR.usado.toast[1],/ya salieron unidades del lote L-A/);
     assert.equal(anularCompraR.usado.llamadas,0);
     assert.deepEqual(anularCompraR.borrado,[[['compra_id',50]]]);
+
+    // ── Editar una venta de contado: lotes, stock, movimiento y cobro por diferencia ──
+    const VENTA_EDIT={id:400,cliente_id:null,numero:'V-000020',fecha:'2026-11-05',subtotal:100,iva_pct:0,iva:0,total:100,condicion:'contado',estado:'registrada',
+      venta_items:[{id:41,inventario_id:1,lote_id:11,lote:'L-A',descripcion:'Guantes de nitrilo M',cantidad:10,precio_unitario:10,costo_unitario:5,subtotal:100,iva_pct:0,iva:0}],
+      venta_cobros:[{id:5,fecha:'2026-11-05',monto:100,metodo_pago:'efectivo',finanzas_id:900}]};
+    const editarV=await page.evaluate(async({VENTA_EDIT,INV,LOTES})=>{
+      __estado({confirmar:true,C:{inv:[{...INV[0],stock:20},INV[1]],lotes:[{...LOTES[0],disponible:0},LOTES[1]],cliCom:[],
+        mov:[{id:70,invId:1,tipo:'salida',cantidad:10,fecha:'2026-11-05',motivo:'Venta V-000020 · Venta de mostrador'}],
+        ventas:[fromVenta(VENTA_EDIT),fromVenta({...VENTA_EDIT,id:401,numero:'F-0001',venta_items:[],venta_cobros:[]})]}});
+      await abrirEditarVenta(400);
+      const l=_lineasV()[0];
+      const r={titulo:document.getElementById('venta-titulo').textContent,numero:document.getElementById('venta-numero').value,boton:document.getElementById('btn-guardar-venta').textContent,
+        linea:[l.invId,l.cantidad,l.loteId,l.precio],lotes:[...document.querySelectorAll('#venta-lineas .compra-campo-lote option')].map(o=>o.textContent),
+        aviso:!document.getElementById('venta-editando').hidden,ganancia:document.getElementById('venta-ganancia').textContent,
+        sinFuga:[C.lotes[0].disponible,C.inv[0].stock,C.mov.length]};
+      // Número repetido: se avisa y no se escribe nada.
+      document.getElementById('venta-numero').value='f-0001';
+      __llamadas.length=0; await guardarVenta();
+      r.repetido={toast:__toasts.at(-1),llamadas:__llamadas.filter(q=>q.op!=='select').length};
+      document.getElementById('venta-numero').value='F-0002';
+      cambiarLineaVenta(l.id,'cantidad','8'); cambiarLineaVenta(l.id,'precio','12');
+      __llamadas.length=0; await guardarVenta();
+      r.llamadas=JSON.parse(JSON.stringify(__llamadas)); r.toast=__toasts.at(-1);
+      r.modal=document.getElementById('modal-venta').classList.contains('open');
+      return r;
+    },{VENTA_EDIT,INV,LOTES});
+    assert.deepEqual([editarV.titulo,editarV.numero,editarV.boton,editarV.aviso],['✏️ Editar venta V-000020','V-000020','💾 Guardar cambios',true]);
+    assert.deepEqual(editarV.linea,[1,10,11,10],'La venta vuelve a abrirse con su producto, cantidad, lote y precio');
+    assert.deepEqual(editarV.lotes,['Automático (más antiguo)','L-A · 10 disp.','L-B · 15 disp.'],'Lo que ya vendió esta venta cuenta como disponible');
+    assert.equal(editarV.ganancia,'C$ 50.00');
+    assert.deepEqual(editarV.sinFuga,[0,20,1],'La devolución es solo para calcular: los datos reales no cambian');
+    assert.equal(editarV.repetido.toast[0],'error');
+    assert.match(editarV.repetido.toast[1],/Ya existe la venta F-0001/);
+    assert.equal(editarV.repetido.llamadas,0);
+    const lv=editarV.llamadas;
+    assert.deepEqual(de(lv,'ventas','update')[0].datos,{numero:'F-0002',cliente_id:null,fecha:'2026-11-05',subtotal:96,iva_pct:0,iva:0,total:96,condicion:'contado',vencimiento:null,notas:null});
+    assert.deepEqual(de(lv,'venta_items','insert')[0].datos.map(i=>[i.venta_id,i.lote_id,i.cantidad,i.precio_unitario,i.costo_unitario,i.subtotal]),[[400,11,8,12,5,96]]);
+    assert.deepEqual(de(lv,'venta_items','delete').map(q=>q.filtros),[[['id',[41]]]],'Las líneas anteriores se borran después de guardar las nuevas');
+    assert.deepEqual(de(lv,'inventario_lotes','update').map(q=>[q.filtros[0][1],q.datos.cantidad_disponible]),[[11,2]],'Vuelven 2 al lote');
+    assert.deepEqual(de(lv,'inventario','update').map(q=>q.datos),[{stock_actual:22}]);
+    assert.deepEqual(de(lv,'inventario_movimientos','delete').map(q=>q.filtros[0][1]),[70],'La salida anterior se reemplaza');
+    assert.deepEqual(de(lv,'inventario_movimientos','insert').map(q=>[q.datos.tipo,q.datos.cantidad,q.datos.motivo]),[['salida',8,'Venta F-0002 · Venta de mostrador']]);
+    assert.deepEqual(de(lv,'venta_cobros','update')[0].datos,{fecha:'2026-11-05',monto:96,metodo_pago:'efectivo'});
+    assert.deepEqual(de(lv,'finanzas','update')[0].datos,{fecha:'2026-11-05',monto:96,metodo_pago:'efectivo',descripcion:'Cobro venta F-0002 · Venta de mostrador'});
+    assert.equal(de(lv,'finanzas','insert').length+de(lv,'venta_cobros','insert').length,0,'No se duplica el cobro');
+    assert.equal(editarV.toast[0],'success');
+    assert.equal(editarV.modal,false);
+
+    // Al crédito: lo cobrado se conserva y el total no puede quedar por debajo; de contado a crédito se quita el cobro.
+    const editarV2=await page.evaluate(async({VENTA_EDIT,INV,LOTES,CLIENTES})=>{
+      const credito={...VENTA_EDIT,cliente_id:21,condicion:'credito',vencimiento:'2026-12-05',venta_cobros:[{id:6,fecha:'2026-11-10',monto:60,metodo_pago:'efectivo',finanzas_id:901}]};
+      __estado({confirmar:true,C:{inv:[{...INV[0],stock:20}],lotes:[{...LOTES[0],disponible:0}],cliCom:CLIENTES,mov:[],ventas:[fromVenta(credito)]}});
+      await abrirEditarVenta(400);
+      cambiarLineaVenta(_lineasV()[0].id,'cantidad','5');
+      __llamadas.length=0; await guardarVenta();
+      const r={bajo:{toast:__toasts.at(-1),llamadas:__llamadas.filter(q=>q.op!=='select').length}};
+      cambiarLineaVenta(_lineasV()[0].id,'cantidad','10'); document.getElementById('venta-fecha').value='2026-11-12';
+      __llamadas.length=0; await guardarVenta();
+      r.fecha={toast:__toasts.at(-1),llamadas:__llamadas.filter(q=>q.op!=='select').length};
+      __estado({C:{ventas:[fromVenta(VENTA_EDIT)],mov:[]}});
+      await abrirEditarVenta(400);
+      document.getElementById('venta-cliente').value='21'; document.getElementById('venta-condicion').value='credito'; _ajustarCondicionVenta(true);
+      __llamadas.length=0; await guardarVenta();
+      r.aCredito=JSON.parse(JSON.stringify(__llamadas)); r.toastCredito=__toasts.at(-1);
+      return r;
+    },{VENTA_EDIT,INV,LOTES,CLIENTES});
+    assert.match(editarV2.bajo.toast[1],/Ya se cobraron C\$ 60\.00/);
+    assert.equal(editarV2.bajo.llamadas,0);
+    assert.match(editarV2.fecha.toast[1],/cobro del 2026-11-10/);
+    assert.equal(editarV2.fecha.llamadas,0);
+    assert.deepEqual(de(editarV2.aCredito,'finanzas','delete').map(q=>q.filtros[0][1]),[900],'El ingreso del contado sale de Finanzas');
+    assert.deepEqual(de(editarV2.aCredito,'venta_cobros','delete').map(q=>q.filtros[0][1]),[5]);
+    assert.equal(de(editarV2.aCredito,'ventas','update')[0].datos.condicion,'credito');
+    assert.equal(de(editarV2.aCredito,'inventario_movimientos','insert').filter(q=>q.datos.tipo==='entrada').length,1,'Sin la salida anterior se compensa con una entrada');
+    assert.equal(editarV2.toastCredito[0],'success');
+
+    // ── Recibo en el cobro: va en su columna y en Finanzas; sin la columna se guarda igual y se avisa ──
+    const recibo=await page.evaluate(async({VENTA_CRED,CLIENTES})=>{
+      const v=fromVenta({...VENTA_CRED,venta_cobros:[{id:9,fecha:'2026-11-01',monto:10,numero_recibo:'000124'}]});
+      __estado({C:{cliCom:CLIENTES,ventas:[v]}});
+      abrirCobroVenta(300);
+      const r={sugerido:document.getElementById('cobro-venta-recibo').placeholder};
+      document.getElementById('cobro-venta-monto').value='20'; document.getElementById('cobro-venta-recibo').value='000125';
+      __llamadas.length=0; await guardarCobroVenta();
+      r.llamadas=JSON.parse(JSON.stringify(__llamadas)); r.toast=__toasts.at(-1);
+      abrirCobroVenta(300); document.getElementById('cobro-venta-monto').value='5'; document.getElementById('cobro-venta-recibo').value='000126';
+      __fallar=q=>q.t==='venta_cobros'&&q.op==='insert'&&q.datos.numero_recibo?'column "numero_recibo" does not exist':null;
+      __llamadas.length=0; await guardarCobroVenta(); __fallar=null;
+      const de=(t,op)=>__llamadas.filter(q=>q.t===t&&q.op===op);
+      r.sinColumna={insertos:de('venta_cobros','insert').length,finanzas:de('finanzas','insert')[0]?.datos.descripcion,toast:__toasts.at(-1)};
+      verVenta(300);
+      r.detalle=document.getElementById('venta-detalle-cuerpo').textContent;
+      return r;
+    },{VENTA_CRED,CLIENTES});
+    assert.equal(recibo.sugerido,'Siguiente: 000125');
+    assert.equal(de(recibo.llamadas,'venta_cobros','insert')[0].datos.numero_recibo,'000125');
+    assert.equal(de(recibo.llamadas,'finanzas','insert')[0].datos.descripcion,'Cobro venta V-000010 · Recibo 000125 · Clínica Norte');
+    assert.equal(recibo.toast[0],'success');
+    assert.equal(recibo.sinColumna.insertos,2,'Se reintenta sin la columna');
+    assert.equal(recibo.sinColumna.finanzas,'Cobro venta V-000010 · Recibo 000126 · Clínica Norte');
+    assert.equal(recibo.sinColumna.toast[0],'warning');
+    assert.match(recibo.sinColumna.toast[1],/migracion_recibo_cobros\.sql/);
+    assert.match(recibo.detalle,/Recibo 000124/);
+
+    // ── Buscador de productos ──
+    const busca=await page.evaluate(async({INV})=>{
+      __estado({C:{inv:[...INV,{id:3,nombre:'Jeringa 10 ml',sku:'JER-10',unidad:'unidad',stock:5,stockMin:0,costo:2,precio:4,categoria:'material'}],lotes:[],ventas:[],cliCom:[],mov:[]}});
+      abrirNuevaVenta();
+      const campo=document.querySelector('#venta-lineas .prod-buscador-campo');
+      const lista=document.getElementById(campo.getAttribute('aria-controls'));
+      campo.value='jer'; _abrirBuscadorProducto(campo);
+      const r={jer:[...lista.querySelectorAll('.prod-buscador-op')].map(o=>[o.dataset.id,o.classList.contains('agotado')]),activo:lista.querySelector('.activo')?.dataset.id};
+      campo.value='jer-10'; _abrirBuscadorProducto(campo);
+      r.porCodigo=[...lista.querySelectorAll('.prod-buscador-op')].map(o=>o.dataset.id);
+      campo.value='zzz'; _abrirBuscadorProducto(campo);
+      r.vacio=lista.textContent.trim();
+      campo.value='jer'; _abrirBuscadorProducto(campo);
+      campo.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+      const l=_lineasV()[0];
+      r.elegido=[l.invId,l.precio,document.querySelector('#venta-lineas .prod-buscador-campo').value,document.activeElement?.dataset.cantidad===String(l.id)];
+      _elegirProductoBuscador('venta',l.id,2);
+      r.agotado=[_lineasV()[0].invId,__toasts.at(-1)[0]];
+      return r;
+    },{INV});
+    assert.deepEqual(busca.jer,[['3',false],['2',true]],'Primero lo que tiene existencia; lo agotado se ve pero no se elige');
+    assert.equal(busca.activo,'3');
+    assert.deepEqual(busca.porCodigo,['3'],'Busca también por código');
+    assert.match(busca.vacio,/Ningún producto coincide/);
+    assert.deepEqual(busca.elegido,[3,4,'Jeringa 10 ml',true],'Enter elige y pasa a la cantidad');
+    assert.deepEqual(busca.agotado,[3,'warning']);
+
+    // ── Editar una compra: lote conservado, costo promedio, movimiento y pago ──
+    const editarC=await page.evaluate(async({INV,PROV})=>{
+      const compra={id:50,proveedor_id:7,fecha:'2026-10-01',numero_factura:'F-9',metodo_pago:'efectivo',total:50,subtotal:50,iva:0,iva_pct:0,condicion:'contado',estado:'registrada',
+        compra_items:[{id:1,inventario_id:1,descripcion:'Guantes',cantidad:10,costo_unitario:5,subtotal:50,lote:'L-A',lote_id:11,iva_pct:0,iva:0}],
+        compra_pagos:[{id:3,fecha:'2026-10-01',monto:50,metodo_pago:'efectivo',finanzas_id:902}]};
+      __estado({confirmar:true,C:{inv:[{...INV[0],stock:30,costo:6}],prov:PROV,comp:[fromCompra(compra)],ventas:[],
+        lotes:[{id:11,invId:1,compraId:50,lote:'L-A',fecha:'2026-10-01',inicial:10,disponible:4,costo:5}],
+        mov:[{id:71,invId:1,tipo:'entrada',cantidad:10,fecha:'2026-10-01',motivo:'Compra a Proveedor A · Fact. F-9'}]}});
+      await abrirEditarCompra(50);
+      const l=_lineasC()[0];
+      const r={titulo:document.getElementById('compra-titulo').textContent,linea:[l.invId,l.cantidad,l.costo,l.loteId,l.conIva],
+        manual:document.getElementById('compra-iva-manual').checked,aviso:document.querySelector('.compra-linea-aviso')?.textContent||''};
+      cambiarLineaCompra(l.id,'cantidad','5');
+      __llamadas.length=0; await guardarCompra();
+      r.bajo={toast:__toasts.at(-1),llamadas:__llamadas.filter(q=>q.op!=='select').length};
+      cambiarLineaCompra(l.id,'cantidad','12'); cambiarLineaCompra(l.id,'costo','5.5');
+      __llamadas.length=0; await guardarCompra();
+      r.llamadas=JSON.parse(JSON.stringify(__llamadas)); r.toast=__toasts.at(-1);
+      return r;
+    },{INV,PROV});
+    assert.match(editarC.titulo,/Editar compra a Proveedor A/);
+    assert.deepEqual(editarC.linea,[1,10,5,11,false],'Sin IVA guardado vuelve como exento');
+    assert.equal(editarC.manual,true);
+    assert.match(editarC.aviso,/Del lote L-A ya salieron 6/);
+    assert.match(editarC.bajo.toast[1],/no puede bajar de 6/);
+    assert.equal(editarC.bajo.llamadas,0);
+    const lc=editarC.llamadas;
+    const cabEd=de(lc,'compras','update')[0].datos;
+    assert.deepEqual([cabEd.total,cabEd.subtotal,cabEd.numero_factura,cabEd.condicion],[66,66,'F-9','contado']);
+    assert.deepEqual(de(lc,'inventario_lotes','insert').length,0,'El lote se conserva');
+    assert.deepEqual(de(lc,'compra_items','insert')[0].datos.map(i=>[i.lote_id,i.lote,i.cantidad,i.costo_unitario]),[[11,'L-A',12,5.5]]);
+    assert.deepEqual(de(lc,'compra_items','delete').map(q=>q.filtros),[[['id',[1]]]]);
+    const lu=de(lc,'inventario_lotes','update')[0];
+    assert.deepEqual([lu.filtros[0][1],lu.datos.cantidad_inicial,lu.datos.cantidad_disponible,lu.datos.costo_unitario],[11,12,6,5.5],'Lo ya vendido (6) sigue fuera del lote');
+    assert.deepEqual(de(lc,'inventario','update').map(q=>q.datos),[{stock_actual:32,costo_unitario:6.125}],'(20 × 6.50 + 12 × 5.50) / 32');
+    assert.deepEqual(de(lc,'inventario_movimientos','delete').map(q=>q.filtros[0][1]),[71]);
+    assert.deepEqual(de(lc,'inventario_movimientos','insert')[0].datos.map(m=>[m.tipo,m.cantidad,m.motivo]),[['entrada',12,'Compra a Proveedor A · Fact. F-9']]);
+    assert.deepEqual(de(lc,'compra_pagos','update')[0].datos,{fecha:'2026-10-01',monto:66,metodo_pago:'efectivo'});
+    assert.deepEqual([de(lc,'finanzas','update')[0].filtros[0][1],de(lc,'finanzas','update')[0].datos.monto],[902,66]);
+    assert.equal(editarC.toast[0],'success');
 
     // Salida manual en la empresa: saca de los lotes y no es una venta
     const salida=await page.evaluate(async({INV,LOTES})=>{
@@ -834,14 +1011,33 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
         await page.screenshot({path:path.join(tmp,`cont-${t}-${w}.png`),fullPage:true});
       }
       await page.evaluate(()=>{abrirNuevaVenta();document.getElementById('venta-cliente').value='21';document.getElementById('venta-condicion').value='credito';_ajustarCondicionVenta(true);
-        document.getElementById('venta-con-iva').checked=true;_ajustarIvaVenta();cambiarLineaVenta(_lineasV()[0].id,'invId','1');const qi=document.querySelectorAll('#venta-lineas input')[0];qi.value='12';qi.dispatchEvent(new Event('input'));
+        document.getElementById('venta-con-iva').checked=true;_ajustarIvaVenta();cambiarLineaVenta(_lineasV()[0].id,'invId','1');const qi=document.querySelector('#venta-lineas [data-cantidad]');qi.value='12';qi.dispatchEvent(new Event('input'));
         const md=document.querySelector('#modal-venta .modal'); md.scrollTop=document.getElementById('venta-lineas').offsetTop-120;});
       await page.waitForTimeout(450);   // el formulario entra con una animación
       await page.evaluate(()=>{const md=document.querySelector('#modal-venta .modal'); md.scrollTop=document.getElementById('venta-lineas').offsetTop-160;});
       await page.screenshot({path:path.join(tmp,`cont-venta-${w}.png`),fullPage:false});
+      // Buscador abierto: la lista cabe en el formulario, sin desbordar a lo ancho.
+      await page.evaluate(()=>{const md=document.querySelector('#modal-venta .modal'); md.scrollTop=document.getElementById('venta-lineas').offsetTop-260;
+        const campo=document.querySelector('#venta-lineas .prod-buscador-campo'); campo.focus(); campo.value='gu'; _abrirBuscadorProducto(campo);});
+      const buscador=await page.evaluate(()=>{const md=document.querySelector('#modal-venta .modal'),lista=document.querySelector('#venta-lineas .prod-buscador-lista');
+        const a=md.getBoundingClientRect(),b=lista.getBoundingClientRect();return {visible:!lista.hidden,dentro:b.left>=a.left-1&&b.right<=a.right+1,desborde:md.scrollWidth-md.clientWidth};});
+      assert.deepEqual(buscador,{visible:true,dentro:true,desborde:0},`Buscador dentro del formulario a ${w}px`);
+      await page.screenshot({path:path.join(tmp,`cont-buscador-${w}.png`),fullPage:false});
       await page.evaluate(()=>document.getElementById('modal-venta').classList.remove('open'));
+      // Editar una venta: aviso, número y botón.
+      await page.evaluate(async({VENTA_CRED,CLIENTES,INV,LOTES})=>{__estado({C:{inv:INV,lotes:LOTES,cliCom:CLIENTES,mov:[],ventas:[fromVenta(VENTA_CRED)]}});
+        await abrirEditarVenta(300); document.querySelector('#modal-venta .modal').scrollTop=0;},{VENTA_CRED,CLIENTES,INV,LOTES});
+      await page.waitForTimeout(450);
+      const edicion=await page.evaluate(()=>{const md=document.querySelector('#modal-venta .modal');return md.scrollWidth-md.clientWidth;});
+      assert.equal(edicion,0,`Edición sin scroll horizontal a ${w}px`);
+      await page.screenshot({path:path.join(tmp,`cont-editar-venta-${w}.png`),fullPage:false});
+      await page.evaluate(()=>{document.getElementById('modal-venta').classList.remove('open');_ventaEditando=null;});
+      await page.evaluate(()=>{abrirCobroVenta(300);});
+      await page.waitForTimeout(450);
+      await page.screenshot({path:path.join(tmp,`cont-cobro-${w}.png`),fullPage:false});
+      await page.evaluate(()=>document.getElementById('modal-cobro-venta').classList.remove('open'));
       console.log(`Contabilidad ${w}px: ${tmp}/cont-*-${w}.png`);
     }
-    console.log('OK: migración, lotes FIFO, venta de contado y al crédito, IVA manual, número único, cobros, anulación, compra con lotes, salida, kardex, resultados, balance, gráfica, reportes, clientes y layout.');
+    console.log('OK: migración, lotes FIFO, venta de contado y al crédito, IVA manual, número de factura, edición de ventas y compras, recibo en el cobro, buscador de productos, cobros, anulación, compra con lotes, salida, kardex, resultados, balance, gráfica, reportes, clientes y layout.');
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1;});

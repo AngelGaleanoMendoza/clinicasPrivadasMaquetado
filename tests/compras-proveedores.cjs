@@ -317,7 +317,7 @@ const llenar=`(lineas,marcarExento=true)=>{ lineas.forEach(([inv,cant,costo],i)=
       __llamadas.length=0; await anularCompra(101);
       return {detalle,llamadas:JSON.parse(JSON.stringify(__llamadas))};
     });
-    assert.deepEqual(anular.detalle,{filas:3,pagos:2,botones:['Cerrar','🖨️ Imprimir','❌ Anular','💵 Registrar pago']});
+    assert.deepEqual(anular.detalle,{filas:3,pagos:2,botones:['Cerrar','🖨️ Imprimir','✏️ Editar','❌ Anular','💵 Registrar pago']});
     const inv2=Object.fromEntries(de(anular.llamadas,'inventario','update').map(q=>[q.filtros[0][1],q.datos]));
     assert.deepEqual(inv2[1],{stock_actual:10,costo_unitario:5},'Guantes vuelve a 10 a C$ 5');
     assert.deepEqual(inv2[2],{stock_actual:0,costo_unitario:1.5});
