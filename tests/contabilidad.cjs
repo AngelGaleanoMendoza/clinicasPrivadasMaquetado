@@ -634,6 +634,74 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
     assert.equal(de(editarV2.aCredito,'inventario_movimientos','insert').filter(q=>q.datos.tipo==='entrada').length,1,'Sin la salida anterior se compensa con una entrada');
     assert.equal(editarV2.toastCredito[0],'success');
 
+    // ── Número de una venta anulada: se puede volver a usar ──
+    const reuso=await page.evaluate(async({VENTA_EDIT,INV,LOTES})=>{
+      const anulada={...VENTA_EDIT,id:410,numero:'F-0100',estado:'anulada',condicion:'contado',
+        venta_items:[{id:51,inventario_id:1,lote_id:11,lote:'L-A',descripcion:'Guantes de nitrilo M',cantidad:3,precio_unitario:11,costo_unitario:5,subtotal:33,iva_pct:0,iva:0},
+                     {id:52,inventario_id:1,lote_id:12,lote:'L-B',descripcion:'Guantes de nitrilo M',cantidad:2,precio_unitario:11,costo_unitario:7,subtotal:22,iva_pct:0,iva:0}],
+        venta_cobros:[{id:7,fecha:'2026-11-05',monto:55,metodo_pago:'transferencia'}]};
+      __estado({C:{inv:INV,lotes:LOTES,cliCom:[],mov:[],ventas:[fromVenta(anulada)]}});
+      verVenta(410);
+      const r={botones:[...document.querySelectorAll('#venta-detalle-acciones .btn')].map(b=>b.textContent)};
+      registrarDeNuevoVenta(410);
+      const l=_lineasV();
+      r.form={titulo:document.getElementById('venta-titulo').textContent,numero:document.getElementById('venta-numero').value,fecha:document.getElementById('venta-fecha').value,
+        metodo:document.getElementById('venta-metodo').value,lineas:l.map(x=>[x.invId,x.cantidad,x.precio,x.loteId])};
+      __llamadas.length=0; await guardarVenta();
+      r.numero=__llamadas.find(q=>q.t==='ventas'&&q.op==='insert')?.datos.numero; r.toast=__toasts.at(-1);
+      // Sin la migración, la base todavía rechaza el número: se explica qué ejecutar.
+      registrarDeNuevoVenta(410);
+      window.__fallar=q=>q.t==='ventas'&&q.op==='insert'?{code:'23505',message:'duplicate key value violates unique constraint "idx_ventas_numero"'}:null;
+      __llamadas.length=0; await guardarVenta(); window.__fallar=null;
+      r.sinMigracion={toast:__toasts.at(-1),inserts:__llamadas.filter(q=>q.op==='insert').length};
+      closeModal('modal-venta');
+      // La salida de cada venta: la de igual cantidad y la más reciente, aunque una anulada tenga el mismo número y fecha.
+      const nueva=fromVenta({...anulada,id:411,estado:'registrada',venta_items:[{id:60,inventario_id:1,lote_id:null,lote:null,descripcion:'Guantes',cantidad:4,precio_unitario:11,costo_unitario:6,subtotal:44}]});
+      r.movimiento=_movimientosVenta(nueva,[{id:80,invId:1,tipo:'salida',cantidad:5,fecha:'2026-11-05',motivo:'Venta F-0100 · Venta de mostrador'},
+        {id:81,invId:1,tipo:'entrada',cantidad:5,fecha:'2026-11-06',motivo:'Anulación de venta F-0100'},
+        {id:82,invId:1,tipo:'salida',cantidad:4,fecha:'2026-11-05',motivo:'Venta F-0100 · Venta de mostrador'}]).map(m=>m.id);
+      return r;
+    },{VENTA_EDIT,INV,LOTES});
+    assert.deepEqual(reuso.botones,['Cerrar','🖨️ Imprimir','🔁 Registrar de nuevo'],'Una venta anulada se puede volver a registrar');
+    assert.deepEqual(reuso.form,{titulo:'🔁 Registrar de nuevo la venta F-0100',numero:'F-0100',fecha:'2026-11-05',metodo:'transferencia',lineas:[[1,5,11,null]]},
+      'Mismo número, fecha y productos; los lotes vuelven a automático');
+    assert.equal(reuso.numero,'F-0100','El número de la anulada queda libre');
+    assert.equal(reuso.toast[0],'success');
+    assert.match(reuso.sinMigracion.toast[1],/era de una venta anulada.*migracion_numero_venta_anulada\.sql/);
+    assert.equal(reuso.sinMigracion.inserts,1,'Un número escrito no se cambia por otro');
+    assert.deepEqual(reuso.movimiento,[82]);
+
+    // ── Buscador de ventas: en todas las fechas, por número, cliente, RUC, producto, recibo o monto ──
+    const buscaV=await page.evaluate(({VENTA_CRED,VENTA_EDIT,CLIENTES})=>{
+      __estado({tab:'ventas',periodo:'mes',C:{cliCom:CLIENTES,ventas:[
+        fromVenta({...VENTA_CRED,venta_cobros:[{id:9,fecha:'2026-11-01',monto:10,numero_recibo:'R-777',referencia:'CHQ 55'}]}),
+        fromVenta({...VENTA_EDIT,id:420,numero:'F-0200',fecha:'2026-11-12',total:37700,subtotal:37700}),
+        fromVenta({...VENTA_EDIT,id:421,numero:'F-0201',fecha:'2026-11-13',estado:'anulada'})]}});
+      ventasFiltro='todas'; renderContabilidad();
+      const campo=document.getElementById('ventas-buscar');
+      const ver=t=>{campo.value=t;renderVentas();return [...document.querySelectorAll('#tabla-ventas .compra-item-titulo')].map(x=>x.textContent.split(' · ')[0].trim());};
+      const r={sinBuscar:ver(''),info:document.getElementById('ventas-busqueda-info').hidden};
+      r.numero=ver('f-020'); r.texto=document.getElementById('ventas-busqueda-info').textContent;
+      r.cliente=ver('norte'); r.ruc=ver('J031'); r.producto=ver('nitrilo'); r.recibo=ver('r-777'); r.referencia=ver('chq 55');
+      r.monto=ver('37,700'); r.ninguna=ver('zzz'); r.vacio=document.getElementById('tabla-ventas').textContent;
+      ventasFiltro='por_cobrar'; r.porCobrar=ver('norte'); ventasFiltro='todas';
+      campo.value='f-020'; renderVentas(); imprimirReporteVentas(); r.reporte=__pdf.at(-1).body;
+      limpiarBusquedaVentas(); r.limpio=[campo.value,document.getElementById('ventas-busqueda-info').hidden];
+      return r;
+    },{VENTA_CRED,VENTA_EDIT,CLIENTES});
+    assert.deepEqual(buscaV.sinBuscar,['F-0200','F-0201'],'Sin búsqueda, solo el período (noviembre)');
+    assert.equal(buscaV.info,true);
+    assert.deepEqual(buscaV.numero,['F-0201','F-0200'],'Por número, también las anuladas, de la más reciente a la más antigua');
+    assert.match(buscaV.texto,/2 ventas con «f-020» en todas las fechas/);
+    assert.deepEqual([buscaV.cliente,buscaV.ruc,buscaV.recibo,buscaV.referencia],[['V-000010'],['V-000010'],['V-000010'],['V-000010']],'Busca en todas las fechas (octubre incluido)');
+    assert.deepEqual(buscaV.producto,['F-0201','F-0200','V-000010']);
+    assert.deepEqual(buscaV.monto,['F-0200'],'37,700 encuentra la venta de C$ 37,700.00');
+    assert.deepEqual(buscaV.ninguna,[]);
+    assert.match(buscaV.vacio,/Ninguna venta coincide con «zzz»/);
+    assert.deepEqual(buscaV.porCobrar,['V-000010']);
+    assert.match(buscaV.reporte,/Todas las fechas · búsqueda «f-020»/);
+    assert.deepEqual(buscaV.limpio,['',true]);
+
     // ── Recibo en el cobro: va en su columna y en Finanzas; sin la columna se guarda igual y se avisa ──
     const recibo=await page.evaluate(async({VENTA_CRED,CLIENTES})=>{
       const v=fromVenta({...VENTA_CRED,venta_cobros:[{id:9,fecha:'2026-11-01',monto:10,numero_recibo:'000124'}]});
@@ -1036,6 +1104,13 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
       await page.waitForTimeout(450);
       await page.screenshot({path:path.join(tmp,`cont-cobro-${w}.png`),fullPage:false});
       await page.evaluate(()=>document.getElementById('modal-cobro-venta').classList.remove('open'));
+      // Buscador de ventas con resultados.
+      await page.evaluate(({VENTA_CRED,CLIENTES})=>{__estado({C:{cliCom:CLIENTES,ventas:[fromVenta(VENTA_CRED),fromVenta({...VENTA_CRED,id:301,numero:'V-000011',fecha:'2026-11-10'})]}});
+        contTab='ventas';ventasFiltro='todas';renderContabilidad();document.getElementById('ventas-buscar').value='clínica norte';renderVentas();window.scrollTo(0,0);},{VENTA_CRED,CLIENTES});
+      const ventasAncho=await page.evaluate(()=>({doc:document.documentElement.scrollWidth-document.documentElement.clientWidth,info:!document.getElementById('ventas-busqueda-info').hidden}));
+      assert.deepEqual(ventasAncho,{doc:0,info:true},`Ventas con búsqueda sin scroll horizontal a ${w}px`);
+      await page.screenshot({path:path.join(tmp,`cont-ventas-buscar-${w}.png`),fullPage:false});
+      await page.evaluate(()=>{document.getElementById('ventas-buscar').value='';contTab='resumen';});
       console.log(`Contabilidad ${w}px: ${tmp}/cont-*-${w}.png`);
     }
     console.log('OK: migración, lotes FIFO, venta de contado y al crédito, IVA manual, número de factura, edición de ventas y compras, recibo en el cobro, buscador de productos, cobros, anulación, compra con lotes, salida, kardex, resultados, balance, gráfica, reportes, clientes y layout.');

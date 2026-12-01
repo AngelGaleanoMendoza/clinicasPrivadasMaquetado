@@ -22,7 +22,7 @@
 <!-- Lectura local de machotes. El archivo se procesa en el navegador antes de
      guardarlo; Mammoth extrae DOCX y PDF.js se carga al elegir un PDF. -->
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js" defer></script>
-<link rel="stylesheet" href="css/styles.css?v=20261128ventas">
+<link rel="stylesheet" href="css/styles.css?v=20261201buscar">
 </head>
 <body>
 <script>
@@ -1151,10 +1151,18 @@
                 <button class="btn btn-primary btn-sm" onclick="abrirNuevaVenta()">+ Nueva venta</button>
               </div>
             </div>
+            <div class="search-bar ventas-buscar">
+              <div class="search-bar-input">
+                <span style="color:var(--text-light)" aria-hidden="true">🔍</span>
+                <input type="search" id="ventas-buscar" placeholder="Buscar factura, cliente, RUC, producto, recibo o monto…" autocomplete="off" spellcheck="false"
+                  aria-label="Buscar ventas" oninput="renderVentas()">
+              </div>
+            </div>
             <div class="compras-filtros">
               <div class="filter-chips" id="ventas-filtro"></div>
               <select id="ventas-cliente" onchange="renderVentas()" aria-label="Cliente"></select>
             </div>
+            <p class="ventas-busqueda-info" id="ventas-busqueda-info" hidden></p>
             <div id="ventas-resumen" class="stats-grid compras-resumen"></div>
             <div id="tabla-ventas"></div>
           </div>
@@ -3342,7 +3350,7 @@
     </div>
   </section>
 </div>
-<script src="js/app.js?v=20261128ventas" defer></script>
+<script src="js/app.js?v=20261201buscar" defer></script>
 <script src="js/reportes-zip.js?v=20261124retenciones" defer></script>
 <script src="js/importar-excel.js?v=20261123inventario" defer></script>
 <script src="js/libro-diario.js?v=20261119libro" defer></script>

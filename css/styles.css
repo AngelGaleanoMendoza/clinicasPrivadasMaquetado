@@ -2450,6 +2450,12 @@ body.dark .compra-saldo td{color:#FCD34D}
   .ctrl-inv-excel-acciones input{width:100%;min-height:42px}
   .ctrl-inv-excel-acciones .btn{width:100%;justify-content:center;min-height:40px}
 }
+/* Buscador de ventas (Contabilidad → Ventas). */
+.ventas-buscar{margin-bottom:12px}
+.ventas-busqueda-info{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;margin:-2px 0 14px;padding:8px 8px 8px 12px;border-radius:10px;background:var(--primary-light);color:var(--text);font-size:13px;font-weight:600;line-height:1.4}
+.ventas-busqueda-info[hidden]{display:none}
+.ventas-busqueda-info span{overflow-wrap:anywhere;min-width:0}
+.ventas-busqueda-info .btn{margin:0;flex-shrink:0}
 /* Aviso al editar una venta o una compra. */
 .venta-editando{margin:-6px 0 14px;padding:9px 12px;border-radius:10px;background:#FFFBEB;border:1px solid #FDE68A;color:#92400E;font-size:12.5px;line-height:1.45}
 .venta-editando[hidden]{display:none}

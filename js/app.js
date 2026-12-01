@@ -14023,13 +14023,37 @@ window.addEventListener('resize', () => {
 
 // ── Ventas ──
 function setVentasFiltro(f) { ventasFiltro = f; renderVentas(); }
+// Búsqueda de ventas: por número de factura, cliente (nombre, RUC o contacto),
+// producto o lote, recibo o referencia de un cobro, notas o monto. Busca en
+// todas las fechas; los filtros «Por cobrar», «Vencidas» y el cliente se respetan.
+const _busquedaVentas = () => (document.getElementById('ventas-buscar')?.value || '').trim();
+function _coincideBusquedaVenta(texto) {
+  const q = _lumiNormal(texto);
+  if(!q) return () => true;
+  const monto = /^[\d.,\s]+$/.test(q) && /\d/.test(q) ? q.replace(/[,\s]/g, '') : null;
+  const palabras = q.split(' ');
+  return v => {
+    if(monto && [v.total, v.subtotal].some(n => String(n) === monto || n.toFixed(2) === monto || n.toFixed(2).startsWith(monto + '.'))) return true;
+    const c = C.cliCom.find(x => x.id === v.clienteId);
+    const clave = _lumiNormal([v.numero, _nombreCliente(v.clienteId), c?.identificacion, c?.contacto, v.notas,
+      ...v.items.map(i => `${i.descripcion} ${i.lote || ''}`), ...v.cobros.map(p => `${p.recibo || ''} ${p.referencia || ''}`)].filter(Boolean).join(' '));
+    return palabras.every(w => clave.includes(w));
+  };
+}
 function _ventasFiltradas() {
   const cli = document.getElementById('ventas-cliente')?.value || '';
   const deCli = v => !cli || String(v.clienteId || 0) === cli;
-  if(ventasFiltro === 'por_cobrar') return C.ventas.filter(v => deCli(v) && _saldoVenta(v) > 0).sort((a, b) => _venceVenta(a).localeCompare(_venceVenta(b)));
-  if(ventasFiltro === 'vencidas') return C.ventas.filter(v => deCli(v) && _estadoCobroVenta(v) === 'vencida' && v.estado !== 'anulada').sort((a, b) => _venceVenta(a).localeCompare(_venceVenta(b)));
+  const busqueda = _busquedaVentas(), coincide = _coincideBusquedaVenta(busqueda);
+  if(ventasFiltro === 'por_cobrar') return C.ventas.filter(v => deCli(v) && coincide(v) && _saldoVenta(v) > 0).sort((a, b) => _venceVenta(a).localeCompare(_venceVenta(b)));
+  if(ventasFiltro === 'vencidas') return C.ventas.filter(v => deCli(v) && coincide(v) && _estadoCobroVenta(v) === 'vencida' && v.estado !== 'anulada').sort((a, b) => _venceVenta(a).localeCompare(_venceVenta(b)));
+  if(busqueda) return C.ventas.filter(v => deCli(v) && coincide(v)).sort((a, b) => b.fecha.localeCompare(a.fecha) || b.id - a.id);
   const r = _rangoCont();
   return C.ventas.filter(v => deCli(v) && !v.saldoInicial && _enRango(v.fecha, r));
+}
+function limpiarBusquedaVentas() {
+  const campo = document.getElementById('ventas-buscar');
+  if(campo) { campo.value = ''; campo.focus(); }
+  renderVentas();
 }
 function _llenarSelectClientes(sel, actual, primera) {
   sel.innerHTML = primera + [...C.cliCom].filter(c => c.activo || String(c.id) === actual).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
@@ -14038,7 +14062,7 @@ function _llenarSelectClientes(sel, actual, primera) {
 function renderVentas() {
   const el = document.getElementById('tabla-ventas');
   if(!el) return;
-  document.getElementById('ventas-filtro').innerHTML = [['todas','Del período'],['por_cobrar','📆 Por cobrar'],['vencidas','⏰ Vencidas']]
+  document.getElementById('ventas-filtro').innerHTML = [['todas',_busquedaVentas() ? '🗓️ Todas las fechas' : 'Del período'],['por_cobrar','📆 Por cobrar'],['vencidas','⏰ Vencidas']]
     .map(([id, l]) => `<span class="chip${ventasFiltro === id ? ' active' : ''}" onclick="setVentasFiltro('${id}')">${l}</span>`).join('');
   const sel = document.getElementById('ventas-cliente');
   const actual = sel.value;
@@ -14053,8 +14077,17 @@ function renderVentas() {
     _statCard('🧾', 'blue', fmtC(vig.reduce((s, v) => s + v.total, 0)), `Total vendido con IVA (${vig.length})`) +
     _statCard('🏛️', 'orange', fmtC(vig.reduce((s, v) => s + v.iva, 0)), 'IVA cobrado') +
     _statCard('📆', 'green', fmtC(porCobrar), 'Por cobrar', vencido ? ` · <span class="compra-vencido">${fmtC(vencido)} vencido</span>` : '');
+  const busqueda = _busquedaVentas();
+  const info = document.getElementById('ventas-busqueda-info');
+  if(info) {
+    info.hidden = !busqueda;
+    info.innerHTML = busqueda ? `<span>${lista.length} venta${lista.length === 1 ? '' : 's'} con «${escAttr(busqueda)}»${ventasFiltro === 'todas' ? ' en todas las fechas' : ventasFiltro === 'vencidas' ? ' entre las vencidas' : ' entre las pendientes de cobro'}</span>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="limpiarBusquedaVentas()">✕ Quitar búsqueda</button>` : '';
+  }
   if(!lista.length) {
-    el.innerHTML = `<div class="empty-state"><div class="empty-icon">${ventasFiltro === 'todas' ? '🧾' : '✅'}</div><p>${ventasFiltro !== 'todas' ? 'No hay nada pendiente de cobro' : C.ventas.length ? 'No hay ventas en este período' : 'Aún no hay ventas.<br>Registra la primera con <strong>+ Nueva venta</strong>'}</p></div>`;
+    el.innerHTML = busqueda
+      ? `<div class="empty-state"><div class="empty-icon">🔍</div><p>Ninguna venta coincide con «${escAttr(busqueda)}».<br>Prueba con parte del número, del cliente o del producto.</p></div>`
+      : `<div class="empty-state"><div class="empty-icon">${ventasFiltro === 'todas' ? '🧾' : '✅'}</div><p>${ventasFiltro !== 'todas' ? 'No hay nada pendiente de cobro' : C.ventas.length ? 'No hay ventas en este período' : 'Aún no hay ventas.<br>Registra la primera con <strong>+ Nueva venta</strong>'}</p></div>`;
     return;
   }
   el.innerHTML = lista.map(_htmlVentaItem).join('');
@@ -14169,9 +14202,18 @@ function _validarNumeroVenta(numero, ventaId = null) {
   if(!numero) throw new Error('Escribe el número de factura de la venta.');
   if(numero.length > 40 || /[<>\u0000-\u001f]/.test(numero)) throw new Error('El número de factura no puede llevar los signos < o > y admite hasta 40 caracteres.');
   if(/^SI-/i.test(numero)) throw new Error('Los números que empiezan con SI- se reservan para los saldos iniciales importados.');
-  const otra = C.ventas.find(v => v.id !== ventaId && String(v.numero).trim().toLowerCase() === numero.toLowerCase());
-  if(otra) throw new Error(`Ya existe la venta ${otra.numero} (${formatFecha(otra.fecha)}${otra.estado === 'anulada' ? ', anulada' : ''}). Revisa el número de factura.`);
+  // El número de una venta anulada queda libre para volver a registrarla.
+  const otra = C.ventas.find(v => v.id !== ventaId && v.estado !== 'anulada' && String(v.numero).trim().toLowerCase() === numero.toLowerCase());
+  if(otra) throw new Error(`Ya existe la venta ${otra.numero} (${formatFecha(otra.fecha)}). Revisa el número de factura.`);
   return numero;
+}
+// Error de número repetido al guardar. Si el número es de una venta anulada,
+// falta el índice que solo exige números únicos entre las ventas vigentes.
+function _errorNumeroVenta(numero, ventaId = null) {
+  const anulada = C.ventas.some(v => v.id !== ventaId && v.estado === 'anulada' && String(v.numero).trim().toLowerCase() === numero.toLowerCase());
+  return anulada
+    ? `el número ${numero} era de una venta anulada. Para volver a usarlo, ejecuta migracion_numero_venta_anulada.sql en Supabase.`
+    : `ya existe una venta con el número ${numero}. Revisa el número de factura.`;
 }
 let _numeroVentaPropuesto = '';
 
@@ -14256,21 +14298,53 @@ async function abrirEditarVenta(id) {
   document.getElementById('venta-iva-manual').checked = iva.modo === 'manual';
   document.getElementById('venta-iva-pct').value = iva.pct;
   document.getElementById('venta-notas').value = v.notas || '';
-  // Las partes que salieron de varios lotes vuelven a ser una línea; si salió
-  // de un solo lote se conserva ese lote, si no queda en automático.
+  _lineasVenta = _lineasDesdeVenta(v, iva.modo);
+  _ajustarCondicionVenta();
+  _ajustarIvaVenta();
+  openModalOverlay('modal-venta');
+}
+// Las partes que salieron de varios lotes vuelven a ser una línea; si salió de
+// un solo lote se conserva ese lote, si no queda en automático.
+function _lineasDesdeVenta(v, modoIva, conservarLote = true) {
   const grupos = [];
-  v.items.forEach(i => {
+  v.items.filter(i => i.invId).forEach(i => {
     const conIva = i.ivaPct == null ? null : i.ivaPct > 0;
     let g = grupos.find(x => x.invId === i.invId && x.precio === i.precio && x.conIva === conIva);
     if(!g) grupos.push(g = { invId:i.invId, precio:i.precio, conIva, cantidad:0, lotes:new Set() });
     g.cantidad = _r4(g.cantidad + i.cantidad);
     g.lotes.add(i.loteId || null);
   });
-  _lineasVenta = grupos.map(g => ({ id:++_lineaVentaSec, invId:g.invId, cantidad:g.cantidad, precio:g.precio,
-    conIva:iva.modo === 'manual' ? g.conIva : null, loteId:g.lotes.size === 1 ? [...g.lotes][0] : null }));
+  return grupos.map(g => ({ id:++_lineaVentaSec, invId:g.invId, cantidad:g.cantidad, precio:g.precio,
+    conIva:modoIva === 'manual' ? g.conIva : null, loteId:conservarLote && g.lotes.size === 1 ? [...g.lotes][0] : null }));
+}
+
+// Una venta anulada se puede volver a registrar con su mismo número de
+// factura: se abre una venta nueva con sus datos para corregir lo que haga falta.
+function registrarDeNuevoVenta(id) {
+  const v = C.ventas.find(x => x.id === id);
+  if(!v || v.estado !== 'anulada') return;
+  const vigente = C.ventas.find(x => x.id !== id && x.estado !== 'anulada' && String(x.numero).trim().toLowerCase() === String(v.numero).trim().toLowerCase());
+  if(vigente) { toast(`El número ${escAttr(v.numero)} ya se volvió a usar en otra venta del ${formatFecha(vigente.fecha)}.`,'warning'); return; }
+  closeModal('modal-venta-detalle');
+  abrirNuevaVenta(v.clienteId && C.cliCom.some(c => c.id === v.clienteId) ? v.clienteId : null);
+  if(!document.getElementById('modal-venta').classList.contains('open')) return;
+  document.getElementById('venta-titulo').textContent = `🔁 Registrar de nuevo la venta ${v.numero}`;
+  document.getElementById('venta-numero').value = v.numero;
+  document.getElementById('venta-numero-ayuda').textContent = 'Se usa el número de la venta anulada; puedes cambiarlo.';
+  document.getElementById('venta-fecha').value = v.fecha;
+  document.getElementById('venta-condicion').value = v.condicion === 'credito' && v.clienteId ? 'credito' : 'contado';
+  document.getElementById('venta-vencimiento').value = v.vencimiento || '';
+  document.getElementById('venta-metodo').value = v.cobros[0]?.metodoPago in _METODOS_PAGO ? v.cobros[0].metodoPago : 'efectivo';
+  const iva = _modoIvaDocumento(v);
+  document.getElementById('venta-con-iva').checked = iva.modo === 'todos';
+  document.getElementById('venta-iva-manual').checked = iva.modo === 'manual';
+  document.getElementById('venta-iva-pct').value = iva.pct;
+  document.getElementById('venta-notas').value = v.notas || '';
+  // Los productos que ya no existen se quitan; los lotes vuelven a automático.
+  const lineas = _lineasDesdeVenta(v, iva.modo, false).filter(l => C.inv.some(p => p.id === l.invId));
+  _lineasVenta = lineas.length ? lineas : [{ id:++_lineaVentaSec, invId:null, loteId:null, cantidad:1, precio:null }];
   _ajustarCondicionVenta();
   _ajustarIvaVenta();
-  openModalOverlay('modal-venta');
 }
 function agregarLineaVenta() {
   _lineasVenta.push({ id:++_lineaVentaSec, invId:null, loteId:null, cantidad:1, precio:null });
@@ -14337,10 +14411,19 @@ function _pintarLineasVentaAhora() {
 // cálculo: así sus mismas unidades se pueden volver a elegir. Los datos reales
 // no se tocan hasta guardar.
 let _ventaEditando = null, _devolucionVirtual = 0;
+// La salida que registró la venta: una por producto. Si una venta anulada tuvo
+// el mismo número y fecha, se toma la de igual cantidad y la más reciente.
 function _movimientosVenta(v, mov = C.mov) {
-  const productos = new Set(v.items.map(i => i.invId).filter(Boolean));
-  return mov.filter(m => m.tipo === 'salida' && m.fecha === v.fecha && productos.has(m.invId)
-    && String(m.motivo || '').startsWith(`Venta ${v.numero} ·`));
+  const cantidades = new Map();
+  v.items.filter(i => i.invId).forEach(i => cantidades.set(i.invId, _r4((cantidades.get(i.invId) || 0) + i.cantidad)));
+  const propios = [];
+  for(const [invId, cantidad] of cantidades) {
+    const candidatos = mov.filter(m => m.tipo === 'salida' && m.invId === invId && m.fecha === v.fecha
+      && String(m.motivo || '').startsWith(`Venta ${v.numero} ·`)).sort((a, b) => (b.id ?? 0) - (a.id ?? 0));
+    const elegido = candidatos.find(m => Math.abs(m.cantidad - cantidad) < 0.0005) || candidatos[0];
+    if(elegido) propios.push(elegido);
+  }
+  return propios;
 }
 function _conVentaDevuelta(fn) {
   const v = _ventaEditando;
@@ -14482,11 +14565,11 @@ async function guardarVenta() {
         subtotal, iva_pct:pct, iva, total, condicion:credito ? 'credito' : 'contado', vencimiento, estado:'registrada',
         notas, creado_por:currentUser?.name || null }).select().single();
       if(!rv.error || rv.error.code !== '23505') break;
-      if(numeroElegido !== _numeroVentaPropuesto) throw new Error(`ya existe una venta con el número ${numeroIntento}. Revisa el número de factura.`);
+      if(numeroElegido !== _numeroVentaPropuesto) throw new Error(_errorNumeroVenta(numeroIntento));
       tomados.push(numeroIntento);
       numeroIntento = _siguienteNumeroVenta(C.ventas, tomados);
     }
-    if(rv.error) throw new Error(rv.error.code === '23505' ? `ya existe una venta con el número ${numeroIntento}.` : rv.error.message);
+    if(rv.error) throw new Error(rv.error.code === '23505' ? _errorNumeroVenta(numeroIntento) : rv.error.message);
     const ventaId = rv.data.id, numero = rv.data.numero;
     const items = _itemsVenta(ventaId, calc, detalle, guardarDetalleIva);
     const ri = await sb.from('venta_items').insert(items);
@@ -14582,7 +14665,7 @@ async function _guardarEdicionVenta(v, { numero, clienteId, cliente, fecha, cred
     const guardarDetalleIva = await _esquemaIvaProductos('venta_items', modoIva);
     const ru = await sb.from('ventas').update({ numero, cliente_id:clienteId, fecha, subtotal, iva_pct:pct, iva, total,
       condicion:credito ? 'credito' : 'contado', vencimiento, notas }).eq('id', v.id);
-    if(ru.error) throw new Error(ru.error.code === '23505' ? `ya existe una venta con el número ${numero}.` : ru.error.message);
+    if(ru.error) throw new Error(ru.error.code === '23505' ? _errorNumeroVenta(numero, v.id) : ru.error.message);
     cabeceraCambiada = true;
     // Las líneas anteriores se borran solo cuando las nuevas ya quedaron guardadas.
     const ri = await sb.from('venta_items').insert(_itemsVenta(v.id, calc, detalle, guardarDetalleIva)).select('id');
@@ -14788,6 +14871,7 @@ function verVenta(id) {
     <button class="btn btn-secondary" onclick="closeModal('modal-venta-detalle')">Cerrar</button>
     <button class="btn btn-secondary" onclick="imprimirVenta(${v.id})">🖨️ Imprimir</button>
     ${v.estado !== 'anulada' && !v.saldoInicial ? `<button class="btn btn-secondary" onclick="abrirEditarVenta(${v.id})">✏️ Editar</button>` : ''}
+    ${v.estado === 'anulada' && !v.saldoInicial ? `<button class="btn btn-primary" onclick="registrarDeNuevoVenta(${v.id})">🔁 Registrar de nuevo</button>` : ''}
     ${v.estado !== 'anulada' ? `<button class="btn btn-danger" onclick="anularVenta(${v.id})">❌ Anular</button>` : ''}
     ${saldo > 0 ? `<button class="btn btn-primary" onclick="abrirCobroVenta(${v.id})">💵 Registrar cobro</button>` : ''}`;
   openModalOverlay('modal-venta-detalle');
@@ -15127,8 +15211,9 @@ function imprimirReporteVentas() {
   const vig = lista.filter(v => v.estado !== 'anulada');
   const suma = k => _r2(vig.reduce((s, v) => s + (typeof k === 'function' ? k(v) : v[k]), 0));
   const cli = contTab === 'ventas' ? document.getElementById('ventas-cliente')?.value : '';
-  const detalle = (contTab === 'ventas' && ventasFiltro !== 'todas' ? (ventasFiltro === 'vencidas' ? 'Vencidas' : 'Pendientes de cobro') : _etiquetaPeriodoCont())
-    + (cli ? ' · ' + escAttr(_nombreCliente(Number(cli) || null)) : '');
+  const busqueda = contTab === 'ventas' ? _busquedaVentas() : '';
+  const detalle = (contTab === 'ventas' && ventasFiltro !== 'todas' ? (ventasFiltro === 'vencidas' ? 'Vencidas' : 'Pendientes de cobro') : busqueda ? 'Todas las fechas' : _etiquetaPeriodoCont())
+    + (busqueda ? ` · búsqueda «${escAttr(busqueda)}»` : '') + (cli ? ' · ' + escAttr(_nombreCliente(Number(cli) || null)) : '');
   const body = `${_pdfEncabezado('Reporte de ventas', detalle)}
     <div class="kpi-grid">
       <div class="kpi blue"><div class="kpi-val">${vig.length}</div><div class="kpi-lbl">Ventas</div></div>
