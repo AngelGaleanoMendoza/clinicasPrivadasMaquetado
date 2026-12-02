@@ -22,7 +22,7 @@
 <!-- Lectura local de machotes. El archivo se procesa en el navegador antes de
      guardarlo; Mammoth extrae DOCX y PDF.js se carga al elegir un PDF. -->
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js" defer></script>
-<link rel="stylesheet" href="css/styles.css?v=20261202estado">
+<link rel="stylesheet" href="css/styles.css?v=20261202calendario">
 </head>
 <body>
 <script>
@@ -1678,7 +1678,33 @@
       <tbody id="kardex-tbody"></tbody>
     </table>
     <div class="modal-footer">
+      <button class="btn btn-secondary" id="kardex-btn-calendario">📅 Calendario del año</button>
       <button class="btn btn-secondary" onclick="closeModal('modal-kardex')">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL CALENDARIO ANUAL DEL PRODUCTO -->
+<div class="modal-overlay" id="modal-cal-prod">
+  <div class="modal modal-cal-prod">
+    <div class="cal-prod-cab">
+      <h2 id="cal-prod-titulo">📅 Calendario del producto</h2>
+      <div class="cal-prod-anio" role="group" aria-label="Año">
+        <button type="button" class="btn btn-secondary btn-sm" id="cal-prod-anterior" onclick="cambiarAnioCalendario(-1)" aria-label="Año anterior">‹</button>
+        <strong id="cal-prod-anio" aria-live="polite"></strong>
+        <button type="button" class="btn btn-secondary btn-sm" id="cal-prod-siguiente" onclick="cambiarAnioCalendario(1)" aria-label="Año siguiente">›</button>
+      </div>
+    </div>
+    <div id="cal-prod-resumen" class="cal-prod-resumen"></div>
+    <div class="cal-prod-leyenda" aria-hidden="true">
+      <span><i class="cal-dot cal-ent"></i>Entradas</span><span><i class="cal-dot cal-sal"></i>Salidas</span>
+      <span><i class="cal-dot cal-ambos"></i>Entradas y salidas</span><span><i class="cal-dot cal-hoy"></i>Hoy</span>
+      <span class="cal-prod-ayuda">Toca un día para ver sus movimientos y el saldo.</span>
+    </div>
+    <div id="cal-prod-meses" class="cal-prod-meses"></div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" id="cal-prod-btn-kardex">📋 Kardex</button>
+      <button class="btn btn-secondary" onclick="closeModal('modal-cal-prod')">Cerrar</button>
     </div>
   </div>
 </div>
@@ -3351,7 +3377,7 @@
     </div>
   </section>
 </div>
-<script src="js/app.js?v=20261202estado" defer></script>
+<script src="js/app.js?v=20261202calendario" defer></script>
 <script src="js/reportes-zip.js?v=20261124retenciones" defer></script>
 <script src="js/importar-excel.js?v=20261123inventario" defer></script>
 <script src="js/libro-diario.js?v=20261119libro" defer></script>

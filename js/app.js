@@ -11655,6 +11655,7 @@ function renderProductos(filtro) {
           <button class="btn btn-sm" style="background:linear-gradient(135deg,var(--success),#059669);color:#fff" onclick="openModalEntrada(${p.id})" title="Entrada">📥</button>
           <button class="btn btn-sm btn-danger" onclick="openModalSalida(${p.id})" title="Salida">📤</button>
           <button class="btn btn-secondary btn-sm" onclick="abrirKardex(${p.id})" title="Kardex">📋</button>
+          <button class="btn btn-secondary btn-sm" onclick="abrirCalendarioProducto(${p.id})" title="Calendario del año" aria-label="Calendario del año de ${escAttr(p.nombre)}">📅</button>
           <button class="btn btn-secondary btn-sm" onclick="openModalProducto(${p.id})" title="Editar">✏️</button>
           <button class="btn btn-danger btn-sm" onclick="eliminarProducto(${p.id})" title="Eliminar">🗑️</button>
         </div>
@@ -11695,7 +11696,125 @@ function abrirKardex(prodId) {
       <td style="font-weight:700">${r.saldo} <span style="font-size:11px;color:var(--text-light)">${escAttr(prod.unidad)}</span></td>
     </tr>`).join('');
   }
+  document.getElementById('kardex-btn-calendario').onclick = () => { closeModal('modal-kardex'); abrirCalendarioProducto(prodId); };
   document.getElementById('modal-kardex').classList.add('open');
+}
+
+// ── Calendario anual de un producto ──
+// De enero a diciembre: los días con entradas y salidas, totales por mes y,
+// al tocar un día, sus movimientos (y ventas) con el saldo al cierre. El
+// saldo se reconstruye hacia atrás desde la existencia actual, como el kardex.
+let _calProd = { id:null, anio:null, dia:null };
+const _MESES_LARGOS = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+function abrirCalendarioProducto(id, anio = null) {
+  const p = C.inv.find(x => x.id === id);
+  if(!p) return;
+  _calProd = { id, anio:anio || Number(hoy().slice(0, 4)), dia:null };
+  document.getElementById('cal-prod-btn-kardex').onclick = () => { closeModal('modal-cal-prod'); abrirKardex(id); };
+  _pintarCalendarioProducto();
+  openModalOverlay('modal-cal-prod');
+}
+function cambiarAnioCalendario(delta) {
+  const { min, max } = _rangoAniosCalendario();
+  const anio = _calProd.anio + delta;
+  if(anio < min || anio > max) return;
+  _calProd.anio = anio; _calProd.dia = null;
+  _pintarCalendarioProducto();
+}
+function _rangoAniosCalendario() {
+  const actual = Number(hoy().slice(0, 4));
+  const anios = C.mov.filter(m => m.invId === _calProd.id).map(m => Number(String(m.fecha).slice(0, 4))).filter(Number.isFinite);
+  return { min:Math.min(actual, ...anios), max:actual };
+}
+const _netoMovimientos = lista => lista.reduce((s, m) => s + (m.tipo === 'entrada' ? m.cantidad : -m.cantidad), 0);
+function _datosCalendarioProducto(p, anio) {
+  const movs = C.mov.filter(m => m.invId === p.id);
+  const desde = `${anio}-01-01`, hasta = `${anio}-12-31`;
+  const delAnio = movs.filter(m => m.fecha >= desde && m.fecha <= hasta);
+  const dias = new Map();
+  delAnio.forEach(m => {
+    const d = dias.get(m.fecha) || { entradas:0, salidas:0, movs:[] };
+    if(m.tipo === 'entrada') d.entradas = _r4(d.entradas + m.cantidad); else d.salidas = _r4(d.salidas + m.cantidad);
+    d.movs.push(m);
+    dias.set(m.fecha, d);
+  });
+  const meses = _MESES_LARGOS.map(() => ({ entradas:0, salidas:0, ventas:0, unidadesVendidas:0 }));
+  delAnio.forEach(m => { const x = meses[Number(m.fecha.slice(5, 7)) - 1]; x[m.tipo === 'entrada' ? 'entradas' : 'salidas'] = _r4(x[m.tipo === 'entrada' ? 'entradas' : 'salidas'] + m.cantidad); });
+  const ventas = C.ventas.filter(v => v.estado !== 'anulada' && !v.saldoInicial && v.fecha >= desde && v.fecha <= hasta)
+    .flatMap(v => v.items.filter(i => i.invId === p.id).map(i => ({ v, i })));
+  ventas.forEach(({ v, i }) => { const x = meses[Number(v.fecha.slice(5, 7)) - 1]; x.ventas = _r2(x.ventas + i.subtotal); x.unidadesVendidas = _r4(x.unidadesVendidas + i.cantidad); });
+  return {
+    dias, meses, ventas,
+    inicial:_r4(p.stock - _netoMovimientos(movs.filter(m => m.fecha >= desde))),
+    final:_r4(p.stock - _netoMovimientos(movs.filter(m => m.fecha > hasta))),
+    entradas:_r4(meses.reduce((s, x) => s + x.entradas, 0)), salidas:_r4(meses.reduce((s, x) => s + x.salidas, 0)),
+    vendido:_r2(meses.reduce((s, x) => s + x.ventas, 0)), unidadesVendidas:_r4(meses.reduce((s, x) => s + x.unidadesVendidas, 0))
+  };
+}
+function _pintarCalendarioProducto() {
+  const p = C.inv.find(x => x.id === _calProd.id);
+  if(!p) return;
+  const anio = _calProd.anio, hoyStr = hoy(), actual = anio === Number(hoyStr.slice(0, 4));
+  const d = _datosCalendarioProducto(p, anio);
+  const { min, max } = _rangoAniosCalendario();
+  document.getElementById('cal-prod-titulo').textContent = `📅 ${p.nombre}`;
+  document.getElementById('cal-prod-anio').textContent = anio;
+  document.getElementById('cal-prod-anterior').disabled = anio <= min;
+  document.getElementById('cal-prod-siguiente').disabled = anio >= max;
+  const u = escAttr(p.unidad);
+  const tarjeta = (titulo, valor, extra = '') => `<div><span>${titulo}</span><strong>${valor}</strong>${extra}</div>`;
+  document.getElementById('cal-prod-resumen').innerHTML =
+    tarjeta(`Saldo al 1 ene`, `${_cant(d.inicial)} <small>${u}</small>`) +
+    tarjeta('Entradas del año', `<b class="cal-txt-ent">+${_cant(d.entradas)}</b>`) +
+    tarjeta('Salidas del año', `<b class="cal-txt-sal">−${_cant(d.salidas)}</b>`) +
+    tarjeta(actual ? 'Saldo hoy' : 'Saldo al 31 dic', `${_cant(actual ? p.stock : d.final)} <small>${u}</small>`) +
+    (esEmpresaMedica() ? tarjeta('Vendido sin IVA', fmtC(d.vendido), `<small>${_cant(d.unidadesVendidas)} ${u}</small>`) : '');
+  document.getElementById('cal-prod-meses').innerHTML = _MESES_LARGOS.map((nombre, mi) => {
+    const primero = new Date(anio, mi, 1), diasMes = new Date(anio, mi + 1, 0).getDate();
+    const blancos = (primero.getDay() + 6) % 7;   // la semana empieza el lunes
+    const m = d.meses[mi];
+    const celdas = Array.from({ length:diasMes }, (_, k) => {
+      const fecha = `${anio}-${String(mi + 1).padStart(2, '0')}-${String(k + 1).padStart(2, '0')}`;
+      const x = d.dias.get(fecha);
+      const tipo = !x ? '' : x.entradas && x.salidas ? ' cal-ambos' : x.entradas ? ' cal-ent' : ' cal-sal';
+      const etiqueta = `${k + 1} de ${_MESES_LARGOS[mi].toLowerCase()}${x ? `: ${x.entradas ? 'entradas ' + _cant(x.entradas) : ''}${x.entradas && x.salidas ? ', ' : ''}${x.salidas ? 'salidas ' + _cant(x.salidas) : ''}` : ''}`;
+      return `<button type="button" class="cal-dia${tipo}${fecha === hoyStr ? ' cal-hoy' : ''}${fecha > hoyStr ? ' cal-futuro' : ''}${fecha === _calProd.dia ? ' cal-elegido' : ''}"
+        onclick="verDiaCalendario('${fecha}')" aria-label="${etiqueta}"${fecha === _calProd.dia ? ' aria-pressed="true"' : ''}>${k + 1}</button>`;
+    }).join('');
+    return `<section class="cal-mes${m.entradas || m.salidas ? ' cal-mes-activo' : ''}" aria-label="${nombre} ${anio}">
+      <header><strong>${nombre}</strong><span>${m.entradas ? `<b class="cal-txt-ent">+${_cant(m.entradas)}</b>` : ''}${m.salidas ? ` <b class="cal-txt-sal">−${_cant(m.salidas)}</b>` : ''}${!m.entradas && !m.salidas ? '—' : ''}</span></header>
+      <div class="cal-semana" aria-hidden="true"><i>L</i><i>M</i><i>M</i><i>J</i><i>V</i><i>S</i><i>D</i></div>
+      <div class="cal-grid">${'<span></span>'.repeat(blancos)}${celdas}</div>
+      ${esEmpresaMedica() && m.ventas ? `<footer>Ventas ${fmtC(m.ventas)}</footer>` : ''}
+    </section>${_calProd.dia && Number(_calProd.dia.slice(5, 7)) === mi + 1 ? _htmlDiaCalendario(p, d) : ''}`;
+  }).join('');
+}
+// El detalle del día va justo después de su mes; ocupa toda la fila y los
+// meses siguientes de esa fila la completan antes (grid-auto-flow: dense).
+function verDiaCalendario(fecha) {
+  _calProd.dia = _calProd.dia === fecha ? null : fecha;
+  _pintarCalendarioProducto();
+  if(_calProd.dia) document.getElementById('cal-prod-dia')?.scrollIntoView({ block:'nearest', behavior:'smooth' });
+}
+function _htmlDiaCalendario(p, d) {
+  const fecha = _calProd.dia;
+  const x = d.dias.get(fecha);
+  const saldo = _r4(p.stock - _netoMovimientos(C.mov.filter(m => m.invId === p.id && m.fecha > fecha)));
+  const titulo = new Date(fecha + 'T12:00:00').toLocaleDateString('es-NI', { weekday:'long', day:'numeric', month:'long', year:'numeric' });
+  const ventas = d.ventas.filter(({ v }) => v.fecha === fecha);
+  return `<div id="cal-prod-dia" class="cal-prod-dia" role="region" aria-label="Movimientos del día">
+    <div class="cal-dia-cab"><strong>${escAttr(titulo.charAt(0).toUpperCase() + titulo.slice(1))}</strong>
+      <span>Saldo al cierre: <b>${_cant(saldo)} ${escAttr(p.unidad)}</b></span>
+      <button type="button" class="btn btn-secondary btn-sm cal-dia-cerrar" onclick="verDiaCalendario('${fecha}')" aria-label="Cerrar el detalle del día">✕</button></div>
+    ${x ? `<ul class="cal-dia-movs">${x.movs.sort((a, b) => (a.id ?? 0) - (b.id ?? 0)).map(m => `<li>
+        <span class="inv-badge-${m.tipo}">${m.tipo === 'entrada' ? '📥 Entrada' : '📤 Salida'}</span>
+        <b class="${m.tipo === 'entrada' ? 'cal-txt-ent' : 'cal-txt-sal'}">${m.tipo === 'entrada' ? '+' : '−'}${_cant(m.cantidad)}</b>
+        <span class="cal-dia-motivo">${escAttr(m.motivo || 'Sin motivo')}</span></li>`).join('')}</ul>`
+      : '<p class="text-light">Sin movimientos este día.</p>'}
+    ${ventas.length ? `<div class="lumi-sub" style="margin:10px 0 6px">Ventas del día</div><ul class="cal-dia-movs">${ventas.map(({ v, i }) => `<li>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('modal-cal-prod'); verVenta(${v.id})">${escAttr(v.numero)}</button>
+        <span class="cal-dia-motivo">${escAttr(_nombreCliente(v.clienteId))} · ${_cant(i.cantidad)} × ${fmtC(i.precio)}</span><b>${fmtC(i.subtotal)}</b></li>`).join('')}</ul>` : ''}
+  </div>`;
 }
 
 function filterInventario(v){ renderProductos(v); }

@@ -24,6 +24,7 @@ function extraer(name) {
   return source.slice(start,source.indexOf('\n}',start)+2);
 }
 const bloque=(desde,hasta)=>{const a=source.indexOf(desde);assert(a>=0,desde);const b=source.indexOf(hasta,a);assert(b>a,hasta);return source.slice(a,b);};
+const lineaConst=name=>{const m=new RegExp('^(const|let) '+name+' = .*$','m').exec(source);assert(m,'No se encontró '+name);return m[0];};
 
 const preambulo=`
   let currentUser={id:'u1',name:'Ana'}, currentClinicaId=9, currentClinica={id:9,tipo:'empresa_medica'}, currentView='contabilidad';
@@ -76,6 +77,12 @@ const preambulo=`
   ${bloque('const fromProv','const fromMov')}
   ${bloque('let _comprasDisponibles','// ════════════════════ CATÁLOGO INVENTARIO')}
   ${extraer('_pctMargen')}
+  ${['_calProd','_MESES_LARGOS','_netoMovimientos'].map(lineaConst).join('\n')}
+  ${['abrirCalendarioProducto','cambiarAnioCalendario','_rangoAniosCalendario','_datosCalendarioProducto','_pintarCalendarioProducto',
+    'verDiaCalendario','_htmlDiaCalendario'].map(extraer).join('\n')}
+  const abrirKardex=()=>{};
+  let invCatFiltro='';
+  ${['renderProductos','_invVencStatus'].map(extraer).join('\n')}
   ${extraer('confirmarMovMasivo')}
   ${bloque('const TIPOS_SERVICIO_FACTURA', 'async function anularFactura')}
   ${['_etiquetaRol','_contextoEstablecimiento','_textoEstablecimiento','actualizarIdentidadEstablecimiento',
@@ -833,6 +840,59 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
     assert.deepEqual(busca.elegido,[3,4,'Jeringa 10 ml',true],'Enter elige y pasa a la cantidad');
     assert.deepEqual(busca.agotado,[3,'warning']);
 
+    // ── Calendario anual de un producto ──
+    const MOVS_CAL=[{id:1,invId:1,tipo:'entrada',cantidad:6,fecha:'2025-12-20',motivo:'Compra a Proveedor A'},
+      {id:2,invId:1,tipo:'entrada',cantidad:10,fecha:'2026-03-10',motivo:'Compra a Proveedor A · Fact. F-1'},
+      {id:3,invId:1,tipo:'salida',cantidad:4,fecha:'2026-03-12',motivo:'Venta V-000003 · Clínica Norte'},
+      {id:4,invId:1,tipo:'entrada',cantidad:5,fecha:'2026-11-05',motivo:'Compra a Proveedor A'},
+      {id:5,invId:1,tipo:'salida',cantidad:2,fecha:'2026-11-05',motivo:'Venta V-000009 · Venta de mostrador'},
+      {id:6,invId:2,tipo:'salida',cantidad:1,fecha:'2026-03-10',motivo:'Otro producto'}];
+    const calendario=await page.evaluate(({INV,MOVS_CAL})=>{
+      __estado({C:{inv:INV,mov:MOVS_CAL,cliCom:[],ventas:[fromVenta({id:500,numero:'V-000009',fecha:'2026-11-05',subtotal:20,total:20,estado:'registrada',
+        venta_items:[{id:1,inventario_id:1,descripcion:'Guantes',cantidad:2,precio_unitario:10,costo_unitario:6,subtotal:20}],venta_cobros:[]})]}});
+      abrirCalendarioProducto(1);
+      const clase=f=>document.querySelector(`#cal-prod-meses .cal-dia[onclick="verDiaCalendario('${f}')"]`)?.className.replace(/\s+/g,' ').trim();
+      const mes=i=>[...document.querySelectorAll('#cal-prod-meses .cal-mes')[i].querySelector('header').children].map(x=>x.textContent.replace(/\s+/g,' ').trim()).join(' ');
+      const r={titulo:document.getElementById('cal-prod-titulo').textContent,anio:document.getElementById('cal-prod-anio').textContent,
+        resumen:document.getElementById('cal-prod-resumen').textContent.replace(/\s+/g,' ').trim(),meses:document.querySelectorAll('#cal-prod-meses .cal-mes').length,
+        marzo:mes(2),noviembre:mes(10),enero:mes(0),ventasNov:document.querySelectorAll('#cal-prod-meses .cal-mes')[10].querySelector('footer')?.textContent,
+        clases:['2026-03-10','2026-03-12','2026-11-05','2026-11-14','2026-12-01','2026-03-11'].map(clase),
+        primerDiaMarzo:[...document.querySelectorAll('#cal-prod-meses .cal-mes')[2].querySelector('.cal-grid').children].findIndex(x=>x.tagName==='BUTTON'),
+        siguiente:document.getElementById('cal-prod-siguiente').disabled,anterior:document.getElementById('cal-prod-anterior').disabled};
+      verDiaCalendario('2026-03-12');
+      const panel=document.getElementById('cal-prod-dia');
+      r.dia={texto:panel.textContent.replace(/\s+/g,' ').trim(),despuesDe:panel.previousElementSibling.getAttribute('aria-label'),
+        elegido:clase('2026-03-12')};
+      verDiaCalendario('2026-11-05');
+      r.diaVenta=document.getElementById('cal-prod-dia').textContent.replace(/\s+/g,' ').trim();
+      verDiaCalendario('2026-11-05'); r.cerrado=!document.getElementById('cal-prod-dia');
+      cambiarAnioCalendario(1); r.noPasa=document.getElementById('cal-prod-anio').textContent;
+      cambiarAnioCalendario(-1);
+      r.anterior2025={anio:document.getElementById('cal-prod-anio').textContent,resumen:document.getElementById('cal-prod-resumen').textContent.replace(/\s+/g,' ').trim(),
+        dic:clase('2025-12-20'),hoyMarcado:!!document.querySelector('#cal-prod-meses .cal-hoy'),anterior:document.getElementById('cal-prod-anterior').disabled};
+      closeModal('modal-cal-prod');
+      return r;
+    },{INV,MOVS_CAL});
+    assert.deepEqual([calendario.titulo,calendario.anio,calendario.meses],['📅 Guantes de nitrilo M','2026',12]);
+    assert.match(calendario.resumen,/Saldo al 1 ene\s*21 caja.*Entradas del año\s*\+15.*Salidas del año\s*−6.*Saldo hoy\s*30 caja.*Vendido sin IVA\s*C\$ 20\.00\s*2 caja/);
+    assert.equal(calendario.marzo,'Marzo +10 −4');
+    assert.equal(calendario.noviembre,'Noviembre +5 −2');
+    assert.equal(calendario.enero,'Enero —');
+    assert.equal(calendario.ventasNov,'Ventas C$ 20.00');
+    assert.deepEqual(calendario.clases,['cal-dia cal-ent','cal-dia cal-sal','cal-dia cal-ambos','cal-dia cal-hoy','cal-dia cal-futuro','cal-dia'],
+      'Entrada, salida, ambos, hoy, futuro y día sin movimientos (otro producto no cuenta)');
+    assert.equal(calendario.primerDiaMarzo,6,'1 de marzo de 2026 es domingo: la semana empieza el lunes');
+    assert.deepEqual([calendario.siguiente,calendario.anterior],[true,false]);
+    assert.match(calendario.dia.texto,/^Jueves, 12 de marzo de 2026 Saldo al cierre: 27 caja ✕ 📤 Salida −4 Venta V-000003 · Clínica Norte$/i);
+    assert.equal(calendario.dia.despuesDe,'Marzo 2026','El detalle aparece después de su mes');
+    assert.match(calendario.dia.elegido,/cal-elegido/);
+    assert.match(calendario.diaVenta,/Saldo al cierre: 30 caja.*📥 Entrada \+5.*📤 Salida −2.*Ventas del día V-000009 Venta de mostrador · 2 × C\$ 10\.00\s*C\$ 20\.00/);
+    assert.equal(calendario.cerrado,true,'Tocar otra vez el día lo cierra');
+    assert.equal(calendario.noPasa,'2026','No hay años futuros');
+    assert.match(calendario.anterior2025.resumen,/Saldo al 1 ene\s*15 caja.*Entradas del año\s*\+6.*Saldo al 31 dic\s*21 caja/);
+    assert.deepEqual([calendario.anterior2025.anio,calendario.anterior2025.dic,calendario.anterior2025.hoyMarcado,calendario.anterior2025.anterior],
+      ['2025','cal-dia cal-ent',false,true],'2025 es el primer año con movimientos');
+
     // ── Editar una compra: lote conservado, costo promedio, movimiento y pago ──
     const editarC=await page.evaluate(async({INV,PROV})=>{
       const compra={id:50,proveedor_id:7,fecha:'2026-10-01',numero_factura:'F-9',metodo_pago:'efectivo',total:50,subtotal:50,iva:0,iva_pct:0,condicion:'contado',estado:'registrada',
@@ -1187,6 +1247,26 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
       assert.equal(detalleAncho,0,`Detalle de venta sin scroll horizontal a ${w}px`);
       await page.screenshot({path:path.join(tmp,`cont-detalle-venta-${w}.png`),fullPage:false});
       await page.evaluate(()=>document.getElementById('modal-venta-detalle').classList.remove('open'));
+      // Calendario anual del producto, con un día abierto, y la fila del producto con su botón 📅.
+      await page.evaluate(({INV,MOVS_CAL})=>{__estado({C:{inv:INV,mov:MOVS_CAL,ventas:[]}});abrirCalendarioProducto(1);verDiaCalendario('2026-03-12');
+        document.querySelector('#modal-cal-prod .modal').scrollTop=0;},{INV,MOVS_CAL});
+      await page.waitForTimeout(450);
+      const cal=await page.evaluate(()=>{const md=document.querySelector('#modal-cal-prod .modal'),dia=document.querySelector('.cal-dia');
+        return {desborde:md.scrollWidth-md.clientWidth,celda:Math.round(dia.getBoundingClientRect().width)};});
+      assert.equal(cal.desborde,0,`Calendario sin scroll horizontal a ${w}px`);
+      assert(cal.celda>=18,`Los días se pueden tocar a ${w}px (${cal.celda}px)`);
+      await page.screenshot({path:path.join(tmp,`cont-calendario-${w}.png`),fullPage:false});
+      await page.evaluate(()=>{const md=document.querySelector('#modal-cal-prod .modal');md.scrollTop=document.getElementById('cal-prod-dia').offsetTop-260;});
+      await page.screenshot({path:path.join(tmp,`cont-calendario-dia-${w}.png`),fullPage:false});
+      await page.evaluate(()=>document.getElementById('modal-cal-prod').classList.remove('open'));
+      await page.evaluate(()=>{document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));document.getElementById('view-inventario').classList.add('active');
+        document.querySelectorAll('[id^="inv-panel-"]').forEach(x=>x.style.display='none');document.getElementById('inv-panel-productos').style.display='block';renderProductos('');window.scrollTo(0,0);});
+      const fila=await page.evaluate(()=>{const f=document.querySelector('#tabla-inventario .inv-item');return {desborde:document.documentElement.scrollWidth-document.documentElement.clientWidth,
+        botones:f.querySelectorAll('.inv-item-actions .btn').length,dentro:[...f.querySelectorAll('.inv-item-actions .btn')].every(b=>b.getBoundingClientRect().right<=f.getBoundingClientRect().right+1)};});
+      assert.deepEqual(fila,{desborde:0,botones:6,dentro:true},`Fila del producto con 📅 a ${w}px`);
+      await page.waitForTimeout(500);   // la vista entra con un fundido
+      await page.screenshot({path:path.join(tmp,`cont-inventario-${w}.png`),fullPage:false});
+      await page.evaluate(()=>{document.getElementById('view-inventario').classList.remove('active');document.getElementById('view-contabilidad').classList.add('active');});
       await page.evaluate(({INV,LOTES})=>{__estado({C:{inv:INV,lotes:LOTES.map(l=>l.id===12?{...l,fecha:'2026-11-08'}:l),mov:[{invId:1,tipo:'entrada',cantidad:15,fecha:'2026-11-08'}],ventas:[]}});
         abrirNuevaVenta();document.getElementById('venta-fecha').value='2026-11-01';const id=_lineasV()[0].id;cambiarLineaVenta(id,'invId','1');cambiarLineaVenta(id,'cantidad','20');
         const md=document.querySelector('#modal-venta .modal');md.scrollTop=document.getElementById('venta-atrasada').offsetTop-120;},{INV,LOTES});

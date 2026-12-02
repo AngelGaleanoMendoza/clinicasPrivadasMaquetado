@@ -2456,6 +2456,66 @@ body.dark .compra-saldo td{color:#FCD34D}
 .ventas-busqueda-info[hidden]{display:none}
 .ventas-busqueda-info span{overflow-wrap:anywhere;min-width:0}
 .ventas-busqueda-info .btn{margin:0;flex-shrink:0}
+/* Calendario anual de un producto (Inventario → 📅). */
+.modal-cal-prod{max-width:1040px}
+.cal-prod-cab{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;padding-right:34px}
+.cal-prod-cab h2{margin:0;min-width:0;overflow-wrap:anywhere}
+.cal-prod-anio{display:flex;align-items:center;gap:8px}
+.cal-prod-anio strong{font-size:18px;min-width:48px;text-align:center}
+.cal-prod-anio .btn{margin:0;min-width:36px;justify-content:center;font-size:16px}
+.cal-prod-resumen{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:10px}
+.cal-prod-resumen>div{background:var(--bg);border-radius:10px;padding:9px 12px;min-width:0}
+.cal-prod-resumen span{display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:var(--text-light);margin-bottom:2px}
+.cal-prod-resumen strong{font-size:17px}
+.cal-prod-resumen small{font-size:12px;font-weight:600;color:var(--text-light);margin-left:3px}
+.cal-txt-ent{color:#15803D}
+.cal-txt-sal{color:#C2410C}
+body.dark .cal-txt-ent{color:#6EE7B7}
+body.dark .cal-txt-sal{color:#FDBA74}
+.cal-prod-leyenda{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;font-size:12px;color:var(--text-light);margin-bottom:12px}
+.cal-prod-leyenda span{display:inline-flex;align-items:center;gap:5px}
+.cal-prod-ayuda{flex-basis:100%}
+.cal-dot{width:12px;height:12px;border-radius:4px;display:inline-block;border:1px solid var(--border)}
+.cal-dot.cal-hoy{background:transparent;border:2px solid var(--primary)}
+.cal-prod-meses{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-flow:row dense;gap:10px}
+.cal-mes{border:1px solid var(--border);border-radius:12px;padding:8px;background:var(--card);min-width:0}
+.cal-mes-activo{border-color:color-mix(in srgb,var(--primary) 35%,var(--border))}
+.cal-mes header{display:flex;justify-content:space-between;align-items:baseline;gap:6px;margin-bottom:4px;font-size:12px}
+.cal-mes header strong{font-size:13px}
+.cal-mes header span{color:var(--text-light);white-space:nowrap}
+.cal-mes footer{margin-top:4px;font-size:11px;font-weight:600;color:var(--text-light);text-align:right}
+.cal-semana,.cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}
+.cal-semana i{font-style:normal;font-size:10px;font-weight:700;color:var(--text-light);text-align:center}
+.cal-dia{aspect-ratio:1;min-width:0;padding:0;border:1px solid transparent;border-radius:6px;background:none;color:var(--text);font:inherit;font-size:11px;line-height:1;cursor:pointer}
+.cal-dia:hover{border-color:var(--border);background:var(--bg)}
+.cal-dia:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
+.cal-futuro{color:var(--text-light);opacity:.55}
+.cal-ent,.cal-dot.cal-ent{background:#DCFCE7;color:#14532D;font-weight:700}
+.cal-sal,.cal-dot.cal-sal{background:#FFEDD5;color:#7C2D12;font-weight:700}
+.cal-ambos,.cal-dot.cal-ambos{background:linear-gradient(135deg,#DCFCE7 50%,#FFEDD5 50%);color:#1E293B;font-weight:700}
+body.dark .cal-ent,body.dark .cal-dot.cal-ent{background:rgba(16,185,129,.28);color:#D1FAE5}
+body.dark .cal-sal,body.dark .cal-dot.cal-sal{background:rgba(249,115,22,.3);color:#FFEDD5}
+body.dark .cal-ambos,body.dark .cal-dot.cal-ambos{background:linear-gradient(135deg,rgba(16,185,129,.3) 50%,rgba(249,115,22,.3) 50%);color:#F8FAFC}
+.cal-dia.cal-hoy{border:2px solid var(--primary)}
+.cal-dia.cal-elegido{box-shadow:0 0 0 2px var(--primary);background-color:var(--primary-light)}
+.cal-prod-dia{grid-column:1/-1;border:1.5px solid var(--primary);border-radius:12px;padding:10px 12px;background:var(--bg)}
+.cal-dia-cab{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;margin-bottom:6px}
+.cal-dia-cab strong{font-size:14px}
+.cal-dia-cab span{font-size:13px;color:var(--text-light)}
+.cal-dia-cerrar{margin:0 0 0 auto!important}
+.cal-dia-movs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.cal-dia-movs li{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;padding:6px 8px;border-radius:8px;background:var(--card)}
+.cal-dia-movs .btn{margin:0}
+.cal-dia-motivo{flex:1 1 160px;min-width:0;color:var(--text-light);overflow-wrap:anywhere}
+@media(max-width:900px){ .cal-prod-meses{grid-template-columns:repeat(3,minmax(0,1fr))} }
+@media(max-width:600px){
+  .cal-prod-meses{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .cal-mes{padding:6px}
+  .cal-mes header{flex-direction:column;gap:0}
+  .cal-dia{font-size:10px;border-radius:5px}
+  .cal-prod-resumen{grid-template-columns:1fr 1fr}
+  .cal-prod-resumen strong{font-size:15px}
+}
 /* Estado del cobro en el detalle de una venta. */
 .venta-estado-cobro{display:flex;align-items:center;justify-content:space-between;gap:10px 14px;flex-wrap:wrap;margin:14px 0 4px;padding:10px 12px;border-radius:12px;border:1px solid var(--border);background:var(--bg)}
 .venta-estado-cobro>div:first-child{display:flex;align-items:baseline;gap:4px 10px;flex-wrap:wrap;min-width:0}
