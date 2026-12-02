@@ -14097,7 +14097,7 @@ function _htmlVentaItem(v) {
   const dias = _diasVencida(v);
   return `<div class="compra-item${v.estado === 'anulada' ? ' compra-anulada' : ''}" onclick="verVenta(${v.id})">
     <div class="compra-item-info">
-      <div class="compra-item-titulo">${escAttr(v.numero)} · ${escAttr(_nombreCliente(v.clienteId))} ${_tagCobroVenta(v)}${v.saldoInicial ? ' <span class="tag tag-gray">Saldo inicial</span>' : ''}</div>
+      <div class="compra-item-titulo">${escAttr(v.numero)} · ${escAttr(_nombreCliente(v.clienteId))} ${_tagCobroVenta(v)}${v.saldoInicial ? ' <span class="tag tag-gray">Saldo inicial</span>' : ''}${_ventaAtrasada(v) ? ' <span class="tag tag-orange" title="Tomó existencias que entraron después de su fecha">🗓️ Atrasada</span>' : ''}</div>
       <div class="compra-item-sub">${formatFecha(v.fecha)} · ${v.items.length} línea${v.items.length === 1 ? '' : 's'}${v.iva ? ' · IVA ' + v.ivaPct.toLocaleString('es-NI') + ' %' : ''}${v.condicion === 'credito' ? ' · crédito' + (v.vencimiento ? ' hasta ' + formatFecha(v.vencimiento) : '') : ' · contado'}${dias ? ` · <span class="compra-vencido">${dias} día${dias === 1 ? '' : 's'} vencida</span>` : ''}</div>
     </div>
     <div class="compra-item-montos"><strong class="compra-item-total">${fmtC(v.total)}</strong>${saldo ? `<span class="compra-item-saldo">falta cobrar ${fmtC(saldo)}</span>` : ''}</div>
@@ -14446,12 +14446,26 @@ function _conVentaDevuelta(fn) {
   }
 }
 // Reparto de cada línea entre lotes, en orden, sin contar dos veces un lote.
-function _calculoLineasVenta() {
-  return _conVentaDevuelta(_calculoLineasVentaAhora);
+// sinFecha: reparte con toda la existencia actual, aunque haya entrado después
+// de la fecha de la venta (venta atrasada).
+function _calculoLineasVenta(sinFecha = false) {
+  return _conVentaDevuelta(() => _calculoLineasVentaAhora(sinFecha));
 }
-function _calculoLineasVentaAhora() {
+// Reparto de la venta: al día de su fecha o, si entonces no alcanzaba y hoy sí,
+// con la existencia actual (atrasada:true).
+function _repartoVenta() {
+  const alDia = _calculoLineasVentaAhora();
+  if(!alDia.some(c => c.falta > 0)) return { calc:alDia, atrasada:false, cortas:[] };
+  const actual = _calculoLineasVentaAhora(true);
+  // Ni con la existencia de hoy alcanza: se muestra lo que falta hoy.
+  if(actual.some(c => c.falta > 0)) return { calc:actual, atrasada:false, cortas:[], sinExistencia:true };
+  return { calc:actual, atrasada:true, cortas:alDia.map((c, i) => c.falta > 0 ? i : -1).filter(i => i >= 0), alDia };
+}
+const _NOTA_VENTA_ATRASADA = 'Venta atrasada: tomó existencias que entraron después de su fecha.';
+const _ventaAtrasada = v => String(v.notas || '').includes(_NOTA_VENTA_ATRASADA);
+function _calculoLineasVentaAhora(sinFecha = false) {
   const usado = new Map();
-  const fecha = document.getElementById('venta-fecha').value;
+  const fecha = sinFecha ? null : document.getElementById('venta-fecha').value;
   return _lineasVenta.map(l => {
     if(!l.invId || !(l.cantidad > 0)) return { l, partes:[], falta:0, costo:0 };
     const a = _asignarLotes(l.invId, l.cantidad, l.loteId, usado, fecha);
@@ -14465,7 +14479,13 @@ function _totalVenta() {
 function _totalVentaAhora() {
   const montos = _montosVenta();
   let ganancia = 0;
-  _calculoLineasVenta().forEach(({ l, partes, falta, costo }) => {
+  const reparto = _repartoVenta();
+  const aviso = document.getElementById('venta-atrasada');
+  if(aviso) {
+    aviso.hidden = !reparto.atrasada;
+    aviso.textContent = reparto.atrasada ? `🗓️ Venta atrasada: al ${formatFecha(document.getElementById('venta-fecha').value)} no había suficiente existencia registrada. Se puede registrar igual con la existencia actual; se te pedirá confirmar al guardar.` : '';
+  }
+  reparto.calc.forEach(({ l, partes, falta, costo }, i) => {
     const sub = document.getElementById('venta-sub-' + l.id);
     const importe = montos.detalle.get(l.id);
     if(sub) {
@@ -14477,7 +14497,9 @@ function _totalVentaAhora() {
     if(info) {
       if(!p) { info.textContent = ''; info.className = 'compra-linea-margen'; }
       else {
-        const fecha = document.getElementById('venta-fecha').value;
+        const fechaVenta = document.getElementById('venta-fecha').value;
+        const corta = reparto.cortas.includes(i);
+        const fecha = reparto.atrasada || reparto.sinExistencia ? null : fechaVenta;
         const lotes = _lotesDisponibles(l.invId, fecha);
         const disp = l.loteId ? (lotes.find(x => x.id === l.loteId)?.disponible || 0)
           : _stockSinLoteVenta(p,fecha,lotes) + lotes.reduce((n,x) => n+x.disponible,0);
@@ -14485,10 +14507,12 @@ function _totalVentaAhora() {
         let cu = p.costo;
         if(vendidas>0) cu=costo==null ? null : partes.reduce((s,x)=>s+x.cantidad*x.costo,0)/vendidas;
         const lotesTxt = partes.some(x => x.loteId) ? partes.map(x => `${x.loteId ? x.lote : 'sin lote'} (${_cant(x.cantidad)})`).join(', ') : '';
+        const alDia = corta ? reparto.alDia[i] : null;
         info.textContent = falta > 0
-          ? `⚠️ Solo hay ${_cant(disp)} ${p.unidad} disponibles${l.loteId ? ' en ese lote' : ''} para la fecha de la venta`
-          : `Disponible ${_cant(disp)} ${p.unidad}${cu != null ? ' · costo ' + fmtC(cu) : ' · costo pendiente'}${cu != null && l.precio > 0 ? ' · margen ' + _pctMargen(cu, l.precio) : ''}${lotesTxt ? ' · sale de ' + lotesTxt : ''}`;
-        info.className = 'compra-linea-margen' + (falta > 0 || costo==null || (cu != null && l.precio != null && l.precio < cu) ? ' prod-margen-neg' : '');
+          ? `⚠️ Solo hay ${_cant(disp)} ${p.unidad} disponibles${l.loteId ? ' en ese lote' : ''}${reparto.sinExistencia ? ' hoy' : ' para la fecha de la venta'}`
+          : (alDia ? `🗓️ Al ${formatFecha(fechaVenta)} había ${_cant(_r4((l.cantidad || 0) - alDia.falta))} ${p.unidad}; se toma la existencia actual (${_cant(disp)} hoy) · ` : `Disponible ${_cant(disp)} ${p.unidad} · `)
+            + `${cu != null ? 'costo ' + fmtC(cu) : 'costo pendiente'}${cu != null && l.precio > 0 ? ' · margen ' + _pctMargen(cu, l.precio) : ''}${lotesTxt ? ' · sale de ' + lotesTxt : ''}`;
+        info.className = 'compra-linea-margen' + (falta > 0 || costo==null || (cu != null && l.precio != null && l.precio < cu) ? ' prod-margen-neg' : corta ? ' compra-linea-aviso' : '');
       }
     }
     if(costo==null || falta>0) ganancia=null;
@@ -14521,11 +14545,14 @@ async function guardarVenta() {
     }
   }
   _lineasVenta = lineas;
-  const calc = _calculoLineasVenta();
+  // Si al día de la venta no alcanzaba pero hoy sí, es una venta atrasada:
+  // se puede registrar con la existencia actual, avisando antes.
+  const reparto = _conVentaDevuelta(_repartoVenta);
+  const calc = reparto.calc;
   const corta = calc.findIndex(c => c.falta > 0);
   if(corta >= 0) {
     const p = C.inv.find(x => x.id === calc[corta].l.invId);
-    toast(`Línea ${corta + 1}: no alcanza el stock de ${escAttr(p?.nombre || 'ese producto')}${calc[corta].l.loteId ? ' en el lote elegido' : ''} para el ${formatFecha(fecha)}. Faltan ${_cant(calc[corta].falta)} ${escAttr(p?.unidad || '')}.`,'error');
+    toast(`Línea ${corta + 1}: no alcanza el stock de ${escAttr(p?.nombre || 'ese producto')}${calc[corta].l.loteId ? ' en el lote elegido' : ''}, ni con la existencia de hoy. Faltan ${_cant(calc[corta].falta)} ${escAttr(p?.unidad || '')}.`,'error');
     return;
   }
   const pendiente = calc.find(c => c.costo==null);
@@ -14544,7 +14571,15 @@ async function guardarVenta() {
   catch(e) { toast(escAttr(e.message),'error'); document.getElementById('venta-numero').focus(); return; }
   const metodo = document.getElementById('venta-metodo').value;
   const cliente = _nombreCliente(clienteId);
-  const notas = document.getElementById('venta-notas').value.trim() || null;
+  let notas = document.getElementById('venta-notas').value.trim() || null;
+  if(reparto.atrasada) {
+    const productos = [...new Set(reparto.cortas.map(i => C.inv.find(x => x.id === calc[i].l.invId)?.nombre).filter(Boolean))];
+    const ok = await customConfirm({ icon:'🗓️', title:'Venta con fecha anterior',
+      msg:`Al ${formatFecha(fecha)} no había suficiente existencia registrada de <strong>${productos.map(escAttr).join(', ')}</strong> (entró después).<br><br>¿Registrar esta venta atrasada con la existencia actual? El inventario se descuenta igual y la venta queda anotada como atrasada.`,
+      okText:'Registrar atrasada', danger:false });
+    if(!ok) return;
+    if(!String(notas || '').includes(_NOTA_VENTA_ATRASADA)) notas = [notas, _NOTA_VENTA_ATRASADA].filter(Boolean).join('\n');
+  }
   if(editando) {
     await _guardarEdicionVenta(editando, { numero:numeroElegido, clienteId, cliente, fecha, credito, vencimiento, metodo, notas,
       modoIva, montos:{ subtotal, iva, pct, total, detalle }, calc });
@@ -14772,12 +14807,16 @@ function _siguienteRecibo() {
 }
 
 // ── Cobros ──
-function abrirCobroVenta(id) {
+// saldar: «Marcar como cobrada», un cobro por todo lo que falta.
+function abrirCobroVenta(id, saldar = false) {
   const v = C.ventas.find(x => x.id === id);
   if(!v) return;
   const saldo = _saldoVenta(v);
   if(!saldo) { toast('Esta venta ya está cobrada','info'); return; }
   _cobroVentaId = id;
+  document.getElementById('cobro-venta-titulo').textContent = saldar ? '✅ Marcar como cobrada' : '💵 Cobro al cliente';
+  document.getElementById('btn-guardar-cobro-venta').textContent = saldar ? '✅ Marcar como cobrada' : '💵 Registrar cobro';
+  document.getElementById('cobro-venta-monto').readOnly = saldar;
   document.getElementById('cobro-venta-info').innerHTML = `${escAttr(v.numero)} · ${escAttr(_nombreCliente(v.clienteId))}<br>Total ${fmtC(v.total)} · cobrado ${fmtC(_cobradoVenta(v))} · <strong>falta ${fmtC(saldo)}</strong>`;
   document.getElementById('cobro-venta-fecha').value = hoy();
   document.getElementById('cobro-venta-monto').value = saldo;
@@ -14823,6 +14862,68 @@ async function guardarCobroVenta() {
   toast(aviso ? `Cobro registrado, pero no se pudo anotar ${aviso}.` : (monto === saldo ? 'Cobro registrado ✅ · venta saldada' : `Cobro registrado ✅ · falta ${fmtC(_r2(saldo - monto))}`), aviso ? 'warning' : 'success');
 }
 
+// ── Estado del cobro: marcar como cobrada o volver a por cobrar ──
+function _htmlEstadoCobroVenta(v) {
+  if(v.estado === 'anulada') return '';
+  const saldo = _saldoVenta(v), cobrado = _cobradoVenta(v);
+  const estado = _estadoCobroVenta(v);
+  const texto = { cobrada:'Cobrada', parcial:'Cobro parcial', por_cobrar:'Por cobrar', vencida:'Vencida' }[estado];
+  return `<div class="venta-estado-cobro venta-estado-${estado}">
+    <div><span>Estado del cobro</span><strong>${texto}</strong>${saldo ? `<small>falta ${fmtC(saldo)}</small>` : ''}</div>
+    <div class="venta-estado-acciones">
+      ${saldo ? `<button type="button" class="btn btn-primary btn-sm" onclick="abrirCobroVenta(${v.id},true)">✅ Marcar como cobrada</button>` : ''}
+      ${cobrado ? `<button type="button" class="btn btn-secondary btn-sm" onclick="volverVentaPorCobrar(${v.id})">↩️ Volver a por cobrar</button>` : ''}
+    </div>
+  </div>`;
+}
+// Quita cobros de una venta: borra el ingreso en Finanzas y luego el cobro.
+async function _quitarCobrosVenta(cobros) {
+  for(const c of cobros) {
+    if(c.finanzasId) { const { error } = await sb.from('finanzas').delete().eq('id', c.finanzasId); if(error) return false; }
+    const { error } = await sb.from('venta_cobros').delete().eq('id', c.id);
+    if(error) return false;
+  }
+  return true;
+}
+// La venta vuelve a quedar por cobrar. Una de contado pasa a crédito (con los
+// días de crédito de su cliente); una de mostrador necesita antes un cliente.
+async function volverVentaPorCobrar(id) {
+  const v = C.ventas.find(x => x.id === id);
+  if(!v || v.estado === 'anulada' || !v.cobros.length || !_exigeClinica()) return;
+  const contado = v.condicion !== 'credito';
+  if(contado && !v.clienteId) {
+    toast('Una venta de mostrador no puede quedar por cobrar: ábrela con ✏️ Editar, elige el cliente y ponla al crédito.','warning'); return;
+  }
+  const cli = C.cliCom.find(c => c.id === v.clienteId);
+  const vence = (() => { const d = new Date(v.fecha + 'T12:00:00'); d.setDate(d.getDate() + (cli ? cli.diasCredito : 30)); return fechaLocal(d); })();
+  const total = _cobradoVenta(v);
+  const ok = await customConfirm({ icon:'↩️', title:`Volver a por cobrar ${escAttr(v.numero)}`,
+    msg:`Se quita${v.cobros.length === 1 ? ' el cobro' : `n los ${v.cobros.length} cobros`} (${fmtC(total)}) y su ingreso en Finanzas.${contado ? `<br><br>La venta era de contado: pasa a crédito y vence el ${formatFecha(vence)}.` : ''}<br><br>La venta y el inventario no cambian.`,
+    okText:'Volver a por cobrar', danger:true });
+  if(!ok) return;
+  setLoading(true);
+  let error = null;
+  if(contado) ({ error } = await sb.from('ventas').update({ condicion:'credito', vencimiento:vence }).eq('id', v.id));
+  const quitados = !error && await _quitarCobrosVenta(v.cobros);
+  closeModal('modal-venta-detalle');
+  await loadAll(); renderContabilidad(); setLoading(false);
+  if(error) { toast('No se pudo cambiar la venta: ' + escAttr(error.message),'error'); return; }
+  toast(quitados ? `Venta ${escAttr(v.numero)} por cobrar de nuevo · ${fmtC(v.total)}` : 'No se pudieron quitar todos los cobros. Revisa la venta y Finanzas.', quitados ? 'success' : 'warning');
+}
+async function quitarCobroVenta(ventaId, cobroId) {
+  const v = C.ventas.find(x => x.id === ventaId);
+  const c = v?.cobros.find(x => x.id === cobroId);
+  if(!v || !c || v.estado === 'anulada' || v.condicion !== 'credito' || !_exigeClinica()) return;
+  const ok = await customConfirm({ icon:'🗑️', title:'Quitar cobro',
+    msg:`Se quita el cobro de ${fmtC(c.monto)} del ${formatFecha(c.fecha)}${c.recibo ? ` (recibo ${escAttr(c.recibo)})` : ''} y su ingreso en Finanzas. La venta vuelve a deber ese monto.`, okText:'Quitar cobro', danger:true });
+  if(!ok) return;
+  setLoading(true);
+  const quitado = await _quitarCobrosVenta([c]);
+  closeModal('modal-venta-detalle');
+  await loadAll(); renderContabilidad(); setLoading(false);
+  toast(quitado ? `Cobro quitado · ${escAttr(v.numero)} debe ${fmtC(_r2(_saldoVenta(v) + c.monto))}` : 'No se pudo quitar el cobro. Intenta de nuevo.', quitado ? 'success' : 'error');
+}
+
 // ── Detalle y anulación ──
 function _filasDesgloseVenta(desglose, columnas, estilo = '') {
   if(!desglose) return '';
@@ -14863,9 +14964,11 @@ function verVenta(id) {
       </tfoot></table></div>
     ${v.saldoInicial ? '<p class="text-light venta-ganancia-det">Saldo inicial importado: lo que el cliente debía al empezar a usar el sistema. Se cobra como cualquier venta al crédito, pero no cuenta como venta del período.</p>'
       : `<p class="text-light venta-ganancia-det">Costo de lo vendido ${fmtC(costo)} · ganancia ${fmtC(v.subtotal - costo)} (${_pctMargen(costo, v.subtotal)})</p>`}
+    ${_htmlEstadoCobroVenta(v)}
     ${v.cobros.length ? `<div class="lumi-sub" style="margin:14px 0 6px">Cobros</div>
-      <div class="compra-pagos">${v.cobros.map(p => `<div><span>${p.recibo ? `<b>Recibo ${escAttr(p.recibo)}</b> · ` : ''}${formatFecha(p.fecha)} · ${escAttr(_METODOS_PAGO[p.metodoPago] || p.metodoPago)}${p.referencia ? ' · ' + escAttr(p.referencia) : ''}</span><strong>${fmtC(p.monto)}</strong></div>`).join('')}</div>` : ''}
-    ${v.notas ? `<p class="text-light" style="margin-top:10px">📝 ${escAttr(v.notas)}</p>` : ''}
+      <div class="compra-pagos">${v.cobros.map(p => `<div><span>${p.recibo ? `<b>Recibo ${escAttr(p.recibo)}</b> · ` : ''}${formatFecha(p.fecha)} · ${escAttr(_METODOS_PAGO[p.metodoPago] || p.metodoPago)}${p.referencia ? ' · ' + escAttr(p.referencia) : ''}</span>
+        <span class="cobro-monto"><strong>${fmtC(p.monto)}</strong>${v.estado !== 'anulada' && v.condicion === 'credito' ? `<button type="button" class="btn btn-secondary btn-sm cobro-quitar" onclick="quitarCobroVenta(${v.id},${p.id})" title="Quitar este cobro" aria-label="Quitar el cobro de ${fmtC(p.monto)}">🗑️</button>` : ''}</span></div>`).join('')}</div>` : ''}
+    ${v.notas ? `<p class="text-light" style="margin-top:10px;white-space:pre-line">📝 ${escAttr(v.notas)}</p>` : ''}
     ${v.creadoPor ? `<p class="text-light" style="font-size:12px;margin-top:8px">Registrada por ${escAttr(v.creadoPor)}.</p>` : ''}`;
   document.getElementById('venta-detalle-acciones').innerHTML = `
     <button class="btn btn-secondary" onclick="closeModal('modal-venta-detalle')">Cerrar</button>

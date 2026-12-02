@@ -254,20 +254,42 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
       const id=_lineasV()[0].id;
       cambiarLineaVenta(id,'invId','1');
       const opciones=[...document.querySelectorAll('#venta-lineas .compra-campo-lote option')].map(o=>o.value);
+      // 11 cajas el día 1: ese día solo estaba L-A (10). Con la existencia de hoy sí alcanza: venta atrasada.
       cambiarLineaVenta(id,'cantidad','11');
-      __llamadas.length=0;await guardarVenta();
+      const ui={aviso:!document.getElementById('venta-atrasada').hidden,info:document.getElementById('venta-info-'+id).textContent,
+        ganancia:document.getElementById('venta-ganancia').textContent};
+      __confirmar=false; __llamadas.length=0; await guardarVenta();
+      const cancelada=__llamadas.filter(q=>q.op!=='select').length;
+      __confirmar=true; __llamadas.length=0; await guardarVenta();
+      const atrasada={notas:__llamadas.find(q=>q.t==='ventas'&&q.op==='insert')?.datos.notas,
+        items:__llamadas.find(q=>q.t==='venta_items'&&q.op==='insert')?.datos.map(i=>[i.lote_id,i.cantidad,i.costo_unitario]),
+        fecha:__llamadas.find(q=>q.t==='inventario_movimientos'&&q.op==='insert')?.datos.fecha,toast:__toasts.at(-1)};
+      // Ni con la existencia de hoy alcanza: no se registra.
+      __estado({C:{inv:INV,lotes,mov:[{invId:1,tipo:'entrada',cantidad:15,fecha:'2026-11-08'},{invId:1,tipo:'entrada',cantidad:5,fecha:'2026-11-05'}]}});
+      abrirNuevaVenta(); document.getElementById('venta-fecha').value='2026-11-01';
+      const id2=_lineasV()[0].id; cambiarLineaVenta(id2,'invId','1'); cambiarLineaVenta(id2,'cantidad','40');
+      __llamadas.length=0; await guardarVenta();
       const error=__toasts.at(-1)[1],escrituras=__llamadas.length;
-      cambiarLineaVenta(id,'cantidad','10');
-      await guardarVenta();
-      const resultado={opciones,error,escrituras,detalle:__llamadas.find(q=>q.t==='venta_items'&&q.op==='insert')?.datos,
-        fechaCobro:__llamadas.find(q=>q.t==='venta_cobros')?.datos.fecha};
+      cambiarLineaVenta(id2,'cantidad','10');
+      __llamadas.length=0; await guardarVenta();
+      const resultado={opciones,ui,cancelada,atrasada,error,escrituras,detalle:__llamadas.find(q=>q.t==='venta_items'&&q.op==='insert')?.datos,
+        notasAlDia:__llamadas.find(q=>q.t==='ventas'&&q.op==='insert')?.datos.notas,fechaCobro:__llamadas.find(q=>q.t==='venta_cobros')?.datos.fecha};
       __estado({C:{mov:[]}});
       return resultado;
     },{INV,LOTES});
     assert.deepEqual(retroactiva.opciones,['','11'],'El lote comprado el 8 no aparece el día 1');
-    assert.equal(retroactiva.escrituras,0,'Una venta sin existencias al corte carece de efectos');
-    assert.match(retroactiva.error,/Faltan 1 caja/);
+    assert.equal(retroactiva.ui.aviso,true,'Se avisa que es una venta atrasada');
+    assert.match(retroactiva.ui.info,/Al 2026-11-01 había 10 caja; se toma la existencia actual \(30 hoy\)/);
+    assert.equal(retroactiva.ui.ganancia,'C$ 50.00','11 × 10 − (5 × 6 + 6 × 5)');
+    assert.equal(retroactiva.cancelada,0,'Si no se confirma, no se escribe nada');
+    assert.match(retroactiva.atrasada.notas,/Venta atrasada: tomó existencias que entraron después de su fecha\./);
+    assert.deepEqual(retroactiva.atrasada.items,[[null,5,6],[11,6,5]],'Toma la existencia actual: primero la que no tiene lote');
+    assert.equal(retroactiva.atrasada.fecha,'2026-11-01','La venta conserva su fecha');
+    assert.equal(retroactiva.atrasada.toast[0],'success');
+    assert.equal(retroactiva.escrituras,0,'Sin existencia ni hoy, la venta carece de efectos');
+    assert.match(retroactiva.error,/ni con la existencia de hoy\. Faltan 10 caja/);
     assert.deepEqual(retroactiva.detalle.map(i=>[i.lote_id,i.cantidad,i.costo_unitario]),[[11,10,5]]);
+    assert.equal(retroactiva.notasAlDia,null,'Una venta con existencias al día no se marca');
     assert.equal(retroactiva.fechaCobro,'2026-11-01');
 
     const costosApertura=await page.evaluate(async({INV,LOTES})=>{
@@ -730,6 +752,60 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
     assert.match(recibo.sinColumna.toast[1],/migracion_recibo_cobros\.sql/);
     assert.match(recibo.detalle,/Recibo 000124/);
 
+    // ── Estado del cobro: marcar como cobrada, quitar un cobro, volver a por cobrar ──
+    const estadoCobro=await page.evaluate(async({VENTA_CRED,CLIENTES})=>{
+      const de=(t,op)=>__llamadas.filter(q=>q.t===t&&q.op===op);
+      const parcial=fromVenta({...VENTA_CRED,venta_cobros:[{id:31,fecha:'2026-11-01',monto:15,finanzas_id:801,numero_recibo:'R-1'},{id:32,fecha:'2026-11-02',monto:20,finanzas_id:802}]});
+      __estado({confirmar:true,C:{cliCom:CLIENTES,ventas:[parcial]}});
+      verVenta(300);
+      const bar=document.querySelector('#venta-detalle-cuerpo .venta-estado-cobro');
+      const r={estado:bar.textContent.replace(/\s+/g,' ').trim(),quitar:document.querySelectorAll('#venta-detalle-cuerpo .cobro-quitar').length};
+      abrirCobroVenta(300,true);
+      r.saldar={titulo:document.getElementById('cobro-venta-titulo').textContent,monto:document.getElementById('cobro-venta-monto').value,
+        soloLectura:document.getElementById('cobro-venta-monto').readOnly,boton:document.getElementById('btn-guardar-cobro-venta').textContent};
+      document.getElementById('cobro-venta-recibo').value='R-3';
+      __llamadas.length=0; await guardarCobroVenta();
+      r.saldado={monto:de('venta_cobros','insert')[0]?.datos.monto,recibo:de('venta_cobros','insert')[0]?.datos.numero_recibo,toast:__toasts.at(-1)[1]};
+      abrirCobroVenta(300);
+      r.normal=[document.getElementById('cobro-venta-titulo').textContent,document.getElementById('cobro-venta-monto').readOnly];
+      closeModal('modal-cobro-venta');
+      __llamadas.length=0; await quitarCobroVenta(300,31);
+      r.quitado={finanzas:de('finanzas','delete').map(q=>q.filtros[0][1]),cobros:de('venta_cobros','delete').map(q=>q.filtros[0][1]),toast:__toasts.at(-1)[1]};
+      __llamadas.length=0; await volverVentaPorCobrar(300);
+      r.credito={finanzas:de('finanzas','delete').map(q=>q.filtros[0][1]),cobros:de('venta_cobros','delete').map(q=>q.filtros[0][1]),ventas:de('ventas','update').length};
+      // De contado con cliente: pasa a crédito con los días del cliente.
+      const contado=fromVenta({...VENTA_CRED,id:302,condicion:'contado',vencimiento:null,venta_cobros:[{id:40,fecha:'2026-10-01',monto:115,finanzas_id:900}]});
+      __estado({C:{ventas:[contado]}});
+      verVenta(302);
+      r.contadoQuitar=document.querySelectorAll('#venta-detalle-cuerpo .cobro-quitar').length;
+      r.contadoBar=document.querySelector('#venta-detalle-cuerpo .venta-estado-cobro').textContent.replace(/\s+/g,' ').trim();
+      __llamadas.length=0; await volverVentaPorCobrar(302);
+      r.contado={venta:de('ventas','update')[0]?.datos,finanzas:de('finanzas','delete').map(q=>q.filtros[0][1]),cobros:de('venta_cobros','delete').map(q=>q.filtros[0][1])};
+      // De mostrador no puede quedar por cobrar.
+      __estado({C:{ventas:[fromVenta({...VENTA_CRED,id:303,cliente_id:null,condicion:'contado',vencimiento:null,venta_cobros:[{id:41,fecha:'2026-10-01',monto:115}]})]}});
+      __llamadas.length=0; await volverVentaPorCobrar(303);
+      r.mostrador={toast:__toasts.at(-1),llamadas:__llamadas.length};
+      // Cancelar no cambia nada.
+      __estado({confirmar:false,C:{ventas:[parcial]}}); __llamadas.length=0; await volverVentaPorCobrar(300);
+      r.cancelar=__llamadas.length; __estado({confirmar:true});
+      return r;
+    },{VENTA_CRED,CLIENTES});
+    assert.match(estadoCobro.estado,/^Estado del cobro\s*Vencida\s*falta C\$ 80\.00 ✅ Marcar como cobrada ↩️ Volver a por cobrar$/);
+    assert.equal(estadoCobro.quitar,2,'Cada cobro de una venta al crédito se puede quitar');
+    assert.deepEqual(estadoCobro.saldar,{titulo:'✅ Marcar como cobrada',monto:'80',soloLectura:true,boton:'✅ Marcar como cobrada'});
+    assert.deepEqual([estadoCobro.saldado.monto,estadoCobro.saldado.recibo],[80,'R-3']);
+    assert.match(estadoCobro.saldado.toast,/venta saldada/);
+    assert.deepEqual(estadoCobro.normal,['💵 Cobro al cliente',false],'El cobro normal vuelve a ser editable');
+    assert.deepEqual([estadoCobro.quitado.finanzas,estadoCobro.quitado.cobros],[[801],[31]]);
+    assert.match(estadoCobro.quitado.toast,/Cobro quitado · V-000010 debe C\$ 95\.00/);
+    assert.deepEqual(estadoCobro.credito,{finanzas:[801,802],cobros:[31,32],ventas:0},'Al crédito: se quitan los cobros, la venta no cambia');
+    assert.equal(estadoCobro.contadoQuitar,0,'En contado se usa «Volver a por cobrar»');
+    assert.match(estadoCobro.contadoBar,/^Estado del cobro\s*Cobrada ↩️ Volver a por cobrar$/);
+    assert.deepEqual(estadoCobro.contado,{venta:{condicion:'credito',vencimiento:'2026-11-15'},finanzas:[900],cobros:[40]},'Contado → crédito a 45 días');
+    assert.deepEqual([estadoCobro.mostrador.toast[0],estadoCobro.mostrador.llamadas],['warning',0]);
+    assert.match(estadoCobro.mostrador.toast[1],/mostrador no puede quedar por cobrar/);
+    assert.equal(estadoCobro.cancelar,0);
+
     // ── Buscador de productos ──
     const busca=await page.evaluate(async({INV})=>{
       __estado({C:{inv:[...INV,{id:3,nombre:'Jeringa 10 ml',sku:'JER-10',unidad:'unidad',stock:5,stockMin:0,costo:2,precio:4,categoria:'material'}],lotes:[],ventas:[],cliCom:[],mov:[]}});
@@ -1104,6 +1180,20 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
       await page.waitForTimeout(450);
       await page.screenshot({path:path.join(tmp,`cont-cobro-${w}.png`),fullPage:false});
       await page.evaluate(()=>document.getElementById('modal-cobro-venta').classList.remove('open'));
+      // Detalle con el estado del cobro y venta atrasada.
+      await page.evaluate(({VENTA_CRED,CLIENTES})=>{__estado({C:{cliCom:CLIENTES,ventas:[fromVenta({...VENTA_CRED,venta_cobros:[{id:31,fecha:'2026-11-01',monto:15,numero_recibo:'R-1'}]})]}});verVenta(300);},{VENTA_CRED,CLIENTES});
+      await page.waitForTimeout(450);
+      const detalleAncho=await page.evaluate(()=>{const md=document.querySelector('#modal-venta-detalle .modal');return md.scrollWidth-md.clientWidth;});
+      assert.equal(detalleAncho,0,`Detalle de venta sin scroll horizontal a ${w}px`);
+      await page.screenshot({path:path.join(tmp,`cont-detalle-venta-${w}.png`),fullPage:false});
+      await page.evaluate(()=>document.getElementById('modal-venta-detalle').classList.remove('open'));
+      await page.evaluate(({INV,LOTES})=>{__estado({C:{inv:INV,lotes:LOTES.map(l=>l.id===12?{...l,fecha:'2026-11-08'}:l),mov:[{invId:1,tipo:'entrada',cantidad:15,fecha:'2026-11-08'}],ventas:[]}});
+        abrirNuevaVenta();document.getElementById('venta-fecha').value='2026-11-01';const id=_lineasV()[0].id;cambiarLineaVenta(id,'invId','1');cambiarLineaVenta(id,'cantidad','20');
+        const md=document.querySelector('#modal-venta .modal');md.scrollTop=document.getElementById('venta-atrasada').offsetTop-120;},{INV,LOTES});
+      await page.waitForTimeout(450);
+      await page.evaluate(()=>{const md=document.querySelector('#modal-venta .modal');md.scrollTop=document.getElementById('venta-atrasada').offsetTop-140;});
+      await page.screenshot({path:path.join(tmp,`cont-atrasada-${w}.png`),fullPage:false});
+      await page.evaluate(()=>document.getElementById('modal-venta').classList.remove('open'));
       // Buscador de ventas con resultados.
       await page.evaluate(({VENTA_CRED,CLIENTES})=>{__estado({C:{cliCom:CLIENTES,ventas:[fromVenta(VENTA_CRED),fromVenta({...VENTA_CRED,id:301,numero:'V-000011',fecha:'2026-11-10'})]}});
         contTab='ventas';ventasFiltro='todas';renderContabilidad();document.getElementById('ventas-buscar').value='clínica norte';renderVentas();window.scrollTo(0,0);},{VENTA_CRED,CLIENTES});

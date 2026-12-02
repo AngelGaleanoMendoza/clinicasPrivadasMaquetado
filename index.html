@@ -22,7 +22,7 @@
 <!-- Lectura local de machotes. El archivo se procesa en el navegador antes de
      guardarlo; Mammoth extrae DOCX y PDF.js se carga al elegir un PDF. -->
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js" defer></script>
-<link rel="stylesheet" href="css/styles.css?v=20261201buscar">
+<link rel="stylesheet" href="css/styles.css?v=20261202estado">
 </head>
 <body>
 <script>
@@ -1520,6 +1520,7 @@
       <span>Productos</span>
       <span class="text-light">Precio sin IVA. «Automático» saca primero de los lotes más antiguos.</span>
     </div>
+    <p class="venta-editando" id="venta-atrasada" role="status" hidden></p>
     <div id="venta-lineas"></div>
     <button type="button" class="btn btn-secondary btn-sm" onclick="agregarLineaVenta()">+ Agregar producto</button>
     <div class="form-group" style="margin-top:12px"><label>Notas</label><textarea id="venta-notas" placeholder="Opcional" style="min-height:56px"></textarea></div>
@@ -1543,7 +1544,7 @@
 <!-- MODAL COBRO DE VENTA -->
 <div class="modal-overlay" id="modal-cobro-venta">
   <div class="modal" style="max-width:460px">
-    <h2>💵 Cobro al cliente</h2>
+    <h2 id="cobro-venta-titulo">💵 Cobro al cliente</h2>
     <p class="text-light" id="cobro-venta-info" style="margin-bottom:12px"></p>
     <div class="form-grid">
       <div class="form-group"><label>Fecha *</label><input type="date" id="cobro-venta-fecha"></div>
@@ -3350,7 +3351,7 @@
     </div>
   </section>
 </div>
-<script src="js/app.js?v=20261201buscar" defer></script>
+<script src="js/app.js?v=20261202estado" defer></script>
 <script src="js/reportes-zip.js?v=20261124retenciones" defer></script>
 <script src="js/importar-excel.js?v=20261123inventario" defer></script>
 <script src="js/libro-diario.js?v=20261119libro" defer></script>

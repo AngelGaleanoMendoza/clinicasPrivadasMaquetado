@@ -2456,6 +2456,26 @@ body.dark .compra-saldo td{color:#FCD34D}
 .ventas-busqueda-info[hidden]{display:none}
 .ventas-busqueda-info span{overflow-wrap:anywhere;min-width:0}
 .ventas-busqueda-info .btn{margin:0;flex-shrink:0}
+/* Estado del cobro en el detalle de una venta. */
+.venta-estado-cobro{display:flex;align-items:center;justify-content:space-between;gap:10px 14px;flex-wrap:wrap;margin:14px 0 4px;padding:10px 12px;border-radius:12px;border:1px solid var(--border);background:var(--bg)}
+.venta-estado-cobro>div:first-child{display:flex;align-items:baseline;gap:4px 10px;flex-wrap:wrap;min-width:0}
+.venta-estado-cobro span{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:var(--text-light)}
+.venta-estado-cobro strong{font-size:14px}
+.venta-estado-cobro small{font-size:12.5px;font-weight:700;color:#B45309}
+body.dark .venta-estado-cobro small{color:#FCD34D}
+.venta-estado-cobrada strong{color:#15803D}
+.venta-estado-vencida strong{color:#B91C1C}
+body.dark .venta-estado-cobrada strong{color:#6EE7B7}
+body.dark .venta-estado-vencida strong{color:#FCA5A5}
+.venta-estado-acciones{display:flex;gap:8px;flex-wrap:wrap}
+.venta-estado-acciones .btn{margin:0}
+.cobro-monto{display:flex;align-items:center;gap:8px;flex-shrink:0;color:var(--text)!important}
+.cobro-quitar{margin:0!important;padding:4px 8px!important;line-height:1}
+#cobro-venta-monto[readonly]{background:var(--bg);color:var(--text-light);cursor:not-allowed}
+@media(max-width:600px){
+  .venta-estado-acciones{width:100%}
+  .venta-estado-acciones .btn{flex:1 1 auto;justify-content:center}
+}
 /* Aviso al editar una venta o una compra. */
 .venta-editando{margin:-6px 0 14px;padding:9px 12px;border-radius:10px;background:#FFFBEB;border:1px solid #FDE68A;color:#92400E;font-size:12.5px;line-height:1.45}
 .venta-editando[hidden]{display:none}
