@@ -1599,15 +1599,19 @@ const ExcelImportacion = (() => {
     if (!e || !activo(e) || !el('historial-toggle').open) return;
     const inventario=soloControl(e) || (e.desdeInventario && !e.hojas.length);
     cancelarAnulacion();
+    cancelarCambioFecha();
     const turno=e.consultaHistorial=(e.consultaHistorial||0)+1;
     el('historial').textContent = 'Cargando comprobantes…';
     const consultaControles=campos=>sb.from('controles_inventario').select(campos).eq('clinica_id',e.clinica).order('creado_en',{ascending:false}).order('id');
     const campos='id,creado_en,fecha,bodega,modo,vigente';
     const leerControles=columnas=>inventario ? consultarPaginas(()=>consultaControles(columnas)) : consultaControles(columnas).limit(25);
-    const [importados,conAnulaciones] = await Promise.all([
+    let [importados,conAnulaciones] = await Promise.all([
       inventario ? {data:[]} : sb.from('importaciones_excel').select('id,creado_en,resumen').eq('clinica_id',e.clinica).order('creado_en',{ascending:false}).limit(25),
-      esEmpresaMedica() && hasPermiso('inventario') ? leerControles(campos+',anulado_en,motivo_anulacion') : {data:[]}
+      esEmpresaMedica() && hasPermiso('inventario') ? leerControles(campos+',anulado_en,motivo_anulacion,cambios_fecha') : {data:[]}
     ]);
+    // Sin migracion_fecha_control_inventario.sql no existe el registro de cambios de fecha.
+    if (['42703','PGRST204'].includes(conAnulaciones.error?.code) && /cambios_fecha/.test(conAnulaciones.error.message||''))
+      conAnulaciones = await leerControles(campos+',anulado_en,motivo_anulacion');
     const versionAnterior=['42703','PGRST204'].includes(conAnulaciones.error?.code);
     const controles=versionAnterior ? await leerControles(campos) : conAnulaciones;
     if (!activo(e) || turno!==e.consultaHistorial || !el('historial-toggle').open) return;
@@ -1618,9 +1622,11 @@ const ExcelImportacion = (() => {
     const cargas=(controles.data||[]).filter(l=>['apertura','cierre'].includes(l.modo));
     e.recibos=inventario ? cargas : [...importados.data,...cargas].sort((a,b)=>new Date(b.creado_en)-new Date(a.creado_en)).slice(0,25);
     el('historial').innerHTML = e.recibos.map((l,i) => `<div class="excel-recibo"><span>${escAttr(new Date(l.creado_en).toLocaleString('es'))} · ${l.modo ?
-      escAttr(rotuloControl(l)+(l.anulado_en?' · Anulada · '+l.motivo_anulacion : l.vigente?'':' · Sustituida')) :
+      escAttr(rotuloControl(l)+(l.anulado_en?' · Anulada · '+l.motivo_anulacion : l.vigente?'':' · Sustituida')
+        +(l.cambios_fecha?.length ? ' · Fecha cambiada (antes '+l.cambios_fecha[0].de+')' : '')) :
       Number(l.resumen.nuevas)+' filas'+(l.resumen.conciliacion ? ' · Diario, balanza y auxiliares conciliados' : '')}</span>
       <button type="button" class="btn btn-secondary btn-sm" onclick="ExcelImportacion.comprobante(${i})">Descargar comprobante</button>
+      ${l.vigente && l.modo && !versionAnterior && puedeAnularControl() ? `<button type="button" class="btn btn-secondary btn-sm" onclick="ExcelImportacion.prepararCambioFecha(${i})">Cambiar fecha</button>` : ''}
       ${l.vigente && !versionAnterior && puedeAnularControl() ? `<button type="button" class="btn btn-secondary btn-sm" onclick="ExcelImportacion.prepararAnulacion(${i})">Anular carga</button>` : ''}</div>`).join('')
       || (controles.error?'':'Todavía no hay importaciones guardadas.');
     if (controles.error) el('historial').insertAdjacentText('beforeend',
@@ -1636,9 +1642,66 @@ const ExcelImportacion = (() => {
     return esEmpresaMedica() && hasPermiso('inventario') && (currentUser?.key==='admin_empresa' || (typeof isSuperAdmin==='function' && isSuperAdmin()));
   }
 
+  // Cambiar la fecha de una carga de inventario: la carga, su existencia inicial
+  // y sus lotes pasan a la nueva fecha; las cantidades no cambian.
+  function prepararCambioFecha(indice) {
+    const e=estado,lote=e?.recibos[indice];
+    if (!activo(e) || e.ocupado || !lote?.vigente || !lote.modo || !puedeAnularControl()) return;
+    cancelarAnulacion();
+    e.fechaLote=lote;
+    el('fecha-carga-titulo').textContent='Cambiar la fecha · '+rotuloControl(lote);
+    el('fecha-carga-ayuda').textContent=(lote.modo==='apertura'
+      ? 'La apertura va con el primer día del mes o con el último día del mes anterior.'
+      : 'El conteo mensual va con el último día del mes.')+' La carga, su existencia inicial y sus lotes pasan a la nueva fecha; las cantidades no cambian.';
+    // Una apertura subida a fin de mes se propone al primer día de ese mes.
+    el('fecha-carga-fecha').value=lote.modo==='apertura' ? lote.fecha.slice(0,8)+'01' : lote.fecha;
+    el('fecha-carga-motivo').value='';
+    el('fecha-carga-estado').textContent='';
+    el('fecha-carga').hidden=false;
+    el('fecha-carga-fecha').focus();
+  }
+
+  function cancelarCambioFecha() {
+    if (estado) estado.fechaLote=null;
+    el('fecha-carga').hidden=true;
+  }
+
+  async function cambiarFechaCarga() {
+    const e=estado,lote=e?.fechaLote;
+    if (!activo(e) || e.ocupado || !lote?.vigente || !puedeAnularControl()) return;
+    const fecha=el('fecha-carga-fecha').value, motivo=el('fecha-carga-motivo').value.trim();
+    const aviso=el('fecha-carga-estado');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) {aviso.textContent='Elige la nueva fecha.';return;}
+    if (fecha===lote.fecha) {aviso.textContent='La carga ya tiene esa fecha.';return;}
+    if (!motivo) {aviso.textContent='Escribe el motivo del cambio.';return;}
+    aviso.textContent='Cambiando la fecha…';
+    e.ocupado='guardando';controles();
+    try {
+      const {data,error}=await sb.rpc('cambiar_fecha_control_inventario',{p_clinica:e.clinica,p_control:lote.id,p_fecha:fecha,p_motivo:motivo});
+      if (!activo(e)) return;
+      if (error) throw new Error(['PGRST202','42883'].includes(error.code)?'Aplica migracion_fecha_control_inventario.sql en Supabase para cambiar la fecha de una carga.':error.message);
+      if (data?.id!==lote.id || data.fecha!==fecha) throw new Error('Consulta el historial para verificar la fecha de la carga.');
+      cancelarCambioFecha();
+      invalidar();
+      mensaje('Fecha cambiada · '+rotuloControl({...lote,fecha})+' (antes '+lote.fecha+').');
+      await historial();
+      await loadAll();
+      if (activo(e)) {
+        if (currentView!=='libro-contable') renderView(currentView);
+        document.dispatchEvent(new CustomEvent('inventario-importado',{detail:{clinica:e.clinica,fecha,modo:lote.modo}}));
+      }
+    } catch (error) {
+      if (activo(e)) {
+        aviso.textContent=error.message;
+        if (el('fecha-carga').hidden) mensaje(error.message,true);
+      }
+    } finally {if (activo(e)) {e.ocupado='';controles();}}
+  }
+
   function prepararAnulacion(indice) {
     const e=estado,lote=e?.recibos[indice];
     if (!activo(e) || e.ocupado || !lote?.vigente || !puedeAnularControl()) return;
+    cancelarCambioFecha();
     e.anularLote=lote;
     el('anulacion-titulo').textContent='Anular '+rotuloControl(lote);
     el('anulacion-estado').textContent='';
@@ -1707,7 +1770,7 @@ const ExcelImportacion = (() => {
   }
 
   return {abrir,cerrar,cargar,cambiar,cambiarFechaApertura,cambiarControl,usarAperturaAnterior,plantilla,historial,comprobante,archivar,descargarOriginal,leerArchivo,originalFiscal,fecha,
-    prepararAnulacion,cancelarAnulacion,anular,
+    prepararAnulacion,cancelarAnulacion,anular,prepararCambioFecha,cancelarCambioFecha,cambiarFechaCarga,
     revisar:() => estado && (estado.necesitaSugerencia ? sugerirControl(estado) : solicitar(estado,false)),
     confirmar:() => estado && solicitar(estado,true),
     // Para pruebas: el reconocimiento y la lectura de valores sin interfaz.

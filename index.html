@@ -3368,6 +3368,19 @@
         </div>
         <p id="excel-anulacion-estado" role="status"></p>
       </form>
+      <form id="excel-fecha-carga" class="excel-hoja" hidden onsubmit="event.preventDefault(); ExcelImportacion.cambiarFechaCarga()">
+        <strong id="excel-fecha-carga-titulo"></strong>
+        <p id="excel-fecha-carga-ayuda"></p>
+        <div class="excel-grid">
+          <label>Nueva fecha<input type="date" id="excel-fecha-carga-fecha" required></label>
+          <label>Motivo del cambio<input id="excel-fecha-carga-motivo" required maxlength="300" placeholder="Ej. La apertura es del 1 de noviembre"></label>
+        </div>
+        <div class="excel-recibo">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="ExcelImportacion.cancelarCambioFecha()">Cancelar</button>
+          <button type="submit" class="btn btn-primary btn-sm">Guardar nueva fecha</button>
+        </div>
+        <p id="excel-fecha-carga-estado" role="status"></p>
+      </form>
     </details>
     <div class="modal-footer">
       <button type="button" id="excel-cerrar" class="btn btn-secondary" onclick="ExcelImportacion.cerrar()">Cerrar</button>
@@ -3379,7 +3392,7 @@
 </div>
 <script src="js/app.js?v=20261202calendario" defer></script>
 <script src="js/reportes-zip.js?v=20261124retenciones" defer></script>
-<script src="js/importar-excel.js?v=20261123inventario" defer></script>
+<script src="js/importar-excel.js?v=20261202fecha" defer></script>
 <script src="js/libro-diario.js?v=20261119libro" defer></script>
 <script src="js/caja-empresa.js?v=20261118borrador" defer></script>
 <script src="js/borrador-diario.js?v=20261118inventario" defer></script>

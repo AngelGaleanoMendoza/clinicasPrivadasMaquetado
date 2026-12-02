@@ -32,7 +32,7 @@ function archivo({actual=5,total=12.65,actualizacion='31/10/2026',nombre='Format
   const browser=await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM ? {executablePath:process.env.PLAYWRIGHT_CHROMIUM} : {channel:'msedge'});
   try {
     await db.exec('CREATE TABLE inventario_lotes(id bigserial,clinica_id bigint,inventario_id bigint,lote text,fecha_ingreso date,cantidad_inicial numeric,cantidad_disponible numeric,costo_unitario numeric)');
-    for (const migracion of ['migracion_libro_contable.sql','migracion_informe_maestro.sql'])
+    for (const migracion of ['migracion_libro_contable.sql','migracion_informe_maestro.sql','migracion_fecha_control_inventario.sql'])
       await db.exec(fs.readFileSync(path.join(raiz,migracion),'utf8'));
     await db.exec("SET test.uid='c0000000-0000-0000-0000-000000000003'");
     const p=await browser.newPage({viewport:{width:430,height:820},locale:'es-NI'});
@@ -40,14 +40,18 @@ function archivo({actual=5,total=12.65,actualizacion='31/10/2026',nombre='Format
     const calls=[];
     await p.exposeFunction('controlesPrueba',async filtros=>{
       assert.equal(filtros.clinica_id,10);
-      const {rows}=await db.query('SELECT id,creado_en,fecha::text,bodega,modo,vigente,anulado_en,motivo_anulacion FROM controles_inventario WHERE clinica_id=$1 ORDER BY creado_en DESC,id',[filtros.clinica_id]);
+      const {rows}=await db.query('SELECT id,creado_en,fecha::text,bodega,modo,vigente,anulado_en,motivo_anulacion,cambios_fecha FROM controles_inventario WHERE clinica_id=$1 ORDER BY creado_en DESC,id',[filtros.clinica_id]);
       return rows.filter(row=>(!filtros.modo || row.modo===filtros.modo) && (filtros.vigente==null || row.vigente===filtros.vigente));
     });
     await p.exposeFunction('rpcPrueba',async(n,args)=>{
       calls.push({n,args});
-      assert.ok(['importar_control_inventario','anular_control_inventario'].includes(n),n);
+      assert.ok(['importar_control_inventario','anular_control_inventario','cambiar_fecha_control_inventario'].includes(n),n);
       const {p_clinica,p_fecha,p_bodega,p_modo,p_filas,p_confirmar,p_revision}=args;
       try {
+        if(n==='cambiar_fecha_control_inventario') {
+          const {rows}=await db.query('SELECT cambiar_fecha_control_inventario($1,$2,$3,$4) AS data',[p_clinica,args.p_control,p_fecha,args.p_motivo]);
+          return rows[0];
+        }
         if(n==='anular_control_inventario') {
           const {rows}=await db.query('SELECT anular_control_inventario($1,$2,$3) AS data',[p_clinica,args.p_control,args.p_motivo]);
           return rows[0];
@@ -243,6 +247,39 @@ function archivo({actual=5,total=12.65,actualizacion='31/10/2026',nombre='Format
     assert.deepEqual(await saldos(),previos,'La corrección conserva los ID, cantidades y costos');
     assert.deepEqual((await db.query('SELECT nombre FROM inventario WHERE id=$1',[idB])).rows,[{nombre:'Producto de B'}]);
     assert.equal((await db.query('SELECT count(*) FROM inventario_movimientos')).rows[0].count,3,'Una sola entrada física por producto');
+
+    // Cambiar la fecha de la apertura vigente: del 31 de octubre al 1 de octubre.
+    if(!(await p.evaluate(()=>document.getElementById('excel-historial-toggle').open))) await p.locator('#excel-historial-nombre').click();
+    const cambiarFecha=historial.getByRole('button',{name:'Cambiar fecha'});
+    await cambiarFecha.first().waitFor();
+    assert.equal(await cambiarFecha.count(),1,'Solo la carga vigente se puede mover');
+    await cambiarFecha.click();
+    const nuevaFecha=p.getByLabel('Nueva fecha'), motivoFecha=p.getByLabel('Motivo del cambio');
+    assert.equal(await nuevaFecha.inputValue(),'2026-10-01','Se propone el primer día del mes');
+    assert.match(await p.locator('#excel-fecha-carga-ayuda').textContent(),/primer día del mes/);
+    const guardarFecha=p.getByRole('button',{name:'Guardar nueva fecha'});
+    await nuevaFecha.fill('2026-10-15');await motivoFecha.fill('Fecha equivocada');await guardarFecha.click();
+    await p.locator('#excel-fecha-carga-estado').getByText(/primer día del mes/).waitFor();
+    for(const w of [360,430]) {
+      await p.setViewportSize({width:w,height:820});
+      await p.locator('#excel-fecha-carga').scrollIntoViewIfNeeded();
+      const desborde=await p.evaluate(()=>{const m=document.querySelector('#modal-importar-excel .modal');return m.scrollWidth-m.clientWidth;});
+      assert.equal(desborde,0,`El formulario de fecha cabe a ${w} px`);
+      await p.screenshot({path:path.join(process.env.TEMP||'/tmp',`bodega-fecha-${w}.png`)});
+    }
+    assert.deepEqual((await db.query("SELECT DISTINCT fecha::text f FROM inventario_movimientos")).rows,[{f:'2026-10-31'}],'Un intento rechazado no cambia nada');
+    await nuevaFecha.fill('2026-10-01');await motivoFecha.fill('La apertura es del 1 de octubre');
+    const antesFecha=await p.evaluate(()=>recargas);
+    await guardarFecha.click();
+    await estado('Fecha cambiada · Apertura · ');
+    assert.ok(await motivoFecha.isHidden());
+    await p.waitForFunction(antes=>recargas>antes,antesFecha);
+    assert.deepEqual((await db.query("SELECT DISTINCT fecha::text f FROM inventario_movimientos")).rows,[{f:'2026-10-01'}]);
+    assert.deepEqual((await db.query("SELECT DISTINCT fecha_ingreso::text f FROM inventario_lotes")).rows,[{f:'2026-10-01'}]);
+    await historial.getByText('Fecha cambiada (antes 2026-10-31)',{exact:false}).waitFor();
+    assert.equal(calls.filter(c=>c.n==='cambiar_fecha_control_inventario').length,2);
+    const ancho=await p.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
+    assert.equal(ancho,0,'El historial con «Cambiar fecha» cabe a 430 px');
   } finally {await browser.close();await db.close();}
   console.log('Control de bodega: reconocimiento, costos pendientes, confirmación, anulación, recarga y corrección de nombre verificados.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
