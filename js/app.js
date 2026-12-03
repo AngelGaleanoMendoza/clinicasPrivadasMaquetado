@@ -14165,6 +14165,8 @@ function _ventasFiltradas() {
   const busqueda = _busquedaVentas(), coincide = _coincideBusquedaVenta(busqueda);
   if(ventasFiltro === 'por_cobrar') return C.ventas.filter(v => deCli(v) && coincide(v) && _saldoVenta(v) > 0).sort((a, b) => _venceVenta(a).localeCompare(_venceVenta(b)));
   if(ventasFiltro === 'vencidas') return C.ventas.filter(v => deCli(v) && coincide(v) && _estadoCobroVenta(v) === 'vencida' && v.estado !== 'anulada').sort((a, b) => _venceVenta(a).localeCompare(_venceVenta(b)));
+  if(ventasFiltro === 'repetidos') return C.ventas.filter(v => deCli(v) && coincide(v) && _numeroRepetido(v))
+    .sort((a, b) => String(a.numero).localeCompare(String(b.numero), 'es', { numeric:true }) || a.fecha.localeCompare(b.fecha) || a.id - b.id);
   if(busqueda) return C.ventas.filter(v => deCli(v) && coincide(v)).sort((a, b) => b.fecha.localeCompare(a.fecha) || b.id - a.id);
   const r = _rangoCont();
   return C.ventas.filter(v => deCli(v) && !v.saldoInicial && _enRango(v.fecha, r));
@@ -14181,8 +14183,11 @@ function _llenarSelectClientes(sel, actual, primera) {
 function renderVentas() {
   const el = document.getElementById('tabla-ventas');
   if(!el) return;
-  document.getElementById('ventas-filtro').innerHTML = [['todas',_busquedaVentas() ? '🗓️ Todas las fechas' : 'Del período'],['por_cobrar','📆 Por cobrar'],['vencidas','⏰ Vencidas']]
-    .map(([id, l]) => `<span class="chip${ventasFiltro === id ? ' active' : ''}" onclick="setVentasFiltro('${id}')">${l}</span>`).join('');
+  const repetidas = C.ventas.filter(_numeroRepetido).length;
+  if(ventasFiltro === 'repetidos' && !repetidas) ventasFiltro = 'todas';
+  document.getElementById('ventas-filtro').innerHTML = [['todas',_busquedaVentas() ? '🗓️ Todas las fechas' : 'Del período'],['por_cobrar','📆 Por cobrar'],['vencidas','⏰ Vencidas'],
+    ...(repetidas ? [['repetidos',`⚠️ Números repetidos (${repetidas})`]] : [])]
+    .map(([id, l]) => `<span class="chip${ventasFiltro === id ? ' active' : ''}${id === 'repetidos' ? ' chip-alerta' : ''}" onclick="setVentasFiltro('${id}')">${l}</span>`).join('');
   const sel = document.getElementById('ventas-cliente');
   const actual = sel.value;
   sel.innerHTML = `<option value="">Todos los clientes</option><option value="0"${actual === '0' ? ' selected' : ''}>Venta de mostrador</option>` +
@@ -14216,7 +14221,7 @@ function _htmlVentaItem(v) {
   const dias = _diasVencida(v);
   return `<div class="compra-item${v.estado === 'anulada' ? ' compra-anulada' : ''}" onclick="verVenta(${v.id})">
     <div class="compra-item-info">
-      <div class="compra-item-titulo">${escAttr(v.numero)} · ${escAttr(_nombreCliente(v.clienteId))} ${_tagCobroVenta(v)}${v.saldoInicial ? ' <span class="tag tag-gray">Saldo inicial</span>' : ''}${_ventaAtrasada(v) ? ' <span class="tag tag-orange" title="Tomó existencias que entraron después de su fecha">🗓️ Atrasada</span>' : ''}</div>
+      <div class="compra-item-titulo">${escAttr(v.numero)} · ${escAttr(_nombreCliente(v.clienteId))} ${_tagCobroVenta(v)}${v.saldoInicial ? ' <span class="tag tag-gray">Saldo inicial</span>' : ''}${_ventaAtrasada(v) ? ' <span class="tag tag-orange" title="Tomó existencias que entraron después de su fecha">🗓️ Atrasada</span>' : ''}${_numeroRepetido(v) ? ' <span class="tag tag-red" title="Otra venta vigente tiene este mismo número">⚠️ Número repetido</span>' : ''}</div>
       <div class="compra-item-sub">${formatFecha(v.fecha)} · ${v.items.length} línea${v.items.length === 1 ? '' : 's'}${v.iva ? ' · IVA ' + v.ivaPct.toLocaleString('es-NI') + ' %' : ''}${v.condicion === 'credito' ? ' · crédito' + (v.vencimiento ? ' hasta ' + formatFecha(v.vencimiento) : '') : ' · contado'}${dias ? ` · <span class="compra-vencido">${dias} día${dias === 1 ? '' : 's'} vencida</span>` : ''}</div>
     </div>
     <div class="compra-item-montos"><strong class="compra-item-total">${fmtC(v.total)}</strong>${saldo ? `<span class="compra-item-saldo">falta cobrar ${fmtC(saldo)}</span>` : ''}</div>
@@ -14322,16 +14327,89 @@ function _ventaConNumero(numero, ventaId = null) {
   return n ? C.ventas.find(v => v.id !== ventaId && v.estado !== 'anulada' && String(v.numero).trim().toLowerCase() === n) || null : null;
 }
 const _datosVentaCorta = v => `${formatFecha(v.fecha)} · ${_nombreCliente(v.clienteId)} · ${fmtC(v.total)}`;
-// Devuelve el número limpio o lanza un error con el motivo. `intercambioId`:
-// la venta con la que se acordó intercambiar el número al guardar.
-function _validarNumeroVenta(numero, ventaId = null, intercambioId = null) {
+// Devuelve el número limpio o lanza un error con el motivo. Un número que ya
+// tiene otra venta no es un error: al guardar se comparan las dos y se elige.
+function _validarNumeroVenta(numero) {
   if(!numero) throw new Error('Escribe el número de factura de la venta.');
   if(numero.length > 40 || /[<>\u0000-\u001f]/.test(numero)) throw new Error('El número de factura no puede llevar los signos < o > y admite hasta 40 caracteres.');
   if(/^SI-/i.test(numero)) throw new Error('Los números que empiezan con SI- se reservan para los saldos iniciales importados.');
-  const otra = _ventaConNumero(numero, ventaId);
-  if(otra && otra.id !== intercambioId)
-    throw new Error(`El número ${otra.numero} ya lo tiene otra venta (${_datosVentaCorta(otra)}). Revisa el aviso debajo del número de factura.`);
   return numero;
+}
+// Dos ventas vigentes con el mismo número quedan marcadas para revisarlas.
+function _numeroRepetido(v) {
+  return v.estado !== 'anulada' && !v.saldoInicial && !!_ventaConNumero(v.numero, v.id);
+}
+// El siguiente número que no tiene ninguna venta vigente (4843 → 4844, 4845…).
+function _siguienteNumeroLibre(numero, ventaId = null) {
+  const p = _partesNumeroVenta(numero);
+  if(!p) return null;
+  let n = BigInt(p[2]), siguiente;
+  do { n++; siguiente = p[1] + String(n).padStart(p[2].length, '0') + p[3]; } while(_ventaConNumero(siguiente, ventaId));
+  return siguiente;
+}
+// Huella del contenido: cliente, fecha, total y productos (cantidad y precio).
+function _firmaVenta({ clienteId, fecha, total, lineas }) {
+  const porProducto = new Map();
+  lineas.forEach(l => { const k = `${l.invId}@${_r2(l.precio)}`; porProducto.set(k, _r4((porProducto.get(k) || 0) + Number(l.cantidad || 0))); });
+  return [clienteId || 0, fecha, _r2(total).toFixed(2), ...[...porProducto].sort().map(([k, q]) => `${k}×${q}`)].join('|');
+}
+const _firmaDeVenta = v => _firmaVenta({ clienteId:v.clienteId, fecha:v.fecha, total:v.total,
+  lineas:v.items.filter(i => i.invId).map(i => ({ invId:i.invId, precio:i.precio, cantidad:i.cantidad })) });
+// Otra venta vigente con el mismo contenido, aunque tenga otro número.
+function _ventaMismoContenido(firma, ventaId = null) {
+  return C.ventas.find(v => v.id !== ventaId && v.estado !== 'anulada' && !v.saldoInicial && _firmaDeVenta(v) === firma) || null;
+}
+
+// ── Comparar dos ventas antes de guardar ──
+// Se abre cuando el número ya lo tiene otra venta o cuando otra venta tiene el
+// mismo cliente, fecha, productos y total. Muestra las dos lado a lado con las
+// diferencias marcadas y devuelve lo que se elija: 'ver', 'intercambiar',
+// 'siguiente', 'guardar' o null (cancelar).
+let _comparacionResolver = null;
+function _elegirComparacion(opcion) {
+  closeModal('modal-comparar-ventas');
+  const r = _comparacionResolver; _comparacionResolver = null;
+  if(r) r(opcion);
+}
+function _compararVentas({ nueva, existente, mismoNumero, editando, siguienteLibre }) {
+  const iguales = nueva.firma === _firmaDeVenta(existente);
+  const lineasTxt = ls => ls.map(l => `${C.inv.find(p => p.id === l.invId)?.nombre || l.descripcion || 'Producto'} × ${_cant(l.cantidad)} a ${fmtC(l.precio)}`);
+  const existentes = (() => {
+    const g = new Map();
+    existente.items.forEach(i => { const k = `${i.invId}@${i.precio}`; const x = g.get(k) || { invId:i.invId, descripcion:i.descripcion, precio:i.precio, cantidad:0 }; x.cantidad = _r4(x.cantidad + i.cantidad); g.set(k, x); });
+    return [...g.values()];
+  })();
+  const filas = [
+    ['N.º de factura', nueva.numero, existente.numero],
+    ['Fecha', formatFecha(nueva.fecha), formatFecha(existente.fecha)],
+    ['Cliente', _nombreCliente(nueva.clienteId), _nombreCliente(existente.clienteId)],
+    ['Condición', nueva.credito ? 'Crédito' : 'Contado', existente.condicion === 'credito' ? 'Crédito' : 'Contado'],
+    ['Productos', lineasTxt(nueva.lineas).sort().join('\n'), lineasTxt(existentes).sort().join('\n')],
+    ['Total', fmtC(nueva.total), fmtC(existente.total)]
+  ];
+  document.getElementById('comparar-titulo').textContent = mismoNumero
+    ? (iguales ? `🧾 La factura ${existente.numero} parece repetida` : `🧾 El número ${existente.numero} ya lo tiene otra venta`)
+    : `🧾 ¿Ya registraste esta venta como ${existente.numero}?`;
+  document.getElementById('comparar-texto').textContent = iguales
+    ? `La venta ${existente.numero} ya tiene el mismo cliente, fecha, productos y total. Si la guardas otra vez, el inventario se descuenta dos veces.`
+    : mismoNumero
+      ? 'Son dos ventas distintas con el mismo número. Revisa las diferencias marcadas y elige qué hacer.'
+      : 'Las dos ventas coinciden en cliente, fecha, productos y total.';
+  document.getElementById('comparar-tabla').innerHTML = `<thead><tr><th></th><th>${editando ? 'Con tus cambios' : 'Esta venta'}</th><th>Ya registrada</th></tr></thead><tbody>${
+    filas.map(([etiqueta, a, b]) => `<tr${a !== b ? ' class="comparar-diferente"' : ''}><th scope="row">${etiqueta}</th><td>${escAttr(a).replace(/\n/g, '<br>')}</td><td>${escAttr(b).replace(/\n/g, '<br>')}</td></tr>`).join('')
+  }<tr><th scope="row">Cobro</th><td>—</td><td>${_tagCobroVenta(existente)}</td></tr></tbody>`;
+  const boton = (opcion, texto, clase = 'btn-secondary') => `<button type="button" class="btn ${clase}" onclick="_elegirComparacion(${opcion === null ? 'null' : `'${opcion}'`})">${texto}</button>`;
+  document.getElementById('comparar-acciones').innerHTML = [
+    boton(null, 'Cancelar'),
+    boton('ver', 'Ver la registrada', iguales ? 'btn-primary' : 'btn-secondary'),
+    mismoNumero && editando && !existente.saldoInicial ? boton('intercambiar', '🔁 Intercambiar números') : '',
+    mismoNumero && siguienteLibre ? boton('siguiente', `Usar el ${escAttr(siguienteLibre)}`, iguales ? 'btn-secondary' : 'btn-primary') : '',
+    boton('guardar', mismoNumero ? '⚠️ Guardar con número repetido' : 'Registrar de todos modos', 'btn-danger')
+  ].join('');
+  return new Promise(resolve => {
+    _comparacionResolver = resolve;
+    openModalOverlay('modal-comparar-ventas');   // por encima del formulario de la venta
+  });
 }
 // Aviso mientras se escribe el número: qué venta ya lo tiene y qué hacer.
 // Al editar se puede intercambiar: esta venta toma el número y la otra queda
@@ -14350,7 +14428,7 @@ function revisarNumeroVenta() {
   caja.innerHTML = _intercambioNumero
     ? `<p>🔁 Al guardar, esta venta queda con el <b>${escAttr(otra.numero)}</b> y la otra venta (${datos}) pasa al <b>${escAttr(editando.numero)}</b>.</p>
        <div><button type="button" class="btn btn-secondary btn-sm" onclick="_intercambioNumero=null;revisarNumeroVenta()">No intercambiar</button></div>`
-    : `<p>⚠️ El número <b>${escAttr(otra.numero)}</b> ya lo tiene otra venta: ${datos}.${editando ? ' Si los números quedaron cruzados, intercámbialos; si la otra está repetida, ábrela y anúlala.' : ' Usa otro número o revisa esa venta.'}</p>
+    : `<p>⚠️ El número <b>${escAttr(otra.numero)}</b> ya lo tiene otra venta: ${datos}. Al guardar verás las dos ventas comparadas y podrás ${editando ? 'intercambiar los números, ' : ''}usar el siguiente número libre o guardarla con el número repetido.</p>
        <div><button type="button" class="btn btn-secondary btn-sm" onclick="verVenta(${otra.id})">Ver esa venta</button>
        ${editando && !otra.saldoInicial ? `<button type="button" class="btn btn-primary btn-sm" onclick="_intercambioNumero=${otra.id};revisarNumeroVenta()">🔁 Intercambiar números</button>` : ''}</div>`;
 }
@@ -14358,9 +14436,9 @@ function revisarNumeroVenta() {
 // falta el índice que solo exige números únicos entre las ventas vigentes.
 function _errorNumeroVenta(numero, ventaId = null) {
   const anulada = C.ventas.some(v => v.id !== ventaId && v.estado === 'anulada' && String(v.numero).trim().toLowerCase() === numero.toLowerCase());
-  return anulada
-    ? `el número ${numero} era de una venta anulada. Para volver a usarlo, ejecuta migracion_numero_venta_anulada.sql en Supabase.`
-    : `ya existe una venta con el número ${numero}. Revisa el número de factura.`;
+  if(anulada && !_ventaConNumero(numero, ventaId))
+    return `el número ${numero} era de una venta anulada. Para volver a usarlo, ejecuta migracion_numero_venta_anulada.sql en Supabase.`;
+  return `la base de datos todavía no admite números repetidos. Ejecuta migracion_numero_venta_repetido.sql en Supabase, o usa otro número.`;
 }
 let _numeroVentaPropuesto = '';
 
@@ -14717,10 +14795,27 @@ async function guardarVenta() {
   if(fueraRango) { toast('El importe de la venta supera el máximo permitido.','error'); return; }
   const editando = _ventaEditando;
   let numeroElegido;
-  try { numeroElegido = _validarNumeroVenta(document.getElementById('venta-numero').value.trim(), editando?.id ?? null, editando ? _intercambioNumero : null); }
-  catch(e) { toast(escAttr(e.message),'error'); revisarNumeroVenta(); document.getElementById('venta-numero').focus(); return; }
-  const otraConNumero = editando ? _ventaConNumero(numeroElegido, editando.id) : null;
-  const intercambio = otraConNumero && otraConNumero.id === _intercambioNumero ? otraConNumero : null;
+  try { numeroElegido = _validarNumeroVenta(document.getElementById('venta-numero').value.trim()); }
+  catch(e) { toast(escAttr(e.message),'error'); document.getElementById('venta-numero').focus(); return; }
+  // Número que ya tiene otra venta, u otra venta con el mismo contenido: se
+  // comparan las dos y se elige (al editar sin cambiar el número no se repite).
+  let intercambio = null;
+  const otraConNumero = _ventaConNumero(numeroElegido, editando?.id ?? null);
+  if(otraConNumero && editando && otraConNumero.id === _intercambioNumero) intercambio = otraConNumero;
+  else if(!editando || numeroElegido !== editando.numero) {
+    const firma = _firmaVenta({ clienteId, fecha, total, lineas });
+    const existente = otraConNumero || _ventaMismoContenido(firma, editando?.id ?? null);
+    if(existente) {
+      const siguienteLibre = otraConNumero ? _siguienteNumeroLibre(otraConNumero.numero, editando?.id ?? null) : null;
+      const opcion = await _compararVentas({ nueva:{ numero:numeroElegido, fecha, clienteId, credito, total, lineas, firma }, existente,
+        mismoNumero:!!otraConNumero, editando:!!editando, siguienteLibre });
+      if(!opcion) return;
+      if(opcion === 'ver') { verVenta(existente.id); return; }
+      if(opcion === 'intercambiar') { _intercambioNumero = existente.id; intercambio = existente; revisarNumeroVenta(); }
+      else if(opcion === 'siguiente') { numeroElegido = siguienteLibre; document.getElementById('venta-numero').value = siguienteLibre; revisarNumeroVenta(); }
+      // 'guardar': sigue con el número repetido; la venta queda marcada.
+    }
+  }
   const metodo = document.getElementById('venta-metodo').value;
   const cliente = _nombreCliente(clienteId);
   let notas = document.getElementById('venta-notas').value.trim() || null;
@@ -15124,7 +15219,10 @@ function verVenta(id) {
   const desglose = _desgloseIvaGuardado(v);
   const columnas = desglose ? 5 : 4;
   document.getElementById('venta-detalle-titulo').textContent = `🧾 Venta ${v.numero}`;
+  const mismas = _numeroRepetido(v) ? C.ventas.filter(o => o.id !== v.id && o.estado !== 'anulada' && String(o.numero).trim().toLowerCase() === String(v.numero).trim().toLowerCase()) : [];
   document.getElementById('venta-detalle-cuerpo').innerHTML = `
+    ${mismas.length ? `<div class="venta-numero-conflicto venta-repetida-aviso"><p>⚠️ <b>Número repetido:</b> ${mismas.map(o => `la venta del ${escAttr(_datosVentaCorta(o))}`).join(' y ')} también tiene el número ${escAttr(v.numero)}. Revísalas: si es la misma factura, anula una; si no, corrige el número con ✏️ Editar.</p>
+      <div>${mismas.map(o => `<button type="button" class="btn btn-secondary btn-sm" onclick="verVenta(${o.id})">Ver la otra (${escAttr(formatFecha(o.fecha))})</button>`).join('')}</div></div>` : ''}
     <div class="compra-detalle-datos">
       <div><span>Cliente</span><strong>${escAttr(_nombreCliente(v.clienteId))}</strong></div>
       <div><span>Fecha</span><strong>${formatFecha(v.fecha)}</strong></div>
@@ -15495,7 +15593,7 @@ function imprimirReporteVentas() {
   const suma = k => _r2(vig.reduce((s, v) => s + (typeof k === 'function' ? k(v) : v[k]), 0));
   const cli = contTab === 'ventas' ? document.getElementById('ventas-cliente')?.value : '';
   const busqueda = contTab === 'ventas' ? _busquedaVentas() : '';
-  const detalle = (contTab === 'ventas' && ventasFiltro !== 'todas' ? (ventasFiltro === 'vencidas' ? 'Vencidas' : 'Pendientes de cobro') : busqueda ? 'Todas las fechas' : _etiquetaPeriodoCont())
+  const detalle = (contTab === 'ventas' && ventasFiltro !== 'todas' ? ({ vencidas:'Vencidas', repetidos:'Números de factura repetidos' }[ventasFiltro] || 'Pendientes de cobro') : busqueda ? 'Todas las fechas' : _etiquetaPeriodoCont())
     + (busqueda ? ` · búsqueda «${escAttr(busqueda)}»` : '') + (cli ? ' · ' + escAttr(_nombreCliente(Number(cli) || null)) : '');
   const body = `${_pdfEncabezado('Reporte de ventas', detalle)}
     <div class="kpi-grid">

@@ -602,10 +602,15 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
         linea:[l.invId,l.cantidad,l.loteId,l.precio],lotes:[...document.querySelectorAll('#venta-lineas .compra-campo-lote option')].map(o=>o.textContent),
         aviso:!document.getElementById('venta-editando').hidden,ganancia:document.getElementById('venta-ganancia').textContent,
         sinFuga:[C.lotes[0].disponible,C.inv[0].stock,C.mov.length]};
-      // Número repetido: se avisa y no se escribe nada.
+      // Número que ya tiene otra venta: se comparan las dos; al cancelar no se escribe nada.
       document.getElementById('venta-numero').value='f-0001';
-      __llamadas.length=0; await guardarVenta();
-      r.repetido={toast:__toasts.at(-1),llamadas:__llamadas.filter(q=>q.op!=='select').length};
+      __llamadas.length=0; const pendiente=guardarVenta(); await new Promise(x=>setTimeout(x,0));
+      const md=document.getElementById('modal-comparar-ventas');
+      r.repetido={abierto:md.classList.contains('open'),titulo:document.getElementById('comparar-titulo').textContent,
+        botones:[...document.querySelectorAll('#comparar-acciones .btn')].map(b=>b.textContent),
+        diferentes:[...document.querySelectorAll('#comparar-tabla tr.comparar-diferente th')].map(x=>x.textContent)};
+      document.querySelector('#comparar-acciones .btn').click(); await pendiente;
+      r.repetido.llamadas=__llamadas.filter(q=>q.op!=='select').length; r.repetido.cerrado=!md.classList.contains('open');
       document.getElementById('venta-numero').value='F-0002';
       cambiarLineaVenta(l.id,'cantidad','8'); cambiarLineaVenta(l.id,'precio','12');
       __llamadas.length=0; await guardarVenta();
@@ -618,9 +623,11 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
     assert.deepEqual(editarV.lotes,['Automático (más antiguo)','L-A · 10 disp.','L-B · 15 disp.'],'Lo que ya vendió esta venta cuenta como disponible');
     assert.equal(editarV.ganancia,'C$ 50.00');
     assert.deepEqual(editarV.sinFuga,[0,20,1],'La devolución es solo para calcular: los datos reales no cambian');
-    assert.equal(editarV.repetido.toast[0],'error');
-    assert.match(editarV.repetido.toast[1],/El número F-0001 ya lo tiene otra venta \(2026-11-05 · Venta de mostrador · C\$ 100\.00\)/);
-    assert.equal(editarV.repetido.llamadas,0);
+    assert.equal(editarV.repetido.abierto,true,'En vez de un error se comparan las dos ventas');
+    assert.equal(editarV.repetido.titulo,'🧾 El número F-0001 ya lo tiene otra venta');
+    assert.deepEqual(editarV.repetido.botones,['Cancelar','Ver la registrada','🔁 Intercambiar números','Usar el F-0002','⚠️ Guardar con número repetido']);
+    assert.deepEqual(editarV.repetido.diferentes,['N.º de factura','Productos'],'Se marcan las diferencias');
+    assert.deepEqual([editarV.repetido.llamadas,editarV.repetido.cerrado],[0,true],'Cancelar no escribe nada');
     const lv=editarV.llamadas;
     assert.deepEqual(de(lv,'ventas','update')[0].datos,{numero:'F-0002',cliente_id:null,fecha:'2026-11-05',subtotal:96,iva_pct:0,iva:0,total:96,condicion:'contado',vencimiento:null,notas:null});
     assert.deepEqual(de(lv,'venta_items','insert')[0].datos.map(i=>[i.venta_id,i.lote_id,i.cantidad,i.precio_unitario,i.costo_unitario,i.subtotal]),[[400,11,8,12,5,96]]);
@@ -680,11 +687,10 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
       const r={inicial:caja.hidden};
       campo.value='4843'; campo.dispatchEvent(new Event('input'));
       r.aviso={visible:!caja.hidden,texto:caja.textContent.replace(/\s+/g,' ').trim(),botones:[...caja.querySelectorAll('button')].map(x=>x.textContent)};
-      __llamadas.length=0; await guardarVenta();
-      r.sinIntercambio={toast:__toasts.at(-1),llamadas:__llamadas.filter(q=>q.op!=='select').length};
-      caja.querySelector('.btn-primary').click();
-      r.acordado=caja.textContent.replace(/\s+/g,' ').trim();
-      __llamadas.length=0; await guardarVenta();
+      // Al guardar se comparan las dos; en la comparación se elige intercambiar.
+      __llamadas.length=0; const pendiente=guardarVenta(); await new Promise(x=>setTimeout(x,0));
+      r.comparar=[...document.querySelectorAll('#comparar-acciones .btn')].map(b=>b.textContent);
+      [...document.querySelectorAll('#comparar-acciones .btn')].find(b=>b.textContent.includes('Intercambiar')).click(); await pendiente;
       r.ventas=de('ventas','update').map(q=>[q.filtros[0][1],q.datos.numero]);
       r.motivos=de('inventario_movimientos','update').map(q=>[q.filtros[0][1],q.datos.motivo]);
       r.finanzas=de('finanzas','update').map(q=>[q.filtros[0][1],q.datos.descripcion]);
@@ -693,6 +699,7 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
       estado();
       await abrirEditarVenta(600);
       campo.value='4843'; revisarNumeroVenta(); caja.querySelector('.btn-primary').click();
+      r.acordado=caja.textContent.replace(/\s+/g,' ').trim();
       __fallar=q=>q.t==='venta_items'&&q.op==='insert'?'sin conexión':null;
       __llamadas.length=0; await guardarVenta(); __fallar=null;
       r.revertido=de('ventas','update').map(q=>[q.filtros[0][1],q.datos.numero]);
@@ -705,10 +712,9 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
     },{VENTA_EDIT,INV,LOTES,CLIENTES});
     assert.equal(cruce.inicial,true,'Sin conflicto no hay aviso');
     assert.equal(cruce.aviso.visible,true);
-    assert.match(cruce.aviso.texto,/El número 4843 ya lo tiene otra venta: 2026-11-04 · Clínica Norte · C\$ 30\.00\. Si los números quedaron cruzados, intercámbialos/);
+    assert.match(cruce.aviso.texto,/El número 4843 ya lo tiene otra venta: 2026-11-04 · Clínica Norte · C\$ 30\.00\. Al guardar verás las dos ventas comparadas y podrás intercambiar los números, usar el siguiente número libre o guardarla con el número repetido\./);
     assert.deepEqual(cruce.aviso.botones,['Ver esa venta','🔁 Intercambiar números']);
-    assert.match(cruce.sinIntercambio.toast[1],/El número 4843 ya lo tiene otra venta/);
-    assert.equal(cruce.sinIntercambio.llamadas,0);
+    assert.deepEqual(cruce.comparar,['Cancelar','Ver la registrada','🔁 Intercambiar números','Usar el 4844','⚠️ Guardar con número repetido']);
     assert.match(cruce.acordado,/Al guardar, esta venta queda con el 4843 y la otra venta \(2026-11-04 · Clínica Norte · C\$ 30\.00\) pasa al 4844/);
     assert.deepEqual(cruce.ventas,[[601,'4843~601'],[600,'4843'],[601,'4844']],'Número provisional, esta venta toma el 4843 y la otra queda con el 4844');
     assert.deepEqual(cruce.motivos,[[91,'Venta 4844 · Clínica Norte']],'La salida de la otra venta pasa a nombrarla con su nuevo número');
@@ -718,6 +724,58 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
     assert.deepEqual(cruce.revertido,[[601,'4843~601'],[600,'4843'],[600,'4844'],[601,'4843']],'Si algo falla, las dos vuelven a su número');
     assert.match(cruce.toastFallo[1],/La venta quedó como estaba/);
     assert.deepEqual(cruce.libre,[true,null]);
+
+    // ── Guardar con número repetido, usar el siguiente libre y venta repetida con otro número ──
+    const repetidas=await page.evaluate(async({VENTA_EDIT,INV,LOTES,CLIENTES})=>{
+      const de=(t,op)=>__llamadas.filter(q=>q.t===t&&q.op===op);
+      const existente={...VENTA_EDIT,id:700,numero:'5000',fecha:'2026-11-14',cliente_id:21,condicion:'credito',vencimiento:'2026-12-14',total:30,subtotal:30,
+        venta_items:[{id:71,inventario_id:1,lote_id:null,lote:null,descripcion:'Guantes de nitrilo M',cantidad:3,precio_unitario:10,costo_unitario:6,subtotal:30,iva_pct:0,iva:0}],venta_cobros:[]};
+      __estado({confirmar:true,C:{inv:INV,lotes:LOTES,cliCom:CLIENTES,mov:[],ventas:[fromVenta(existente)]}});
+      const nueva=(numero,cantidad='3')=>{abrirNuevaVenta(21);document.getElementById('venta-condicion').value='credito';_ajustarCondicionVenta(true);
+        document.getElementById('venta-numero').value=numero;const l=_lineasV()[0];cambiarLineaVenta(l.id,'invId','1');cambiarLineaVenta(l.id,'cantidad',cantidad);};
+      const elegir=async texto=>{__llamadas.length=0;const p=guardarVenta();await new Promise(x=>setTimeout(x,0));
+        const titulo=document.getElementById('comparar-titulo').textContent,abierto=document.getElementById('modal-comparar-ventas').classList.contains('open');
+        const texto2=document.getElementById('comparar-texto').textContent;
+        const b=[...document.querySelectorAll('#comparar-acciones .btn')];
+        if(abierto) b.find(x=>x.textContent.includes(texto)).click();
+        await p;return {abierto,titulo,texto:texto2,botones:b.map(x=>x.textContent),insertado:de('ventas','insert')[0]?.datos.numero};};
+      const r={};
+      // Mismo número, mismo contenido: parece la misma factura.
+      nueva('5000'); r.igual=await elegir('Cancelar');
+      // Mismo número, otra cantidad: se puede usar el siguiente libre…
+      nueva('5000','2'); r.siguiente=await elegir('Usar el');
+      // …o guardar con el número repetido.
+      nueva('5000','2'); r.guardada=await elegir('Guardar con número repetido');
+      // Otro número pero el mismo contenido: ¿ya la registraste?
+      nueva('5100'); r.contenido=await elegir('Registrar de todos modos');
+      // Ver la registrada abre su detalle y no guarda.
+      nueva('5000','2'); r.ver=await elegir('Ver la registrada'); r.ver.detalle=document.getElementById('modal-venta-detalle').classList.contains('open');
+      closeModal('modal-venta-detalle'); closeModal('modal-venta');
+      // Marca, filtro y aviso en el detalle de las ventas con el mismo número.
+      __estado({tab:'ventas',periodo:'todo',C:{ventas:[fromVenta(existente),fromVenta({...existente,id:701,venta_cobros:[]}),fromVenta({...existente,id:702,numero:'5001'})]}});
+      ventasFiltro='todas'; document.getElementById('ventas-buscar').value=''; renderContabilidad();
+      r.chips=[...document.querySelectorAll('#ventas-filtro .chip')].map(c=>c.textContent);
+      r.tags=[...document.querySelectorAll('#tabla-ventas .compra-item-titulo')].map(x=>x.textContent.includes('Número repetido'));
+      setVentasFiltro('repetidos');
+      r.filtradas=[...document.querySelectorAll('#tabla-ventas .compra-item-titulo')].length;
+      verVenta(700);
+      r.detalle=document.querySelector('#venta-detalle-cuerpo .venta-repetida-aviso')?.textContent.replace(/\s+/g,' ').trim();
+      closeModal('modal-venta-detalle'); ventasFiltro='todas';
+      return r;
+    },{VENTA_EDIT,INV,LOTES,CLIENTES});
+    assert.equal(repetidas.igual.titulo,'🧾 La factura 5000 parece repetida');
+    assert.match(repetidas.igual.texto,/el inventario se descuenta dos veces/);
+    assert.equal(repetidas.igual.botones[1],'Ver la registrada');
+    assert.equal(repetidas.igual.insertado,undefined,'Cancelar no guarda');
+    assert.deepEqual([repetidas.siguiente.titulo,repetidas.siguiente.insertado],['🧾 El número 5000 ya lo tiene otra venta','5001'],'Usa el siguiente número libre');
+    assert.equal(repetidas.guardada.insertado,'5000','Se puede guardar con el número repetido');
+    assert.deepEqual([repetidas.contenido.titulo,repetidas.contenido.insertado],['🧾 ¿Ya registraste esta venta como 5000?','5100']);
+    assert.deepEqual(repetidas.contenido.botones,['Cancelar','Ver la registrada','Registrar de todos modos'],'Sin el mismo número no hay intercambio ni siguiente libre');
+    assert.deepEqual([repetidas.ver.insertado,repetidas.ver.detalle],[undefined,true]);
+    assert.ok(repetidas.chips.includes('⚠️ Números repetidos (2)'));
+    assert.deepEqual(repetidas.tags.filter(Boolean).length,2,'Las dos ventas con el 5000 quedan marcadas; la 5001 no');
+    assert.equal(repetidas.filtradas,2);
+    assert.match(repetidas.detalle,/Número repetido: la venta del 2026-11-14 · Clínica Norte · C\$ 30\.00 también tiene el número 5000/);
 
     // ── Número de una venta anulada: se puede volver a usar ──
     const reuso=await page.evaluate(async({VENTA_EDIT,INV,LOTES})=>{
@@ -1299,6 +1357,15 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
         return {desborde:md.scrollWidth-md.clientWidth,visible:!caja.hidden,dentro:caja.getBoundingClientRect().right<=md.getBoundingClientRect().right};});
       assert.deepEqual(conflicto,{desborde:0,visible:true,dentro:true},`Aviso de número repetido a ${w}px`);
       await page.screenshot({path:path.join(tmp,`cont-numero-repetido-${w}.png`),fullPage:false});
+      // Comparación de las dos ventas al guardar.
+      await page.evaluate(()=>{window.__pendiente=guardarVenta();});
+      await page.waitForTimeout(450);
+      const comparar=await page.evaluate(()=>{const md=document.querySelector('#modal-comparar-ventas .modal');
+        return {abierto:document.getElementById('modal-comparar-ventas').classList.contains('open'),desborde:md.scrollWidth-md.clientWidth,
+          botonesDentro:[...md.querySelectorAll('#comparar-acciones .btn')].every(b=>b.getBoundingClientRect().right<=md.getBoundingClientRect().right+1)};});
+      assert.deepEqual(comparar,{abierto:true,desborde:0,botonesDentro:true},`Comparación de ventas a ${w}px`);
+      await page.screenshot({path:path.join(tmp,`cont-comparar-${w}.png`),fullPage:false});
+      await page.evaluate(async()=>{document.querySelector('#comparar-acciones .btn').click();await window.__pendiente;});
       await page.evaluate(()=>{document.getElementById('modal-venta').classList.remove('open');_ventaEditando=null;C.ventas.pop();});
       await page.evaluate(()=>{abrirCobroVenta(300);});
       await page.waitForTimeout(450);

@@ -2545,6 +2545,29 @@ body.dark .venta-estado-vencida strong{color:#FCA5A5}
 .venta-numero-conflicto.venta-numero-intercambio{border-color:#BFDBFE;background:#EFF6FF;color:#1E3A8A}
 body.dark .venta-numero-conflicto{background:rgba(239,68,68,.12);border-color:rgba(239,68,68,.35);color:#FECACA}
 body.dark .venta-numero-conflicto.venta-numero-intercambio{background:rgba(59,130,246,.14);border-color:rgba(59,130,246,.35);color:#BFDBFE}
+.venta-repetida-aviso{margin:0 0 12px}
+.chip.chip-alerta{border-color:#FECACA;color:#B91C1C}
+.chip.chip-alerta.active{background:#DC2626;border-color:#DC2626;color:#fff}
+body.dark .chip.chip-alerta:not(.active){color:#FCA5A5;border-color:rgba(239,68,68,.4)}
+/* Comparar dos ventas (número repetido o venta duplicada). */
+.modal-comparar{max-width:720px}
+.modal-comparar h2{margin-bottom:6px}
+.comparar-texto{font-size:13.5px;color:var(--text-light);margin:0 0 12px;line-height:1.5}
+.comparar-tabla{width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed}
+.comparar-tabla th,.comparar-tabla td{padding:8px 10px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top;overflow-wrap:anywhere;line-height:1.4}
+.comparar-tabla thead th{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.3px;color:var(--text-light);white-space:normal;overflow-wrap:break-word}
+.comparar-tabla thead th:first-child,.comparar-tabla tbody th{width:24%}
+.comparar-tabla tbody th{font-size:12px;font-weight:700;color:var(--text-light)}
+.comparar-diferente td{background:#FEF3C7;color:#78350F;font-weight:600}
+body.dark .comparar-diferente td{background:rgba(245,158,11,.16);color:#FDE68A}
+.comparar-leyenda{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-light);margin:8px 0 0}
+.comparar-marca{width:14px;height:14px;border-radius:4px;background:#FEF3C7;border:1px solid #FCD34D;display:inline-block}
+.comparar-acciones{flex-wrap:wrap}
+@media(max-width:600px){
+  .comparar-tabla{font-size:12px}
+  .comparar-tabla th,.comparar-tabla td{padding:7px 6px}
+  .comparar-acciones .btn{flex:1 1 100%;justify-content:center}
+}
 /* Aviso al editar una venta o una compra. */
 .venta-editando{margin:-6px 0 14px;padding:9px 12px;border-radius:10px;background:#FFFBEB;border:1px solid #FDE68A;color:#92400E;font-size:12.5px;line-height:1.45}
 .venta-editando[hidden]{display:none}

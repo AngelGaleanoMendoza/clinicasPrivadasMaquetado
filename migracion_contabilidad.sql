@@ -73,8 +73,9 @@ CREATE TABLE IF NOT EXISTS public.ventas (
   creado_por      TEXT,
   creado_en       TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
--- El número es único entre las ventas vigentes: el de una anulada se puede volver a usar.
-CREATE UNIQUE INDEX IF NOT EXISTS idx_ventas_numero ON public.ventas(clinica_id, numero) WHERE estado <> 'anulada';
+-- Para buscar por número. No es único: la app compara las ventas con el mismo
+-- número, pide confirmar y las marca como «Número repetido».
+CREATE INDEX IF NOT EXISTS idx_ventas_numero ON public.ventas(clinica_id, numero);
 CREATE INDEX IF NOT EXISTS idx_ventas_clinica_fecha ON public.ventas(clinica_id, fecha DESC);
 CREATE INDEX IF NOT EXISTS idx_ventas_cliente ON public.ventas(cliente_id);
 
