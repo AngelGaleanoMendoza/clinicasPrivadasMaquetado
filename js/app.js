@@ -14316,15 +14316,43 @@ function _siguienteNumeroVenta(ventas = C.ventas, ocupados = []) {
   do { numero = prefijo + String(n++).padStart(ancho, '0') + sufijo; } while(usados.has(numero.toLowerCase()));
   return numero;
 }
-// Devuelve el número limpio o lanza un error con el motivo.
-function _validarNumeroVenta(numero, ventaId = null) {
+// La venta vigente que ya usa ese número (el de una anulada queda libre).
+function _ventaConNumero(numero, ventaId = null) {
+  const n = String(numero || '').trim().toLowerCase();
+  return n ? C.ventas.find(v => v.id !== ventaId && v.estado !== 'anulada' && String(v.numero).trim().toLowerCase() === n) || null : null;
+}
+const _datosVentaCorta = v => `${formatFecha(v.fecha)} · ${_nombreCliente(v.clienteId)} · ${fmtC(v.total)}`;
+// Devuelve el número limpio o lanza un error con el motivo. `intercambioId`:
+// la venta con la que se acordó intercambiar el número al guardar.
+function _validarNumeroVenta(numero, ventaId = null, intercambioId = null) {
   if(!numero) throw new Error('Escribe el número de factura de la venta.');
   if(numero.length > 40 || /[<>\u0000-\u001f]/.test(numero)) throw new Error('El número de factura no puede llevar los signos < o > y admite hasta 40 caracteres.');
   if(/^SI-/i.test(numero)) throw new Error('Los números que empiezan con SI- se reservan para los saldos iniciales importados.');
-  // El número de una venta anulada queda libre para volver a registrarla.
-  const otra = C.ventas.find(v => v.id !== ventaId && v.estado !== 'anulada' && String(v.numero).trim().toLowerCase() === numero.toLowerCase());
-  if(otra) throw new Error(`Ya existe la venta ${otra.numero} (${formatFecha(otra.fecha)}). Revisa el número de factura.`);
+  const otra = _ventaConNumero(numero, ventaId);
+  if(otra && otra.id !== intercambioId)
+    throw new Error(`El número ${otra.numero} ya lo tiene otra venta (${_datosVentaCorta(otra)}). Revisa el aviso debajo del número de factura.`);
   return numero;
+}
+// Aviso mientras se escribe el número: qué venta ya lo tiene y qué hacer.
+// Al editar se puede intercambiar: esta venta toma el número y la otra queda
+// con el número que tenía esta (por ejemplo, 4843 ↔ 4844).
+let _intercambioNumero = null;
+function revisarNumeroVenta() {
+  const caja = document.getElementById('venta-numero-conflicto');
+  if(!caja) return;
+  const editando = _ventaEditando;
+  const otra = _ventaConNumero(document.getElementById('venta-numero').value, editando?.id ?? null);
+  if(!otra || otra.id !== _intercambioNumero) _intercambioNumero = null;
+  caja.hidden = !otra;
+  if(!otra) { caja.innerHTML = ''; return; }
+  const datos = escAttr(_datosVentaCorta(otra));
+  caja.classList.toggle('venta-numero-intercambio', !!_intercambioNumero);
+  caja.innerHTML = _intercambioNumero
+    ? `<p>🔁 Al guardar, esta venta queda con el <b>${escAttr(otra.numero)}</b> y la otra venta (${datos}) pasa al <b>${escAttr(editando.numero)}</b>.</p>
+       <div><button type="button" class="btn btn-secondary btn-sm" onclick="_intercambioNumero=null;revisarNumeroVenta()">No intercambiar</button></div>`
+    : `<p>⚠️ El número <b>${escAttr(otra.numero)}</b> ya lo tiene otra venta: ${datos}.${editando ? ' Si los números quedaron cruzados, intercámbialos; si la otra está repetida, ábrela y anúlala.' : ' Usa otro número o revisa esa venta.'}</p>
+       <div><button type="button" class="btn btn-secondary btn-sm" onclick="verVenta(${otra.id})">Ver esa venta</button>
+       ${editando && !otra.saldoInicial ? `<button type="button" class="btn btn-primary btn-sm" onclick="_intercambioNumero=${otra.id};revisarNumeroVenta()">🔁 Intercambiar números</button>` : ''}</div>`;
 }
 // Error de número repetido al guardar. Si el número es de una venta anulada,
 // falta el índice que solo exige números únicos entre las ventas vigentes.
@@ -14346,6 +14374,7 @@ function abrirNuevaVenta(clienteId = null) {
   _llenarSelectClientes(document.getElementById('venta-cliente'), clienteId ? String(clienteId) : '', '<option value="">Venta de mostrador (sin cliente)</option>');
   _numeroVentaPropuesto = _siguienteNumeroVenta();
   document.getElementById('venta-numero').value = _numeroVentaPropuesto;
+  _intercambioNumero = null; revisarNumeroVenta();
   document.getElementById('venta-fecha').value = hoy();
   document.getElementById('venta-condicion').value = 'contado';
   document.getElementById('venta-vencimiento').value = '';
@@ -14408,6 +14437,7 @@ async function abrirEditarVenta(id) {
   _llenarSelectClientes(document.getElementById('venta-cliente'), v.clienteId ? String(v.clienteId) : '', '<option value="">Venta de mostrador (sin cliente)</option>');
   _numeroVentaPropuesto = '';
   document.getElementById('venta-numero').value = v.numero;
+  _intercambioNumero = null; revisarNumeroVenta();
   document.getElementById('venta-fecha').value = v.fecha;
   document.getElementById('venta-condicion').value = v.condicion === 'credito' ? 'credito' : 'contado';
   document.getElementById('venta-vencimiento').value = v.vencimiento || '';
@@ -14450,6 +14480,7 @@ function registrarDeNuevoVenta(id) {
   document.getElementById('venta-titulo').textContent = `🔁 Registrar de nuevo la venta ${v.numero}`;
   document.getElementById('venta-numero').value = v.numero;
   document.getElementById('venta-numero-ayuda').textContent = 'Se usa el número de la venta anulada; puedes cambiarlo.';
+  revisarNumeroVenta();
   document.getElementById('venta-fecha').value = v.fecha;
   document.getElementById('venta-condicion').value = v.condicion === 'credito' && v.clienteId ? 'credito' : 'contado';
   document.getElementById('venta-vencimiento').value = v.vencimiento || '';
@@ -14686,8 +14717,10 @@ async function guardarVenta() {
   if(fueraRango) { toast('El importe de la venta supera el máximo permitido.','error'); return; }
   const editando = _ventaEditando;
   let numeroElegido;
-  try { numeroElegido = _validarNumeroVenta(document.getElementById('venta-numero').value.trim(), editando?.id ?? null); }
-  catch(e) { toast(escAttr(e.message),'error'); document.getElementById('venta-numero').focus(); return; }
+  try { numeroElegido = _validarNumeroVenta(document.getElementById('venta-numero').value.trim(), editando?.id ?? null, editando ? _intercambioNumero : null); }
+  catch(e) { toast(escAttr(e.message),'error'); revisarNumeroVenta(); document.getElementById('venta-numero').focus(); return; }
+  const otraConNumero = editando ? _ventaConNumero(numeroElegido, editando.id) : null;
+  const intercambio = otraConNumero && otraConNumero.id === _intercambioNumero ? otraConNumero : null;
   const metodo = document.getElementById('venta-metodo').value;
   const cliente = _nombreCliente(clienteId);
   let notas = document.getElementById('venta-notas').value.trim() || null;
@@ -14701,7 +14734,7 @@ async function guardarVenta() {
   }
   if(editando) {
     await _guardarEdicionVenta(editando, { numero:numeroElegido, clienteId, cliente, fecha, credito, vencimiento, metodo, notas,
-      modoIva, montos:{ subtotal, iva, pct, total, detalle }, calc });
+      modoIva, montos:{ subtotal, iva, pct, total, detalle }, calc, intercambio });
     return;
   }
   const btn = document.getElementById('btn-guardar-venta');
@@ -14788,7 +14821,7 @@ const _descripcionCobroVenta = (numero, cliente, recibo) => `Cobro venta ${numer
 // existencias, movimientos y cobros quedan como si se hubiera registrado así.
 // De contado el cobro se rehace por el nuevo total; al crédito los cobros se
 // conservan y el total no puede quedar por debajo de lo ya cobrado.
-async function _guardarEdicionVenta(v, { numero, clienteId, cliente, fecha, credito, vencimiento, metodo, notas, modoIva, montos, calc }) {
+async function _guardarEdicionVenta(v, { numero, clienteId, cliente, fecha, credito, vencimiento, metodo, notas, modoIva, montos, calc, intercambio = null }) {
   const { subtotal, iva, pct, total, detalle } = montos;
   const eraContado = v.condicion !== 'credito';
   const conservados = eraContado ? [] : v.cobros;
@@ -14814,9 +14847,19 @@ async function _guardarEdicionVenta(v, { numero, clienteId, cliente, fecha, cred
   const cabeceraAnterior = { numero:v.numero, cliente_id:v.clienteId, fecha:v.fecha, subtotal:v.subtotal, iva_pct:v.ivaPct, iva:v.iva, total:v.total,
     condicion:v.condicion, vencimiento:v.vencimiento, notas:v.notas || null };
   let cabeceraCambiada = false, terminado = false;
+  // Intercambio de números: la otra venta toma un número provisional mientras
+  // esta toma el suyo, y al final queda con el que tenía esta.
+  const otra = intercambio, provisional = otra ? `${otra.numero}~${otra.id}` : null;
+  const movimientosOtra = otra ? _movimientosVenta(otra) : [];
+  let otraMovida = false;
   try {
     if(modoIva === 'todos' || calc.some(c => c.l.conIva === true)) _validarTasaIvaProductos('venta', modoIva);
     const guardarDetalleIva = await _esquemaIvaProductos('venta_items', modoIva);
+    if(otra) {
+      const rp = await sb.from('ventas').update({ numero:provisional }).eq('id', otra.id);
+      if(rp.error) throw new Error('no se pudo liberar el número de la otra venta: ' + rp.error.message);
+      otraMovida = true;
+    }
     const ru = await sb.from('ventas').update({ numero, cliente_id:clienteId, fecha, subtotal, iva_pct:pct, iva, total,
       condicion:credito ? 'credito' : 'contado', vencimiento, notas }).eq('id', v.id);
     if(ru.error) throw new Error(ru.error.code === '23505' ? _errorNumeroVenta(numero, v.id) : ru.error.message);
@@ -14880,13 +14923,29 @@ async function _guardarEdicionVenta(v, { numero, clienteId, cliente, fecha, cred
         if(error) { avisos.push('la descripción de los cobros en Finanzas'); break; }
       }
     }
+    // La otra venta queda con el número que tenía esta; su salida de inventario
+    // y sus cobros en Finanzas pasan a nombrarla con ese número.
+    if(otra) {
+      const ro = await sb.from('ventas').update({ numero:v.numero }).eq('id', otra.id);
+      if(ro.error) avisos.push(`el número de la otra venta (quedó como ${provisional}: edítala y ponle ${v.numero})`);
+      else {
+        const clienteOtra = _nombreCliente(otra.clienteId);
+        const ops = [
+          ...movimientosOtra.map(m => sb.from('inventario_movimientos').update({ motivo:String(m.motivo).replace(`Venta ${otra.numero} ·`, `Venta ${v.numero} ·`) }).eq('id', m.id)),
+          ...otra.cobros.filter(c => c.finanzasId).map(c => sb.from('finanzas').update({ descripcion:_descripcionCobroVenta(v.numero, clienteOtra, c.recibo) }).eq('id', c.finanzasId))
+        ];
+        if((await Promise.all(ops)).some(r => r.error)) avisos.push('el historial o los cobros de la otra venta');
+      }
+    }
     _ventaEditando = null;
+    _intercambioNumero = null;
     closeModal('modal-venta');
     toast(avisos.length ? `Venta ${escAttr(numero)} guardada, pero no se pudo actualizar: ${avisos.map(escAttr).join(', ')}. Revisa Inventario y Finanzas.`
-      : `Venta ${escAttr(numero)} actualizada ✅ · ${fmtC(total)}`, avisos.length ? 'warning' : 'success');
+      : `Venta ${escAttr(numero)} actualizada ✅ · ${fmtC(total)}${otra ? ` · la otra venta (${escAttr(_nombreCliente(otra.clienteId))}) quedó con el número ${escAttr(v.numero)}` : ''}`, avisos.length ? 'warning' : 'success');
   } catch(e) {
     // Si las líneas no se pudieron cambiar, la venta vuelve a quedar como estaba.
     if(cabeceraCambiada && !terminado) await sb.from('ventas').update(cabeceraAnterior).eq('id', v.id);
+    if(otraMovida && !terminado) await sb.from('ventas').update({ numero:otra.numero }).eq('id', otra.id);
     toast('No se pudieron guardar los cambios: ' + escAttr(e.message || e) + (terminado ? ' Revisa Inventario y Finanzas.' : ' La venta quedó como estaba.'),'error');
   } finally {
     btn.disabled = false;
@@ -15130,6 +15189,8 @@ async function anularVenta(id) {
   if(error) avisos.push('el estado de la venta');
   closeModal('modal-venta-detalle');
   await loadAll(); renderContabilidad(); setLoading(false);
+  // Si se anuló desde el aviso de número repetido, el número ya quedó libre.
+  if(document.getElementById('modal-venta')?.classList.contains('open')) revisarNumeroVenta();
   toast(avisos.length ? `Venta anulada a medias: revisa ${avisos.join(', ')}.` : `Venta ${v.numero} anulada`, avisos.length ? 'warning' : 'success');
 }
 

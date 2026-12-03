@@ -2536,6 +2536,15 @@ body.dark .venta-estado-vencida strong{color:#FCA5A5}
   .venta-estado-acciones{width:100%}
   .venta-estado-acciones .btn{flex:1 1 auto;justify-content:center}
 }
+/* Número de factura que ya usa otra venta. */
+.venta-numero-conflicto{margin-top:6px;padding:8px 10px;border-radius:10px;border:1px solid #FECACA;background:#FEF2F2;color:#7F1D1D;font-size:12.5px;line-height:1.45}
+.venta-numero-conflicto[hidden]{display:none}
+.venta-numero-conflicto p{margin:0 0 6px;overflow-wrap:anywhere}
+.venta-numero-conflicto>div{display:flex;gap:6px;flex-wrap:wrap}
+.venta-numero-conflicto .btn{margin:0}
+.venta-numero-conflicto.venta-numero-intercambio{border-color:#BFDBFE;background:#EFF6FF;color:#1E3A8A}
+body.dark .venta-numero-conflicto{background:rgba(239,68,68,.12);border-color:rgba(239,68,68,.35);color:#FECACA}
+body.dark .venta-numero-conflicto.venta-numero-intercambio{background:rgba(59,130,246,.14);border-color:rgba(59,130,246,.35);color:#BFDBFE}
 /* Aviso al editar una venta o una compra. */
 .venta-editando{margin:-6px 0 14px;padding:9px 12px;border-radius:10px;background:#FFFBEB;border:1px solid #FDE68A;color:#92400E;font-size:12.5px;line-height:1.45}
 .venta-editando[hidden]{display:none}

@@ -30,6 +30,15 @@ const contabilidad = fs.readFileSync(path.join(root, 'migracion_contabilidad.sql
   await assert.rejects(db.query(`UPDATE public.ventas SET estado = 'registrada' WHERE id = 1`), /idx_ventas_numero/);
   const { rows } = await db.query(`SELECT count(*)::int AS n FROM public.ventas WHERE clinica_id = 9 AND numero = 'F-0100'`);
   assert.equal(rows[0].n, 3);
+  // Intercambio de números entre dos ventas vigentes (4843 ↔ 4844), en el orden de la app.
+  const { rows:[a] } = await db.query(`INSERT INTO public.ventas (clinica_id, numero) VALUES (9, '4844') RETURNING id`);
+  const { rows:[b] } = await db.query(`INSERT INTO public.ventas (clinica_id, numero) VALUES (9, '4843') RETURNING id`);
+  await assert.rejects(db.query(`UPDATE public.ventas SET numero = '4843' WHERE id = $1`, [a.id]), /idx_ventas_numero/, 'Directo no se puede');
+  await db.query(`UPDATE public.ventas SET numero = '4843~' || id WHERE id = $1`, [b.id]);
+  await db.query(`UPDATE public.ventas SET numero = '4843' WHERE id = $1`, [a.id]);
+  await db.query(`UPDATE public.ventas SET numero = '4844' WHERE id = $1`, [b.id]);
+  const { rows:cruzados } = await db.query(`SELECT id, numero FROM public.ventas WHERE id IN ($1, $2) ORDER BY id`, [a.id, b.id]);
+  assert.deepEqual(cruzados.map(x => x.numero), ['4843', '4844'], 'Con un número provisional el intercambio pasa');
   // Las instalaciones nuevas crean el índice ya así.
   assert.match(contabilidad, /CREATE UNIQUE INDEX IF NOT EXISTS idx_ventas_numero ON public\.ventas\(clinica_id, numero\) WHERE estado <> 'anulada';/);
   await db.close();

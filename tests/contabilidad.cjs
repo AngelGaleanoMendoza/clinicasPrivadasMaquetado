@@ -619,7 +619,7 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
     assert.equal(editarV.ganancia,'C$ 50.00');
     assert.deepEqual(editarV.sinFuga,[0,20,1],'La devolución es solo para calcular: los datos reales no cambian');
     assert.equal(editarV.repetido.toast[0],'error');
-    assert.match(editarV.repetido.toast[1],/Ya existe la venta F-0001/);
+    assert.match(editarV.repetido.toast[1],/El número F-0001 ya lo tiene otra venta \(2026-11-05 · Venta de mostrador · C\$ 100\.00\)/);
     assert.equal(editarV.repetido.llamadas,0);
     const lv=editarV.llamadas;
     assert.deepEqual(de(lv,'ventas','update')[0].datos,{numero:'F-0002',cliente_id:null,fecha:'2026-11-05',subtotal:96,iva_pct:0,iva:0,total:96,condicion:'contado',vencimiento:null,notas:null});
@@ -662,6 +662,62 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
     assert.equal(de(editarV2.aCredito,'ventas','update')[0].datos.condicion,'credito');
     assert.equal(de(editarV2.aCredito,'inventario_movimientos','insert').filter(q=>q.datos.tipo==='entrada').length,1,'Sin la salida anterior se compensa con una entrada');
     assert.equal(editarV2.toastCredito[0],'success');
+
+    // ── Número que ya tiene otra venta: aviso al escribir e intercambio 4843 ↔ 4844 ──
+    const cruce=await page.evaluate(async({VENTA_EDIT,INV,LOTES,CLIENTES})=>{
+      const de=(t,op)=>__llamadas.filter(q=>q.t===t&&q.op===op);
+      const a={...VENTA_EDIT,id:600,numero:'4844',fecha:'2026-11-04',venta_cobros:[{id:70,fecha:'2026-11-04',monto:100,metodo_pago:'efectivo',finanzas_id:950}]};
+      const b={...VENTA_EDIT,id:601,numero:'4843',fecha:'2026-11-04',cliente_id:21,condicion:'credito',vencimiento:'2026-12-04',
+        venta_items:[{id:61,inventario_id:1,lote_id:11,lote:'L-A',descripcion:'Guantes de nitrilo M',cantidad:3,precio_unitario:10,costo_unitario:5,subtotal:30,iva_pct:0,iva:0}],
+        total:30,subtotal:30,venta_cobros:[{id:71,fecha:'2026-11-10',monto:10,metodo_pago:'efectivo',finanzas_id:951,numero_recibo:'R-9'}]};
+      const estado=()=>__estado({confirmar:true,C:{inv:[{...INV[0],stock:17}],lotes:[{...LOTES[0],disponible:0},LOTES[1]],cliCom:CLIENTES,
+        mov:[{id:90,invId:1,tipo:'salida',cantidad:10,fecha:'2026-11-04',motivo:'Venta 4844 · Venta de mostrador'},
+             {id:91,invId:1,tipo:'salida',cantidad:3,fecha:'2026-11-04',motivo:'Venta 4843 · Clínica Norte'}],
+        ventas:[fromVenta(a),fromVenta(b)]}});
+      estado();
+      await abrirEditarVenta(600);
+      const campo=document.getElementById('venta-numero'), caja=document.getElementById('venta-numero-conflicto');
+      const r={inicial:caja.hidden};
+      campo.value='4843'; campo.dispatchEvent(new Event('input'));
+      r.aviso={visible:!caja.hidden,texto:caja.textContent.replace(/\s+/g,' ').trim(),botones:[...caja.querySelectorAll('button')].map(x=>x.textContent)};
+      __llamadas.length=0; await guardarVenta();
+      r.sinIntercambio={toast:__toasts.at(-1),llamadas:__llamadas.filter(q=>q.op!=='select').length};
+      caja.querySelector('.btn-primary').click();
+      r.acordado=caja.textContent.replace(/\s+/g,' ').trim();
+      __llamadas.length=0; await guardarVenta();
+      r.ventas=de('ventas','update').map(q=>[q.filtros[0][1],q.datos.numero]);
+      r.motivos=de('inventario_movimientos','update').map(q=>[q.filtros[0][1],q.datos.motivo]);
+      r.finanzas=de('finanzas','update').map(q=>[q.filtros[0][1],q.datos.descripcion]);
+      r.toast=__toasts.at(-1);
+      // Si las líneas no se pueden guardar, las dos ventas vuelven a su número.
+      estado();
+      await abrirEditarVenta(600);
+      campo.value='4843'; revisarNumeroVenta(); caja.querySelector('.btn-primary').click();
+      __fallar=q=>q.t==='venta_items'&&q.op==='insert'?'sin conexión':null;
+      __llamadas.length=0; await guardarVenta(); __fallar=null;
+      r.revertido=de('ventas','update').map(q=>[q.filtros[0][1],q.datos.numero]);
+      r.toastFallo=__toasts.at(-1);
+      // Cambiar el número a otro libre quita el intercambio acordado.
+      campo.value='4999'; campo.dispatchEvent(new Event('input'));
+      r.libre=[caja.hidden,_intercambioNumero];
+      closeModal('modal-venta');
+      return r;
+    },{VENTA_EDIT,INV,LOTES,CLIENTES});
+    assert.equal(cruce.inicial,true,'Sin conflicto no hay aviso');
+    assert.equal(cruce.aviso.visible,true);
+    assert.match(cruce.aviso.texto,/El número 4843 ya lo tiene otra venta: 2026-11-04 · Clínica Norte · C\$ 30\.00\. Si los números quedaron cruzados, intercámbialos/);
+    assert.deepEqual(cruce.aviso.botones,['Ver esa venta','🔁 Intercambiar números']);
+    assert.match(cruce.sinIntercambio.toast[1],/El número 4843 ya lo tiene otra venta/);
+    assert.equal(cruce.sinIntercambio.llamadas,0);
+    assert.match(cruce.acordado,/Al guardar, esta venta queda con el 4843 y la otra venta \(2026-11-04 · Clínica Norte · C\$ 30\.00\) pasa al 4844/);
+    assert.deepEqual(cruce.ventas,[[601,'4843~601'],[600,'4843'],[601,'4844']],'Número provisional, esta venta toma el 4843 y la otra queda con el 4844');
+    assert.deepEqual(cruce.motivos,[[91,'Venta 4844 · Clínica Norte']],'La salida de la otra venta pasa a nombrarla con su nuevo número');
+    assert.deepEqual(cruce.finanzas.find(f=>f[0]===951),[951,'Cobro venta 4844 · Recibo R-9 · Clínica Norte']);
+    assert.equal(cruce.toast[0],'success');
+    assert.match(cruce.toast[1],/la otra venta \(Clínica Norte\) quedó con el número 4844/);
+    assert.deepEqual(cruce.revertido,[[601,'4843~601'],[600,'4843'],[600,'4844'],[601,'4843']],'Si algo falla, las dos vuelven a su número');
+    assert.match(cruce.toastFallo[1],/La venta quedó como estaba/);
+    assert.deepEqual(cruce.libre,[true,null]);
 
     // ── Número de una venta anulada: se puede volver a usar ──
     const reuso=await page.evaluate(async({VENTA_EDIT,INV,LOTES})=>{
@@ -1235,7 +1291,15 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
       const edicion=await page.evaluate(()=>{const md=document.querySelector('#modal-venta .modal');return md.scrollWidth-md.clientWidth;});
       assert.equal(edicion,0,`Edición sin scroll horizontal a ${w}px`);
       await page.screenshot({path:path.join(tmp,`cont-editar-venta-${w}.png`),fullPage:false});
-      await page.evaluate(()=>{document.getElementById('modal-venta').classList.remove('open');_ventaEditando=null;});
+      // Número que ya tiene otra venta: el aviso cabe bajo el campo.
+      await page.evaluate(({VENTA_CRED})=>{C.ventas.push(fromVenta({...VENTA_CRED,id:302,numero:'V-000011',venta_cobros:[]}));
+        const campo=document.getElementById('venta-numero');campo.value='V-000011';campo.dispatchEvent(new Event('input'));
+        document.querySelector('#modal-venta .modal').scrollTop=0;},{VENTA_CRED});
+      const conflicto=await page.evaluate(()=>{const md=document.querySelector('#modal-venta .modal'),caja=document.getElementById('venta-numero-conflicto');
+        return {desborde:md.scrollWidth-md.clientWidth,visible:!caja.hidden,dentro:caja.getBoundingClientRect().right<=md.getBoundingClientRect().right};});
+      assert.deepEqual(conflicto,{desborde:0,visible:true,dentro:true},`Aviso de número repetido a ${w}px`);
+      await page.screenshot({path:path.join(tmp,`cont-numero-repetido-${w}.png`),fullPage:false});
+      await page.evaluate(()=>{document.getElementById('modal-venta').classList.remove('open');_ventaEditando=null;C.ventas.pop();});
       await page.evaluate(()=>{abrirCobroVenta(300);});
       await page.waitForTimeout(450);
       await page.screenshot({path:path.join(tmp,`cont-cobro-${w}.png`),fullPage:false});
