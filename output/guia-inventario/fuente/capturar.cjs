@@ -363,6 +363,29 @@ function datosEjemplo() {
   await foto('27-informe-maestro', {elemento:'.lc-modulo'});
   await p.setViewportSize({width:1280, height:860});
 
+  // 12c. Caso del chat: agregar 3 cajas a un producto que ya existe y ver el kardex después
+  await p.setViewportSize({width:1280, height:900});
+  await ir('inventario', "switchInvTab('productos')");
+  await p.evaluate(() => {
+    openModalEntrada(2);
+    const b = document.getElementById('mov-search'); b.value = 'guantes'; filtrarInventarioMov('guantes');
+    const c = document.querySelector('#mov-lbl-2 input[type=checkbox]'); if(c && !c.checked) { c.checked = true; toggleMovItem(2, true); }
+    _movItems[2] = 3; document.getElementById('mov-qty-2').value = 3;
+    document.getElementById('mov-motivo').value = 'Conteo físico 05/12/2026: había 9 cajas y el sistema decía 6';
+    _actualizarConteoMov();
+  });
+  await foto('33-agregar-cajas', {elemento:'#modal-mov-masivo .modal'});
+  await cerrarModales();
+  await p.setViewportSize({width:1280, height:1200});
+  await p.evaluate(() => {
+    C.mov.push(fromMov({id:99, inventario_id:2, tipo:'entrada', cantidad:3, motivo:'Conteo físico 05/12/2026: había 9 cajas y el sistema decía 6', fecha:'2026-12-05'}));
+    C.inv.find(x => x.id === 2).stock = 9;
+    abrirKardex(2);
+  });
+  await foto('34-kardex-despues', {elemento:'#modal-kardex .modal'});
+  await cerrarModales();
+  await p.setViewportSize({width:1280, height:860});
+
   // 13. Teléfono
   await ctx.close();
   const tel = await browser.newContext({locale:'es-419', timezoneId:'America/Managua', viewport:{width:390,height:844}, deviceScaleFactor:2, isMobile:true, hasTouch:true});

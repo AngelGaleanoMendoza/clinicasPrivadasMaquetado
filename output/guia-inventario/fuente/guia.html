@@ -115,12 +115,12 @@
   <li><a href="#s2">Configuración inicial</a>
     <ol><li>Proveedores</li><li>Clientes</li><li>Crear un producto (mínimo y vencimiento)</li><li>Cargar el inventario inicial con Excel</li><li>Cambiar la fecha o anular una carga</li></ol></li>
   <li><a href="#s3">Entradas de producto</a>
-    <ol><li>Registrar una compra</li><li>Ver, pagar, editar o anular una compra</li><li>Entrada manual (sin factura)</li></ol></li>
+    <ol><li>Registrar una compra</li><li>Ver, pagar, editar o anular una compra</li><li>Entrada manual (sin factura)</li><li>Agregar cajas a un producto que ya existe</li></ol></li>
   <li><a href="#s4">Salidas y ventas</a>
     <ol><li>Registrar una venta</li><li>Salida manual (mermas y vencidos)</li><li>Cobros y estado de la venta</li><li>Editar, anular y registrar de nuevo</li><li>Número de factura repetido</li><li>Ventas con fecha anterior</li><li>Buscar ventas</li></ol></li>
   <li><a href="#s5">Alertas: qué significan y qué hacer</a></li>
   <li><a href="#s6">Consultas y reportes</a>
-    <ol><li>Movimientos</li><li>Kardex</li><li>Calendario anual del producto</li><li>Reportes y control en Excel</li></ol></li>
+    <ol><li>Movimientos</li><li>Kardex: cómo leerlo</li><li>Calendario anual del producto</li><li>Reportes y control en Excel</li></ol></li>
   <li><a href="#s7">Cierre del mes (finiquitar)</a></li>
   <li><a href="#s8">Desde el teléfono</a></li>
   <li><a href="#s9">Problemas frecuentes</a></li>
@@ -139,6 +139,8 @@
     <tr><td>Registrar mercadería que llegó con factura del proveedor</td><td>3.1 Registrar una compra</td></tr>
     <tr><td>Pagarle a un proveedor o ver cuánto se le debe</td><td>3.2 Ver, pagar, editar o anular una compra</td></tr>
     <tr><td>Meter producto que llegó sin factura (donación, devolución, ajuste)</td><td>3.3 Entrada manual</td></tr>
+    <tr><td>Agregar cajas a un producto que ya tiene stock («anexar 3 cajas más», «hay 37, súmale 4»)</td><td>3.4 Agregar cajas a un producto</td></tr>
+    <tr><td>Dejar anotado el día en que un producto entró a inventario</td><td>3.4 Agregar cajas a un producto</td></tr>
     <tr><td>Hacer una venta</td><td>4.1 Registrar una venta</td></tr>
     <tr><td>Sacar producto vencido, dañado o de muestra</td><td>4.2 Salida manual</td></tr>
     <tr><td>Anotar un pago del cliente o marcar una factura como cobrada</td><td>4.3 Cobros</td></tr>
@@ -147,6 +149,7 @@
     <tr><td>Registrar una factura de días anteriores</td><td>4.6 Ventas con fecha anterior</td></tr>
     <tr><td>Entender un aviso de color (stock bajo, vencido, etc.)</td><td>5 Alertas</td></tr>
     <tr><td>Ver la historia de un producto o lo que pasó un día concreto</td><td>6 Consultas y reportes</td></tr>
+    <tr><td>El kardex muestra un saldo negativo o una «Anulación de venta»</td><td>6.2 Kardex: cómo leerlo</td></tr>
     <tr><td>Cerrar el mes</td><td>7 Cierre del mes</td></tr>
     <tr><td>Algo no funciona como esperabas</td><td>9 Problemas frecuentes</td></tr>
   </tbody>
@@ -368,6 +371,37 @@
 <figure><img src="img/04-entrada-manual.jpg" alt="Entrada manual de dos productos" width="60%" style="width:60%"><figcaption>Entrada manual de dos productos con su motivo.</figcaption></figure>
 <blockquote class="importante"><p><strong>Por qué no usarla para compras</strong>La entrada manual sube el stock, pero no crea lote, no registra costo, no queda como compra del proveedor ni como deuda. En el cierre del mes aparecerá como «entrada sin costo». Toda factura de proveedor va por 3.1.</p></blockquote>
 
+<h2>3.4 Agregar cajas a un producto que ya existe</h2>
+<p>Es la pregunta que más llega por chat: <em>«Hay 37 cajas en stock, solo me ingresaría 4 cajas a este producto»</em>, <em>«¿Puede anexar 3 cajas más a este producto?»</em>, <em>«Pon en observaciones que entró a inventario hoy»</em>. Cualquier usuario con permiso de Inventario lo puede hacer en un minuto, sin pedírselo a nadie.</p>
+<h3>Primero: ¿con factura o sin factura?</h3>
+<table>
+  <thead><tr><th style="width:46%">Si las cajas…</th><th>Regístralas como…</th></tr></thead>
+  <tbody>
+    <tr><td>Llegaron con factura del proveedor</td><td><strong>Compra</strong> (3.1). Así quedan con su lote, su costo y la deuda con el proveedor.</td></tr>
+    <tr><td>Ya estaban en bodega y el sistema no las tenía (error de conteo o de registro)</td><td><strong>Entrada manual</strong> con el motivo «Conteo físico…» (pasos de abajo).</td></tr>
+    <tr><td>Son una devolución, donación o muestra sin factura</td><td><strong>Entrada manual</strong> con ese motivo.</td></tr>
+  </tbody>
+</table>
+<h3>Paso a paso (entrada manual)</h3>
+<ol class="pasos">
+  <li>Entra a <span class="ruta">Inventario</span> y busca el producto en <span class="boton">Buscar producto…</span>.</li>
+  <li>Pulsa el botón verde <span class="boton">📥</span> de su fila. Se abre la entrada con ese producto ya marcado.</li>
+  <li>En la cantidad escribe <strong>solo lo que entra, no el total</strong>. Si el sistema dice 37 y en bodega hay 41, escribe <strong>4</strong>. Si dice 1 y hay 4, escribe <strong>3</strong>.</li>
+  <li><strong>Fecha:</strong> el día en que entró el producto (viene puesta la de hoy).</li>
+  <li><strong>Motivo / Proveedor:</strong> es la <strong>observación</strong> que queda guardada en el kardex y en Movimientos. Escríbela completa, por ejemplo:
+    <ul>
+      <li>«Ingresó a inventario hoy 05/12/2026».</li>
+      <li>«Conteo físico 05/12/2026: había 9 cajas y el sistema decía 6».</li>
+      <li>«Devolución de Farmacia Gloria, factura 4843».</li>
+    </ul></li>
+  <li>Pulsa <span class="boton">📥 Confirmar Entrada</span>.</li>
+  <li>Comprueba con el <span class="boton">📋</span> kardex: el stock actual ya sumó las cajas y arriba aparece la entrada con tu observación.</li>
+</ol>
+<figure><img src="img/33-agregar-cajas.jpg" alt="Entrada de 3 cajas a un producto existente" width="66%" style="width:66%"><figcaption>Entrada de 3 cajas a los guantes: el sistema tenía 6 y en bodega había 9. El motivo queda como observación.</figcaption></figure>
+<figure><img src="img/34-kardex-despues.jpg" alt="Kardex después de la entrada" width="58%" style="width:58%"><figcaption>Kardex después: stock 9 cajas y la entrada del 5 de diciembre con su observación. Las 3 cajas aparecen como «Sin lote».</figcaption></figure>
+<blockquote class="importante"><p><strong>Si sobran en el sistema</strong>Si el sistema tiene más de lo que hay en bodega, es lo mismo pero con <span class="boton">📤 Salida</span> (botón rojo de la fila) y el motivo «Conteo físico…: había N y el sistema decía M».</p></blockquote>
+<blockquote><p><strong>Producto nuevo que entró hoy</strong>Crea el producto con <strong>Stock actual 0</strong> (2.3) y después haz esta entrada con la fecha y la observación. Si lo creas con el stock ya puesto, el kardex lo anota como «Existencia inicial» con la fecha de hoy, pero sin tu observación. Para notas que no cambian (proveedor habitual, presentación), usa la <strong>Descripción</strong> del producto.</p></blockquote>
+
 <!-- ═══════════════════ 4. SALIDAS Y VENTAS ═══════════════════ -->
 <h1 id="s4"><span class="num">4</span>Salidas y ventas</h1>
 <p class="entrada">Cada venta descuenta el inventario sola. No hace falta (y no se debe) hacer además una salida manual.</p>
@@ -550,8 +584,22 @@
 <p><span class="ruta">Inventario › Movimientos</span> muestra todas las entradas y salidas, de la más nueva a la más vieja, con su origen: «Venta 4847 · Farmacia Gloria», «Compra a … · Fact. …», «Merma · …», «Excel · Apertura de inventario · Principal». Filtra por fecha o por tipo (<span class="boton">Entradas</span> <span class="boton">Salidas</span>).</p>
 <figure><img src="img/11-movimientos.jpg" alt="Movimientos de inventario" width="74%" style="width:74%"><figcaption>Movimientos: en verde las entradas, en rojo las salidas.</figcaption></figure>
 
-<h2>6.2 Kardex del producto</h2>
+<h2>6.2 Kardex: cómo leerlo</h2>
 <p>Con el botón <span class="boton">📋</span> de la fila: stock actual, stock mínimo, costo promedio, precio de venta, <strong>lotes y proveedor</strong> (cuánto entró, cuánto queda y a qué costo) y la historia de movimientos con su saldo.</p>
+<table>
+  <thead><tr><th style="width:32%">Lo que ves</th><th>Qué quiere decir</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Stock actual</strong></td><td>Lo que el sistema dice que hay hoy. Es el número que hay que comparar con la bodega.</td></tr>
+    <tr><td>Lote con <strong>Disponible 1 / 10</strong></td><td>De ese lote entraron 10 y queda 1.</td></tr>
+    <tr><td>Lote en gris con <strong>0 / 4</strong></td><td>Lote agotado: ya se vendió o se sacó todo.</td></tr>
+    <tr><td><strong>Apertura · General</strong></td><td>Lote del inventario inicial cargado por Excel para esa bodega.</td></tr>
+    <tr><td><strong>Sin lote</strong></td><td>Lo que entró por entrada manual. Se vende con el costo promedio.</td></tr>
+    <tr><td><strong>Motivo</strong></td><td>De dónde vino cada movimiento: la venta, la compra o la observación escrita en la entrada o salida manual.</td></tr>
+    <tr><td><strong>Anulación de venta 4843</strong></td><td>Al anular una venta, los productos vuelven con la <strong>fecha del día en que se anuló</strong>, no con la fecha de la venta.</td></tr>
+    <tr><td><strong>Saldo</strong> negativo en una fila vieja (ej. −3)</td><td>Se calcula hacia atrás desde el stock actual. Si en una fecha vieja da negativo, es que ese día había registradas más salidas que entradas: se registraron ventas con fecha anterior a la compra o a la carga que trajo el producto, o se anularon ventas días después.</td></tr>
+  </tbody>
+</table>
+<blockquote class="importante"><p><strong>¿Hay que hacer algo con un saldo negativo?</strong>Solo mira el <strong>stock actual</strong>. Si coincide con lo que hay en bodega, no hay que hacer nada: el negativo solo muestra el orden en que se registraron las cosas. Si no coincide, ajústalo con una entrada o salida manual y su motivo (3.4). Para que no vuelva a pasar, registra cada compra el día que llega, antes de vender ese producto.</p></blockquote>
 <figure><img src="img/12-kardex.jpg" alt="Kardex de un producto" width="60%" style="width:60%"><figcaption>Kardex: lote C45-1 con 24 de 30 cajas disponibles.</figcaption></figure>
 
 <h2>6.3 Calendario anual del producto</h2>
@@ -666,6 +714,10 @@
 <table class="compacta">
   <thead><tr><th style="width:40%">Pregunta</th><th>Respuesta</th></tr></thead>
   <tbody>
+    <tr><td>«Hay 37 cajas en stock, solo me ingresaría 4 cajas.»</td><td>Hazlo tú: botón verde 📥 del producto, cantidad <strong>4</strong> (lo que entra, no el total), motivo con la observación y Confirmar Entrada. Quedan 41 (3.4).</td></tr>
+    <tr><td>«¿Puede anexar 3 cajas más a este producto?»</td><td>Igual: entrada manual de <strong>3</strong> con el motivo, por ejemplo «Conteo físico: había 4 y el sistema decía 1». Si llegaron con factura, regístralas como compra (3.1).</td></tr>
+    <tr><td>«Pon en observaciones que entró a inventario hoy.»</td><td>La observación es el campo <strong>Motivo</strong> de la entrada, con la fecha de hoy. Queda visible en el kardex y en Movimientos (3.4).</td></tr>
+    <tr><td>El kardex muestra saldos negativos (−3, −1) en fechas pasadas.</td><td>Hubo ventas registradas antes que la compra o anulaciones posteriores. Si el stock actual coincide con la bodega, todo está bien (6.2).</td></tr>
     <tr><td>No me deja vender: dice «Solo hay N disponibles».</td><td>El sistema no tiene registrada esa existencia. Revisa si falta registrar la compra o si elegiste un lote que no alcanza (pon «Automático»). Si la venta es de días anteriores, revisa la fecha (4.6).</td></tr>
     <tr><td>Hice una venta y no aparece en Finanzas.</td><td>Si es al crédito, entra a Finanzas cuando registras el cobro (4.3). Las de contado entran solas.</td></tr>
     <tr><td>Me dice que el número de factura ya existe.</td><td>Mira la comparación (4.5). Si es la misma venta, no la registres; si es otra, usa el siguiente número o guárdala con el número repetido.</td></tr>
@@ -695,6 +747,7 @@
     <tr><td>Registrar factura de proveedor</td><td>Inventario › Compras</td><td><span class="boton">+ Nueva compra</span></td></tr>
     <tr><td>Pagar a proveedor</td><td>Inventario › Compras › (compra)</td><td><span class="boton">💵 Registrar pago</span></td></tr>
     <tr><td>Entrada sin factura</td><td>Inventario</td><td><span class="boton">📥 Entrada</span></td></tr>
+    <tr><td>Sumar cajas a un producto</td><td>Inventario › (fila del producto)</td><td><span class="boton">📥</span> › solo lo que entra + motivo</td></tr>
     <tr><td>Vender</td><td>Contabilidad › Ventas</td><td><span class="boton">+ Nueva venta</span></td></tr>
     <tr><td>Cobrar</td><td>Contabilidad › Ventas › (venta)</td><td><span class="boton">💵 Registrar cobro</span> o <span class="boton">✅ Marcar como cobrada</span></td></tr>
     <tr><td>Sacar vencido o dañado</td><td>Inventario</td><td><span class="boton">📤 Salida</span></td></tr>
