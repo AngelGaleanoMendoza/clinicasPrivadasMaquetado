@@ -1,0 +1,720 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Guía paso a paso de inventario · Lumea Med</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  @page { size: Letter; margin: 16mm 15mm 18mm 15mm; }
+  :root { --azul:#2563EB; --azul-osc:#1E3A8A; --tinta:#0F172A; --gris:#475569; --suave:#64748B; --borde:#E2E8F0; --fondo:#F8FAFC;
+          --verde:#059669; --naranja:#EA580C; --rojo:#DC2626; --morado:#7C3AED; --ambar:#D97706; }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin: 0; font-family: 'Inter', 'Segoe UI', Arial, sans-serif; font-size: 10.5pt; line-height: 1.5; color: var(--tinta); background: #fff; }
+  main { max-width: 186mm; margin: 0 auto; }
+  h1, h2, h3 { line-height: 1.25; color: var(--tinta); }
+  h1 { font-size: 22pt; margin: 0 0 4mm; padding-top: 2mm; break-before: page; letter-spacing: -0.01em; }
+  h1 .num { display: inline-block; min-width: 11mm; height: 11mm; line-height: 11mm; text-align: center; border-radius: 3mm;
+            background: var(--azul); color: #fff; font-size: 15pt; margin-right: 3mm; vertical-align: 1mm; }
+  h1 + .entrada { font-size: 11.5pt; color: var(--gris); margin: 0 0 5mm; border-bottom: 1px solid var(--borde); padding-bottom: 4mm; }
+  h2 { font-size: 14pt; margin: 7mm 0 2.5mm; color: var(--azul-osc); break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 5mm 0 2mm; break-after: avoid; }
+  p { margin: 0 0 2.5mm; }
+  ul, ol { margin: 0 0 3mm; padding-left: 6mm; }
+  li { margin: 0 0 1.2mm; }
+  strong { font-weight: 700; }
+  .boton { display: inline-block; border: 1px solid #CBD5E1; border-radius: 1.6mm; padding: 0 1.6mm; background: #F1F5F9; font-weight: 600; font-size: 9.5pt; white-space: nowrap; }
+  .ruta { font-weight: 700; color: var(--azul-osc); }
+  .nota-pie { color: var(--suave); font-size: 9pt; }
+
+  /* Pasos numerados */
+  ol.pasos { list-style: none; counter-reset: paso; padding-left: 0; }
+  ol.pasos > li { counter-increment: paso; position: relative; padding: 0 0 0 10mm; margin: 0 0 2.4mm; break-inside: avoid; }
+  ol.pasos > li::before { content: counter(paso); position: absolute; left: 0; top: 0.2mm; width: 6.4mm; height: 6.4mm; line-height: 6.4mm; border-radius: 50%;
+                          background: var(--azul); color: #fff; font-weight: 800; font-size: 9pt; text-align: center; }
+  ol.pasos ul { margin-top: 1mm; }
+
+  /* Avisos */
+  blockquote { margin: 3mm 0 4mm; padding: 3mm 4mm 2mm; border-radius: 2.5mm; border-left: 1.4mm solid var(--azul); background: #EFF6FF; break-inside: avoid; }
+  blockquote p:last-child { margin-bottom: 1mm; }
+  blockquote.importante { border-color: var(--ambar); background: #FFFBEB; }
+  blockquote.alerta { border-color: var(--rojo); background: #FEF2F2; }
+  blockquote.sistema { border-color: var(--verde); background: #ECFDF5; }
+  blockquote > p:first-child > strong:first-child { display: block; margin-bottom: 0.8mm; }
+
+  /* Figuras */
+  figure { margin: 3mm 0 5mm; text-align: center; break-inside: avoid; }
+  figure img { max-width: 100%; border: 1px solid var(--borde); border-radius: 2.5mm; box-shadow: 0 1mm 3mm rgba(15,23,42,0.08); }
+  figure.sin-borde img { border: 0; box-shadow: none; }
+  figcaption { font-size: 9pt; color: var(--suave); margin-top: 1.6mm; }
+  .telefonos { display: flex; gap: 5mm; justify-content: center; align-items: flex-start; break-inside: avoid; margin: 3mm 0 5mm; }
+  .telefonos figure { margin: 0; flex: 0 0 31%; }
+  .telefonos figure img { width: 100%; }
+
+  /* Tablas */
+  table { width: 100%; border-collapse: collapse; margin: 2mm 0 5mm; font-size: 9.4pt; break-inside: auto; }
+  th, td { border: 1px solid var(--borde); padding: 1.6mm 2.2mm; text-align: left; vertical-align: top; }
+  thead th { background: #EEF2FF; color: var(--azul-osc); font-size: 8.8pt; text-transform: uppercase; letter-spacing: 0.02em; }
+  tr { break-inside: avoid; }
+  tbody tr:nth-child(even) td { background: #FAFBFD; }
+  table.compacta { font-size: 8.9pt; }
+  table.compacta td { padding: 1.2mm 2mm; }
+  .tag { display: inline-block; border-radius: 99px; padding: 0 2mm; font-weight: 700; font-size: 8.6pt; white-space: nowrap; }
+  .t-verde { background: #DCFCE7; color: #166534; } .t-naranja { background: #FFEDD5; color: #9A3412; }
+  .t-rojo { background: #FEE2E2; color: #991B1B; } .t-azul { background: #DBEAFE; color: #1E40AF; } .t-ambar { background: #FEF3C7; color: #92400E; }
+
+  /* Portada e índice */
+  .portada { height: 245mm; display: flex; flex-direction: column; justify-content: space-between; padding: 8mm 4mm 0; }
+  .marca { font-weight: 800; letter-spacing: 0.08em; color: var(--azul); font-size: 11pt; text-transform: uppercase; }
+  .portada h1 { break-before: auto; font-size: 34pt; line-height: 1.1; margin: 0 0 5mm; letter-spacing: -0.02em; }
+  .portada .bajada { font-size: 15pt; color: var(--gris); margin: 0 0 9mm; max-width: 150mm; }
+  .portada .bloque { border-top: 1.2mm solid var(--azul); padding-top: 5mm; display: grid; grid-template-columns: 1fr 1fr; gap: 4mm 8mm; font-size: 10pt; color: var(--gris); }
+  .portada .bloque strong { color: var(--tinta); display: block; }
+  .portada figure { margin: 0; }
+  .indice { columns: 2; column-gap: 10mm; font-size: 10pt; }
+  .indice ol { padding-left: 5mm; margin: 0; }
+  .indice > ol > li { break-inside: avoid; margin-bottom: 2mm; font-weight: 700; }
+  .indice ol ol { font-weight: 400; color: var(--gris); margin-top: 0.6mm; }
+  .indice a { color: inherit; text-decoration: none; }
+  .checklist { list-style: none; padding-left: 0; }
+  .checklist li { padding-left: 7mm; position: relative; }
+  .checklist li::before { content: '☐'; position: absolute; left: 0; top: -0.4mm; font-size: 12pt; color: var(--azul); }
+
+  @media screen {
+    body { background: #E2E8F0; }
+    main { background: #fff; padding: 14mm 16mm; margin: 8mm auto; box-shadow: 0 2mm 8mm rgba(0,0,0,.12); }
+  }
+</style>
+</head>
+<body>
+<main>
+
+<!-- ═══════════════════ PORTADA ═══════════════════ -->
+<section class="portada">
+  <div>
+    <div class="marca">Lumea Med · Manual de usuario</div>
+    <h1>Guía paso a paso de inventario</h1>
+    <p class="bajada">Entradas, salidas, ventas, cobros, alertas y cierre del mes: cómo se hace cada cosa y en qué orden, de principio a fin.</p>
+  </div>
+  <figure class="sin-borde"><img src="img/00-flujo.png" alt="Recorrido del inventario en siete pasos" width="100%" style="width:100%"></figure>
+  <div class="bloque">
+    <div><strong>Para quién es</strong>Administradores de la empresa y personal de bodega, compras, ventas y cobro.</div>
+    <div><strong>Qué necesitas</strong>Un usuario con permiso de Inventario y, para ventas y cierre, de Contabilidad.</div>
+    <div><strong>Pantallas de ejemplo</strong>Se usan datos ficticios («Distribuidora Demo»). En tu sistema verás tu empresa y tus productos.</div>
+    <div><strong>Versión</strong>Diciembre de 2026.</div>
+  </div>
+</section>
+
+<!-- ═══════════════════ ÍNDICE ═══════════════════ -->
+<h1 id="indice">Contenido</h1>
+<div class="indice">
+<ol>
+  <li><a href="#s0">Cómo usar esta guía</a></li>
+  <li><a href="#s1">Antes de empezar</a>
+    <ol><li>El recorrido completo</li><li>Dónde está cada cosa</li><li>Permisos</li><li>Palabras que vas a ver</li><li>Reglas de oro</li></ol></li>
+  <li><a href="#s2">Configuración inicial</a>
+    <ol><li>Proveedores</li><li>Clientes</li><li>Crear un producto (mínimo y vencimiento)</li><li>Cargar el inventario inicial con Excel</li><li>Cambiar la fecha o anular una carga</li></ol></li>
+  <li><a href="#s3">Entradas de producto</a>
+    <ol><li>Registrar una compra</li><li>Ver, pagar, editar o anular una compra</li><li>Entrada manual (sin factura)</li></ol></li>
+  <li><a href="#s4">Salidas y ventas</a>
+    <ol><li>Registrar una venta</li><li>Salida manual (mermas y vencidos)</li><li>Cobros y estado de la venta</li><li>Editar, anular y registrar de nuevo</li><li>Número de factura repetido</li><li>Ventas con fecha anterior</li><li>Buscar ventas</li></ol></li>
+  <li><a href="#s5">Alertas: qué significan y qué hacer</a></li>
+  <li><a href="#s6">Consultas y reportes</a>
+    <ol><li>Movimientos</li><li>Kardex</li><li>Calendario anual del producto</li><li>Reportes y control en Excel</li></ol></li>
+  <li><a href="#s7">Cierre del mes (finiquitar)</a></li>
+  <li><a href="#s8">Desde el teléfono</a></li>
+  <li><a href="#s9">Problemas frecuentes</a></li>
+  <li><a href="#s10">Resumen de una página</a></li>
+</ol>
+</div>
+
+<!-- ═══════════════════ 0. CÓMO USAR ═══════════════════ -->
+<h1 id="s0">Cómo usar esta guía</h1>
+<p class="entrada">No hace falta leerla completa. Busca lo que necesitas hacer en esta tabla y ve directo a esa sección. Si es tu primera vez, lee las secciones 1 y 2.</p>
+<table>
+  <thead><tr><th style="width:58%">Si necesitas…</th><th>Ve a…</th></tr></thead>
+  <tbody>
+    <tr><td>Dar de alta un producto, ponerle stock mínimo o fecha de vencimiento</td><td>2.3 Crear un producto</td></tr>
+    <tr><td>Cargar las existencias con las que arranca la empresa o una bodega nueva</td><td>2.4 Inventario inicial con Excel</td></tr>
+    <tr><td>Registrar mercadería que llegó con factura del proveedor</td><td>3.1 Registrar una compra</td></tr>
+    <tr><td>Pagarle a un proveedor o ver cuánto se le debe</td><td>3.2 Ver, pagar, editar o anular una compra</td></tr>
+    <tr><td>Meter producto que llegó sin factura (donación, devolución, ajuste)</td><td>3.3 Entrada manual</td></tr>
+    <tr><td>Hacer una venta</td><td>4.1 Registrar una venta</td></tr>
+    <tr><td>Sacar producto vencido, dañado o de muestra</td><td>4.2 Salida manual</td></tr>
+    <tr><td>Anotar un pago del cliente o marcar una factura como cobrada</td><td>4.3 Cobros</td></tr>
+    <tr><td>Corregir o anular una venta</td><td>4.4 Editar, anular y registrar de nuevo</td></tr>
+    <tr><td>El sistema dice que el número de factura ya existe</td><td>4.5 Número de factura repetido</td></tr>
+    <tr><td>Registrar una factura de días anteriores</td><td>4.6 Ventas con fecha anterior</td></tr>
+    <tr><td>Entender un aviso de color (stock bajo, vencido, etc.)</td><td>5 Alertas</td></tr>
+    <tr><td>Ver la historia de un producto o lo que pasó un día concreto</td><td>6 Consultas y reportes</td></tr>
+    <tr><td>Cerrar el mes</td><td>7 Cierre del mes</td></tr>
+    <tr><td>Algo no funciona como esperabas</td><td>9 Problemas frecuentes</td></tr>
+  </tbody>
+</table>
+<blockquote><p><strong>Cómo leer los pasos</strong>Los textos en <span class="boton">gris</span> son botones o campos tal como aparecen en pantalla. Las rutas en <span class="ruta">azul</span> indican dónde hacer clic: <span class="ruta">Inventario › Compras</span> quiere decir «entra a Inventario en el menú de la izquierda y luego a la pestaña Compras».</p></blockquote>
+
+<!-- ═══════════════════ 1. ANTES DE EMPEZAR ═══════════════════ -->
+<h1 id="s1"><span class="num">1</span>Antes de empezar</h1>
+<p class="entrada">Cinco minutos para entender cómo se conectan las piezas. Con esto, el resto de la guía se lee solo.</p>
+
+<h2>1.1 El recorrido completo</h2>
+<p>El inventario de la empresa sigue siempre el mismo camino. Cada paso alimenta al siguiente:</p>
+<ol class="pasos">
+  <li><strong>Configurar.</strong> Se crean los productos (con su unidad, costo, precio, stock mínimo y vencimiento), los proveedores y los clientes.</li>
+  <li><strong>Inventario inicial.</strong> Se cargan, una sola vez por bodega, las existencias con las que arranca la empresa.</li>
+  <li><strong>Entradas.</strong> Cada factura de proveedor se registra como <em>compra</em>: sube el stock, crea un lote y actualiza el costo.</li>
+  <li><strong>Existencias.</strong> El sistema lleva el stock por producto y por lote, avisa cuando algo está bajo o por vencer.</li>
+  <li><strong>Salidas.</strong> Cada factura de venta se registra como <em>venta</em>: baja el stock sacando primero del lote más antiguo. Las mermas y vencidos salen como salida manual.</li>
+  <li><strong>Cobros y pagos.</strong> Lo que se cobra a clientes y se paga a proveedores pasa solo a Finanzas.</li>
+  <li><strong>Cierre del mes.</strong> Se cuenta físicamente cada bodega, se compara con el sistema en el Informe maestro, se ajusta y se aprueba.</li>
+</ol>
+<figure class="sin-borde"><img src="img/00-flujo.png" alt="Diagrama del recorrido del inventario" width="100%" style="width:100%"><figcaption>El recorrido del inventario. Si un paso queda a medias, el cierre del mes lo muestra como diferencia.</figcaption></figure>
+
+<h2>1.2 Dónde está cada cosa</h2>
+<p>En el menú de la izquierda (en el teléfono, en el botón <span class="boton">☰</span>) están los módulos. Los que usa esta guía son:</p>
+<table>
+  <thead><tr><th style="width:24%">Módulo</th><th style="width:38%">Pestañas</th><th>Para qué se usa</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Dashboard</strong></td><td>—</td><td>Resumen del mes: ingresos, gastos, ventas, por cobrar y <strong>productos por reponer</strong>.</td></tr>
+    <tr><td><strong>Inventario</strong></td><td>Productos · Movimientos · Compras · Proveedores · Reportes</td><td>Productos, entradas, salidas manuales, compras, proveedores, carga por Excel y reportes de existencias.</td></tr>
+    <tr><td><strong>Contabilidad</strong></td><td>Resumen · Ventas · Por cobrar · Clientes · Resultados · Balance · Reportes</td><td>Ventas, cobros, clientes y cuentas por cobrar.</td></tr>
+    <tr><td><strong>Libro contable</strong></td><td>Reportes · Informe maestro mensual · Nuevo asiento · Saldos iniciales · Cuentas</td><td>Cierre del mes del inventario y asientos contables.</td></tr>
+    <tr><td><strong>Finanzas</strong></td><td>—</td><td>Ingresos y egresos. Los cobros de ventas y los pagos de compras se anotan aquí solos.</td></tr>
+  </tbody>
+</table>
+<figure><img src="img/01-inicio.jpg" alt="Dashboard de la empresa" width="100%" style="width:100%"><figcaption>Dashboard. La tarjeta «Productos por reponer» y la lista «Por reponer» muestran lo que está en el mínimo o por debajo.</figcaption></figure>
+
+<h2>1.3 Permisos</h2>
+<p>Cada usuario ve solo los módulos que tiene permitidos. Si a alguien no le aparece Inventario, Contabilidad o Libro contable, el administrador debe darle ese permiso en la configuración de usuarios.</p>
+<ul>
+  <li><strong>Inventario:</strong> productos, entradas, salidas, compras, proveedores y cargas de Excel.</li>
+  <li><strong>Contabilidad:</strong> ventas, cobros, clientes y Libro contable.</li>
+  <li><strong>Informe maestro mensual:</strong> necesita los dos permisos (Inventario y Contabilidad).</li>
+</ul>
+
+<h2>1.4 Palabras que vas a ver</h2>
+<table>
+  <thead><tr><th style="width:26%">Palabra</th><th>Qué quiere decir en el sistema</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Stock / existencia</strong></td><td>Cantidad que hay hoy de un producto, en su unidad (caja, unidad, frasco, paquete…).</td></tr>
+    <tr><td><strong>Stock mínimo</strong></td><td>Cantidad a partir de la cual el producto se marca como <span class="tag t-naranja">Stock bajo</span> y aparece en «Por reponer».</td></tr>
+    <tr><td><strong>Lote</strong></td><td>Cada ingreso de mercadería (una compra o la apertura). Guarda cuánto entró, cuánto queda, a qué costo y de qué proveedor.</td></tr>
+    <tr><td><strong>Automático (más antiguo)</strong></td><td>Al vender o sacar producto, el sistema toma primero del lote más viejo (primero en entrar, primero en salir).</td></tr>
+    <tr><td><strong>Costo promedio</strong></td><td>Costo del producto mezclando lo que había y lo que entra. Si había 10 a C$ 5 y entran 10 a C$ 7, queda en C$ 6.</td></tr>
+    <tr><td><strong>Precio sin IVA</strong></td><td>Los precios y costos de las líneas se escriben sin IVA; el IVA se suma aparte.</td></tr>
+    <tr><td><strong>Kardex</strong></td><td>Historia de un producto: cada entrada y salida con su saldo.</td></tr>
+    <tr><td><strong>Bodega / área</strong></td><td>Lugar físico donde se guarda la mercadería (Principal, Sucursal, etc.). Las cargas de Excel y los conteos van por bodega.</td></tr>
+    <tr><td><strong>Fecha de corte</strong></td><td>Día al que corresponde un conteo: el primer día del mes para la apertura, el último día del mes para el cierre.</td></tr>
+    <tr><td><strong>Merma</strong></td><td>Producto que se pierde: vencido, dañado, roto. Sale con una salida manual.</td></tr>
+    <tr><td><strong>Por cobrar / Por pagar</strong></td><td>Saldo pendiente de ventas al crédito (clientes) y de compras al crédito (proveedores).</td></tr>
+  </tbody>
+</table>
+
+<h2>1.5 Reglas de oro</h2>
+<blockquote class="importante"><p><strong>Seis reglas que evitan casi todos los problemas</strong></p>
+<ol>
+  <li>Mercadería que llega <strong>con factura del proveedor</strong> se registra como <strong>Compra</strong>, nunca como Entrada manual.</li>
+  <li>Producto que sale <strong>por una venta</strong> se registra como <strong>Venta</strong> en Contabilidad, nunca como Salida manual.</li>
+  <li>La Salida manual es solo para <strong>mermas, vencidos, muestras y consumo interno</strong>.</li>
+  <li>Escribe el <strong>número de factura</strong> exactamente como está en el papel.</li>
+  <li>Usa la <strong>fecha real del documento</strong>, aunque lo registres días después: el sistema lo permite.</li>
+  <li>No borres para corregir: <strong>edita</strong>, o <strong>anula</strong> y registra de nuevo. Así queda el rastro.</li>
+</ol></blockquote>
+
+<!-- ═══════════════════ 2. CONFIGURACIÓN ═══════════════════ -->
+<h1 id="s2"><span class="num">2</span>Configuración inicial</h1>
+<p class="entrada">Se hace una vez al empezar y luego solo cuando entra un producto, proveedor o cliente nuevo.</p>
+
+<h2>2.1 Proveedores</h2>
+<ol class="pasos">
+  <li>Entra a <span class="ruta">Inventario › Proveedores</span>.</li>
+  <li>Pulsa <span class="boton">+ Proveedor</span>.</li>
+  <li>Escribe el nombre, el RUC, la persona de contacto y el teléfono. Guarda.</li>
+</ol>
+<p>También puedes crear un proveedor sin salir de una compra, con el botón <span class="boton">+ Nuevo</span> que está junto al campo Proveedor. En la lista de proveedores verás cuántas compras tiene cada uno, la última fecha y, en naranja, <strong>«le debes C$ …»</strong> si hay compras al crédito sin pagar.</p>
+<figure><img src="img/10-proveedores.jpg" alt="Lista de proveedores" width="100%" style="width:100%"><figcaption>Proveedores. «Le debes» muestra el saldo pendiente con ese proveedor.</figcaption></figure>
+
+<h2>2.2 Clientes</h2>
+<ol class="pasos">
+  <li>Entra a <span class="ruta">Contabilidad › Clientes</span> y pulsa <span class="boton">+ Cliente</span>.</li>
+  <li>Escribe nombre, RUC o identificación, contacto, teléfono, correo y dirección.</li>
+  <li>En <strong>Días de crédito</strong> pon el plazo que se le da (por defecto 30). Con ese plazo el sistema calcula solo la fecha de vencimiento de sus ventas al crédito.</li>
+  <li>Guarda. También puedes crearlo desde la venta con <span class="boton">+ Nuevo</span>.</li>
+</ol>
+
+<h2>2.3 Crear un producto</h2>
+<ol class="pasos">
+  <li>Entra a <span class="ruta">Inventario</span> y pulsa <span class="boton">+ Producto</span> (arriba a la derecha).</li>
+  <li><strong>Nombre del producto:</strong> como lo conoce la gente, con su presentación. Ej.: «Guantes de nitrilo talla M (caja x100)».</li>
+  <li><strong>Categoría:</strong> Medicamentos, Material médico, Equipos, Insumos, etc. Sirve para filtrar y para agrupar los reportes.</li>
+  <li><strong>Unidad de medida:</strong> la unidad en que lo compras y lo vendes (caja, unidad, frasco, paquete…). Todas las cantidades del producto van en esa unidad.</li>
+  <li><strong>Stock actual:</strong> deja <strong>0</strong> si vas a meter las existencias con una compra o con el Excel de inventario inicial (recomendado).</li>
+  <li><strong>Stock mínimo (alerta):</strong> cuando el stock llegue a este número o baje, el producto se marca <span class="tag t-naranja">Stock bajo</span> y aparece en «Por reponer».</li>
+  <li><strong>Costo (C$):</strong> lo que pagas al proveedor por unidad, sin IVA. Después lo actualizan solas las compras.</li>
+  <li><strong>Precio de venta (C$):</strong> el precio sin IVA que se propone en cada venta. Debajo verás <em>«Ganas C$ … por unidad · margen … %»</em>; si el precio queda por debajo del costo se pone en rojo.</li>
+  <li><strong>Fecha de vencimiento (opcional):</strong> la fecha del lote que vence primero.</li>
+  <li><strong>Alertar antes del vencimiento:</strong> cuántos meses antes quieres el aviso. El sistema muestra desde qué día alertará: <em>«Se alertará a partir del 30 de junio de 2027»</em>.</li>
+  <li>Pulsa <span class="boton">💾 Guardar</span>.</li>
+</ol>
+<figure><img src="img/03-producto-nuevo.jpg" alt="Formulario de producto nuevo" width="52%" style="width:52%"><figcaption>Producto nuevo con stock mínimo de 15 cajas y alerta 3 meses antes del vencimiento.</figcaption></figure>
+<p>En la lista, cada producto tiene sus botones: <span class="boton">📥</span> entrada, <span class="boton">📤</span> salida, <span class="boton">📋</span> kardex, <span class="boton">📅</span> calendario del año, <span class="boton">✏️</span> editar y <span class="boton">🗑️</span> eliminar. La etiqueta de la derecha dice el estado del stock y la cantidad: <span class="tag t-verde">OK · 24</span> <span class="tag t-naranja">Stock bajo · 6</span> <span class="tag t-rojo">Sin stock · 0</span>.</p>
+<figure><img src="img/02b-inventario-lista-completa.jpg" alt="Lista de productos con etiquetas de stock y vencimiento" width="82%" style="width:82%"><figcaption>Lista de productos. El alcohol aparece en amarillo (vence pronto) y el suero en rojo (vencido).</figcaption></figure>
+<blockquote><p><strong>El vencimiento va en el producto</strong>La fecha de vencimiento se guarda en la ficha del producto, no en cada lote. Pon siempre la del lote que vence primero y actualízala cuando ese lote se termine o se retire.</p></blockquote>
+
+<h2>2.4 Cargar el inventario inicial con Excel</h2>
+<p>Es la forma de meter, de una sola vez, las existencias con las que arranca la empresa o una bodega nueva. Crea los productos que falten, sube su stock, crea un lote de apertura con su costo y deja un comprobante.</p>
+<ol class="pasos">
+  <li>Entra a <span class="ruta">Inventario</span> y pulsa <span class="boton">Importar Excel</span>.</li>
+  <li>Pulsa <span class="boton">Descargar formato de inventario</span> y llénalo: una fila por producto con código, artículo, categoría, unidad, existencia inicial, entradas, salidas, existencia actual, costo unitario, valor total y precio de venta.
+    <ul><li>En cada fila: <strong>inicial + entradas − salidas = actual</strong>.</li><li>Y <strong>costo unitario × existencia actual = valor total</strong>.</li></ul></li>
+  <li>En <strong>Archivo de inventario</strong> elige el Excel ya lleno.</li>
+  <li>Revisa los <strong>Datos de la carga</strong>. El sistema los lee del archivo; si hay que corregirlos abre <span class="boton">Cambiar datos del control</span>:
+    <ul>
+      <li><strong>Uso del control:</strong> <em>Inventario inicial</em>.</li>
+      <li><strong>Fecha de corte:</strong> el primer día del mes (o el último día del mes anterior).</li>
+      <li><strong>Área / bodega:</strong> el nombre de la bodega, por ejemplo «Principal».</li>
+    </ul></li>
+  <li>Pulsa <span class="boton">Revisar filas</span>. El sistema marca cada fila con problemas y dice qué corregir.</li>
+  <li>Cuando todo esté bien, pulsa <span class="boton">Confirmar carga</span>.</li>
+  <li>La carga queda en <strong>Historial de cargas de inventario</strong>, con su botón <span class="boton">Descargar comprobante</span>.</li>
+</ol>
+<figure><img src="img/25-carga-inventario.jpg" alt="Ventana de carga de inventario con historial" width="64%" style="width:64%"><figcaption>Cargar inventario: formato, archivo e historial de cargas.</figcaption></figure>
+<blockquote class="sistema"><p><strong>Qué hace el sistema al confirmar</strong>Crea los productos que no existían, sube el stock, crea un lote «Apertura · Principal» con el costo del archivo y registra el movimiento «Excel · Apertura de inventario · Principal».</p></blockquote>
+<blockquote class="importante"><p><strong>Una sola apertura por bodega</strong>Si vuelves a cargar una apertura para la misma bodega con otra fecha, el sistema lo impide: <em>«La apertura de esa bodega ya se registró. Usa un conteo de cierre.»</em> Los meses siguientes se usa <strong>Conteo de fin de mes</strong> (sección 7).</p></blockquote>
+
+<h2>2.5 Cambiar la fecha o anular una carga</h2>
+<h3>Cambiar la fecha (sin anular)</h3>
+<p>Útil cuando la carga quedó con una fecha equivocada, por ejemplo el 30 de noviembre en lugar del 1 de noviembre.</p>
+<ol class="pasos">
+  <li>En <span class="ruta">Inventario › Importar Excel</span> abre <strong>Historial de cargas de inventario</strong>.</li>
+  <li>En la carga, pulsa <span class="boton">Cambiar fecha</span>.</li>
+  <li>Escribe la <strong>Nueva fecha</strong> y el <strong>Motivo del cambio</strong>.</li>
+  <li>Pulsa <span class="boton">Guardar nueva fecha</span>. La carga, su existencia inicial y sus lotes pasan a la nueva fecha; las cantidades no cambian. En el historial queda «Fecha cambiada (antes …)».</li>
+</ol>
+<figure><img src="img/26-cambiar-fecha-carga.jpg" alt="Cambiar la fecha de una carga" width="64%" style="width:64%"><figcaption>La apertura va con el primer día del mes o con el último día del mes anterior.</figcaption></figure>
+<h3>Anular una carga</h3>
+<ol class="pasos">
+  <li>En el historial, pulsa <span class="boton">Anular carga</span>.</li>
+  <li>Escribe el <strong>Motivo de la anulación</strong> y pulsa <span class="boton">Confirmar anulación</span>.</li>
+  <li>Se deshacen los cambios de esa carga. Si una venta u otra operación depende de ella, el sistema dice qué impide anularla. Tampoco se puede si la bodega tiene un conteo posterior o si el mes ya tiene el cierre aprobado.</li>
+</ol>
+
+<!-- ═══════════════════ 3. ENTRADAS ═══════════════════ -->
+<h1 id="s3"><span class="num">3</span>Entradas de producto</h1>
+<p class="entrada">Toda mercadería que llega con factura de proveedor entra como <strong>compra</strong>. La entrada manual queda solo para lo que llega sin factura.</p>
+
+<h2>3.1 Registrar una compra a proveedor</h2>
+<p>Abre el formulario desde <span class="ruta">Inventario</span> con <span class="boton">🛒 Compra</span>, o desde <span class="ruta">Inventario › Compras</span> con <span class="boton">+ Nueva compra</span>. Ten la factura del proveedor a la mano.</p>
+<ol class="pasos">
+  <li><strong>Proveedor:</strong> elígelo de la lista (o créalo con <span class="boton">+ Nuevo</span>).</li>
+  <li><strong>Fecha:</strong> la que dice la factura.</li>
+  <li><strong>N.º de factura del proveedor:</strong> tal como viene en el papel.</li>
+  <li><strong>Condición:</strong>
+    <ul><li><em>De contado</em>: se paga en ese momento; el pago se anota solo en Finanzas.</li>
+        <li><em>Al crédito (se paga después)</em>: escribe en <strong>Vence el</strong> la fecha límite de pago. Queda en «Por pagar».</li></ul></li>
+  <li><strong>IVA:</strong> marca <span class="boton">Agregar a todos los productos</span> si toda la factura lleva IVA, o <span class="boton">Agregar manual</span> para decidir línea por línea. Revisa el porcentaje (15 %).</li>
+  <li><strong>Retenciones sobre el subtotal sin IVA:</strong> marca <span class="boton">IR 2 %</span> o <span class="boton">IR 1 %</span> solo si corresponde retenerle al proveedor.</li>
+  <li><strong>Productos</strong>, una línea por cada producto de la factura:
+    <ul>
+      <li>En el buscador escribe parte del nombre o del código y elige el producto de la lista.</li>
+      <li><strong>Lote:</strong> el número de lote de la caja (ej. JER-2612). Si lo dejas vacío, el sistema le pone uno automático con el número de la compra (ej. C45-1).</li>
+      <li><strong>Cantidad</strong> en la unidad del producto y <strong>Costo sin IVA</strong> por unidad.</li>
+      <li><strong>Tratamiento IVA:</strong> <em>Con IVA (gravado)</em> o <em>Exento</em>.</li>
+      <li>Debajo verás a cuánto lo vendes y el margen: <em>«Lo vendes a C$ 295.00 · margen 30.5 %»</em>.</li>
+    </ul></li>
+  <li>Para otra línea pulsa <span class="boton">+ Agregar producto</span>. Si el producto no aparece, créalo primero con <span class="boton">+ Producto</span> en Inventario.</li>
+  <li>Compara el resumen con la factura: productos exentos, gravados, subtotal sin IVA, IVA, total de la factura y <strong>Neto a pagar al proveedor</strong>.</li>
+  <li>Pulsa <span class="boton">🛒 Registrar compra</span>.</li>
+</ol>
+<figure><img src="img/06-compra-nueva.jpg" alt="Formulario de nueva compra" width="62%" style="width:62%"><figcaption>Compra al crédito con dos productos, lote y IVA.</figcaption></figure>
+<figure><img src="img/06c-buscador-producto.jpg" alt="Buscador de productos en la línea de compra" width="62%" style="width:62%"><figcaption>Buscador de la línea: al escribir «gu» aparecen los guantes y las agujas.</figcaption></figure>
+<figure><img src="img/06b-compra-totales.jpg" alt="Totales de la compra" width="62%" style="width:62%"><figcaption>Resumen de la compra. El «Neto a pagar al proveedor» descuenta las retenciones.</figcaption></figure>
+<blockquote class="sistema"><p><strong>Qué hace el sistema al registrar la compra</strong></p>
+<ul>
+  <li>Sube el stock de cada producto y crea su <strong>lote</strong> con el costo y el proveedor.</li>
+  <li>Recalcula el <strong>costo promedio</strong> del producto.</li>
+  <li>Anota una entrada en <span class="ruta">Movimientos</span>: «Compra a Insumos del Pacífico · Fact. IP-347».</li>
+  <li>Si es de contado, anota el pago en Finanzas. Si es al crédito, la deja en <strong>Por pagar</strong> con su vencimiento.</li>
+</ul></blockquote>
+
+<h2>3.2 Ver, pagar, editar o anular una compra</h2>
+<p>En <span class="ruta">Inventario › Compras</span> está la lista. Arriba filtras por período (<span class="boton">Este mes</span> <span class="boton">Mes anterior</span> <span class="boton">Este año</span> <span class="boton">Todo</span>), por <span class="boton">📆 Por pagar</span> o por proveedor. Las tarjetas muestran el total comprado, el IVA pagado y lo que falta pagar.</p>
+<figure><img src="img/07-compras-lista.jpg" alt="Lista de compras a proveedores" width="100%" style="width:100%"><figcaption>Compras. «Pago parcial» y «falta C$ …» indican lo que se le debe al proveedor.</figcaption></figure>
+<p>Toca una compra para ver su detalle. Abajo están los botones <span class="boton">Imprimir</span>, <span class="boton">✏️ Editar</span>, <span class="boton">Anular</span> y <span class="boton">💵 Registrar pago</span>.</p>
+<figure><img src="img/08-compra-detalle.jpg" alt="Detalle de una compra" width="52%" style="width:52%"><figcaption>Detalle de la compra con su lote, IVA, pagos y saldo.</figcaption></figure>
+<h3>Registrar un pago al proveedor</h3>
+<ol class="pasos">
+  <li>En el detalle de la compra pulsa <span class="boton">💵 Registrar pago</span>.</li>
+  <li>Revisa la <strong>Fecha</strong> y el <strong>Monto</strong> (propone lo que falta; puedes pagar una parte).</li>
+  <li>Elige la <strong>Forma de pago</strong> y escribe la <strong>Referencia</strong> (n.º de transferencia o cheque).</li>
+  <li>Pulsa <span class="boton">💵 Registrar pago</span>. Se anota en Finanzas y baja el saldo por pagar.</li>
+</ol>
+<figure><img src="img/09-pago-proveedor.jpg" alt="Pago al proveedor" width="44%" style="width:44%"><figcaption>Pago al proveedor por el saldo pendiente.</figcaption></figure>
+<h3>Editar una compra</h3>
+<p>Con <span class="boton">✏️ Editar</span> se abre el mismo formulario con los datos de la compra. Al guardar, el sistema corrige solo la diferencia en stock, lotes, costo y pagos. Si de un lote ya se vendió una parte, no podrás bajar su cantidad por debajo de lo vendido.</p>
+<h3>Anular una compra</h3>
+<p>Con <span class="boton">Anular</span> se deshace todo: baja el stock que había subido, elimina el lote y quita los pagos de Finanzas. La compra queda tachada en la lista.</p>
+<blockquote class="alerta"><p><strong>Meses cerrados</strong>Si el mes de la compra ya tiene el cierre de inventario aprobado, el sistema no deja editarla ni anularla: <em>«El inventario de … ya tiene el cierre aprobado: esta compra no se puede editar.»</em></p></blockquote>
+
+<h2>3.3 Entrada manual (sin factura)</h2>
+<p>Úsala solo cuando entra producto <strong>sin factura de proveedor</strong>: una donación, una muestra recibida, una devolución sin documento o un ajuste por conteo.</p>
+<ol class="pasos">
+  <li>En <span class="ruta">Inventario</span> pulsa <span class="boton">📥 Entrada</span> (o el botón verde 📥 de la fila del producto).</li>
+  <li>Busca el producto y marca su casilla. Puedes marcar varios; <span class="boton">Seleccionar visibles</span> marca todos los de la búsqueda.</li>
+  <li>Escribe la <strong>cantidad</strong> de cada uno.</li>
+  <li>Revisa la <strong>Fecha</strong> y escribe el <strong>Motivo / Proveedor</strong> (ej. «Donación de muestra / ajuste de conteo»).</li>
+  <li>Pulsa <span class="boton">📥 Confirmar Entrada</span>.</li>
+</ol>
+<figure><img src="img/04-entrada-manual.jpg" alt="Entrada manual de dos productos" width="60%" style="width:60%"><figcaption>Entrada manual de dos productos con su motivo.</figcaption></figure>
+<blockquote class="importante"><p><strong>Por qué no usarla para compras</strong>La entrada manual sube el stock, pero no crea lote, no registra costo, no queda como compra del proveedor ni como deuda. En el cierre del mes aparecerá como «entrada sin costo». Toda factura de proveedor va por 3.1.</p></blockquote>
+
+<!-- ═══════════════════ 4. SALIDAS Y VENTAS ═══════════════════ -->
+<h1 id="s4"><span class="num">4</span>Salidas y ventas</h1>
+<p class="entrada">Cada venta descuenta el inventario sola. No hace falta (y no se debe) hacer además una salida manual.</p>
+
+<h2>4.1 Registrar una venta</h2>
+<p>Entra a <span class="ruta">Contabilidad › Ventas</span> y pulsa <span class="boton">+ Nueva venta</span>. Ten la factura a la mano.</p>
+<ol class="pasos">
+  <li><strong>Cliente:</strong> elígelo o créalo con <span class="boton">+ Nuevo</span>.</li>
+  <li><strong>N.º de factura:</strong> el sistema propone el siguiente número. Si tu factura de papel dice otro, escríbelo tal cual.</li>
+  <li><strong>Fecha:</strong> la de la factura. Puede ser de días anteriores (ver 4.6).</li>
+  <li><strong>Condición:</strong>
+    <ul><li><em>De contado (se cobra en la fecha de venta)</em>: elige la <strong>Forma de cobro</strong>. El cobro se anota solo en Finanzas.</li>
+        <li><em>Al crédito (se cobra después)</em>: <strong>Vence el</strong> se calcula con los días de crédito del cliente; puedes cambiarlo.</li></ul></li>
+  <li><strong>IVA:</strong> <span class="boton">Agregar a todos los productos</span> o <span class="boton">Agregar manual</span>, igual que en compras.</li>
+  <li><strong>Productos</strong>, una línea por producto:
+    <ul>
+      <li>Busca el producto escribiendo parte del nombre o código.</li>
+      <li><strong>Lote:</strong> deja <em>Automático (más antiguo)</em> o elige un lote concreto si el cliente pide uno.</li>
+      <li><strong>Cantidad</strong> y <strong>Precio sin IVA</strong> (se propone el precio del producto; puedes cambiarlo).</li>
+      <li>Debajo, en verde: <em>«Disponible 24 caja · costo C$ 80.50 · margen 28.1 % · sale de C45-1 (4)»</em>. Si no alcanza, aparece en rojo <em>«⚠️ Solo hay N disponibles»</em>.</li>
+    </ul></li>
+  <li>Agrega más líneas con <span class="boton">+ Agregar producto</span> y, si hace falta, escribe <strong>Notas</strong>.</li>
+  <li>Revisa el resumen: total de la venta y <strong>ganancia estimada (sin IVA)</strong>.</li>
+  <li>Pulsa <span class="boton">🧾 Registrar venta</span>.</li>
+</ol>
+<figure><img src="img/16-venta-nueva.jpg" alt="Formulario de nueva venta" width="56%" style="width:56%"><figcaption>Venta al crédito con dos productos. Debajo de cada línea se ve la existencia, el costo, el margen y de qué lote sale.</figcaption></figure>
+<blockquote class="sistema"><p><strong>Qué hace el sistema al registrar la venta</strong></p>
+<ul>
+  <li>Registra una <strong>salida por producto</strong> en Movimientos: «Venta 4848 · Farmacia Gloria».</li>
+  <li>Descuenta de los <strong>lotes</strong>, del más antiguo al más nuevo (o del lote elegido).</li>
+  <li>Guarda el <strong>costo de lo vendido</strong>, para la utilidad y el cierre del mes.</li>
+  <li>De contado: anota el ingreso en Finanzas. Al crédito: la deja en <strong>Por cobrar</strong>.</li>
+</ul></blockquote>
+
+<h2>4.2 Salida manual (mermas, vencidos, muestras)</h2>
+<p>Para producto que sale <strong>sin venta</strong>: vencido, dañado, roto, muestra entregada o consumo interno.</p>
+<ol class="pasos">
+  <li>En <span class="ruta">Inventario</span> pulsa <span class="boton">📤 Salida</span> (o el botón rojo 📤 de la fila).</li>
+  <li>Busca y marca el producto; escribe la cantidad.</li>
+  <li>Revisa la <strong>Fecha</strong> y escribe el <strong>Motivo</strong>, por ejemplo «Merma: producto vencido».</li>
+  <li>Pulsa <span class="boton">📤 Confirmar Salida</span>. El sistema saca primero del lote más antiguo y anota el lote en el movimiento.</li>
+</ol>
+<figure><img src="img/05-salida-manual.jpg" alt="Salida manual por merma" width="60%" style="width:60%"><figcaption>Salida manual de 5 frascos de suero vencido.</figcaption></figure>
+<blockquote class="importante"><p><strong>«Stock insuficiente»</strong>Si la salida es mayor que el stock, el sistema pregunta <em>«¿Registrar de todas formas?»</em>. Lo normal es pulsar <strong>Cancelar</strong> y revisar: casi siempre falta registrar una compra o la cantidad está mal escrita.</p></blockquote>
+
+<h2>4.3 Cobros y estado de la venta</h2>
+<p>Toca una venta en la lista para ver su detalle: cliente, fecha, condición, productos con su lote, totales, el <strong>costo de lo vendido y la ganancia</strong>, el <strong>Estado del cobro</strong> y la lista de cobros con su número de recibo.</p>
+<figure><img src="img/20-venta-detalle.jpg" alt="Detalle de una venta" width="46%" style="width:46%"><figcaption>Venta 4843: vencida, con un cobro de C$ 3,000 (recibo 000124) y C$ 3,072 por cobrar.</figcaption></figure>
+<h3>Registrar un cobro (abono o pago completo)</h3>
+<ol class="pasos">
+  <li>En el detalle de la venta pulsa <span class="boton">💵 Registrar cobro</span> (o <span class="boton">💵 Cobrar</span> en <span class="ruta">Contabilidad › Por cobrar</span>).</li>
+  <li>Revisa la <strong>Fecha</strong> y el <strong>Monto</strong> (propone el saldo; puedes cobrar una parte).</li>
+  <li><strong>N.º de recibo:</strong> el sistema propone el siguiente; escribe el de tu recibo si es otro.</li>
+  <li>Elige la <strong>Forma de cobro</strong> y escribe la <strong>Referencia</strong> (n.º de cheque o transferencia).</li>
+  <li>Pulsa <span class="boton">💵 Registrar cobro</span>. Se anota en Finanzas como «Cobro de ventas» con su recibo.</li>
+</ol>
+<figure><img src="img/21-cobro.jpg" alt="Cobro al cliente" width="44%" style="width:44%"><figcaption>Cobro con recibo 000125 pagado con cheque.</figcaption></figure>
+<h3>Cambiar el estado del cobro</h3>
+<ul>
+  <li><span class="boton">✅ Marcar como cobrada</span>: abre el cobro con el saldo completo ya puesto. Solo confirma recibo y forma de cobro.</li>
+  <li><span class="boton">🔁 Volver a por cobrar</span>: quita todos los cobros de esa venta (también de Finanzas). Úsalo si se marcó cobrada por error.</li>
+  <li><span class="boton">🗑️</span> junto a un recibo: quita solo ese cobro.</li>
+</ul>
+<figure><img src="img/22-marcar-cobrada.jpg" alt="Marcar como cobrada" width="44%" style="width:44%"><figcaption>«Marcar como cobrada» propone el saldo completo y el siguiente número de recibo.</figcaption></figure>
+<h3>Cuentas por cobrar</h3>
+<p>En <span class="ruta">Contabilidad › Por cobrar</span> están todas las ventas al crédito pendientes, agrupadas por cliente y ordenadas de la más vencida a la más nueva. Arriba se ve el total por cobrar, lo que está por vencer y lo vencido de 1–30, 31–60, 61–90 y más de 90 días. <span class="boton">PDF</span> descarga el reporte de cuentas por cobrar.</p>
+<figure><img src="img/23-por-cobrar.jpg" alt="Cuentas por cobrar" width="100%" style="width:100%"><figcaption>Cuentas por cobrar por cliente, con el botón «Cobrar» en cada factura.</figcaption></figure>
+
+<h2>4.4 Editar, anular y registrar de nuevo una venta</h2>
+<h3>Editar</h3>
+<ol class="pasos">
+  <li>Abre la venta y pulsa <span class="boton">✏️ Editar</span>.</li>
+  <li>Corrige lo necesario: cliente, número, fecha, condición, productos, cantidades o precios. Los productos que ya tenía la venta cuentan como disponibles.</li>
+  <li>Pulsa <span class="boton">💾 Guardar cambios</span>. El sistema corrige el inventario (lotes y existencias) y los cobros en Finanzas solo por la diferencia.</li>
+</ol>
+<h3>Anular</h3>
+<p><span class="boton">Anular</span> devuelve los productos a sus lotes y quita los cobros de Finanzas. La venta queda tachada como <span class="tag t-rojo">Anulada</span> y <strong>su número queda libre</strong> para usarlo otra vez.</p>
+<h3>Registrar de nuevo</h3>
+<p>En una venta anulada aparece <span class="boton">🔁 Registrar de nuevo</span>: abre el formulario con los mismos datos y el mismo número, para corregir y volver a registrar sin escribir todo otra vez.</p>
+<blockquote class="alerta"><p><strong>Meses cerrados</strong>Si el mes de la venta ya tiene el cierre de inventario aprobado, no se puede editar, anular ni mover a esa fecha.</p></blockquote>
+
+<h2>4.5 Número de factura repetido</h2>
+<p>El sistema <strong>sí permite</strong> dos ventas con el mismo número, pero antes te avisa y te muestra las dos para que decidas.</p>
+<h3>Mientras escribes el número</h3>
+<p>Si el número ya lo tiene otra venta, aparece un aviso rojo debajo del campo con la fecha, el cliente y el total de esa venta, y los botones <span class="boton">Ver esa venta</span> y, si estás editando, <span class="boton">🔁 Intercambiar números</span>.</p>
+<figure><img src="img/18-numero-repetido-aviso.jpg" alt="Aviso de número repetido al escribir" width="62%" style="width:62%"><figcaption>Al cambiar la venta 4844 al número 4843, el sistema avisa que ese número ya es de Farmacia Gloria.</figcaption></figure>
+<h3>Al guardar: la ventana de comparación</h3>
+<p>Se abre una tabla con las dos ventas lado a lado («Esta venta» o «Con tus cambios» frente a «Ya registrada»). Las filas que no coinciden se marcan en amarillo. Elige una opción:</p>
+<table>
+  <thead><tr><th style="width:32%">Botón</th><th>Cuándo usarlo</th></tr></thead>
+  <tbody>
+    <tr><td><span class="boton">Cancelar</span></td><td>Para volver al formulario y revisar.</td></tr>
+    <tr><td><span class="boton">Ver la registrada</span></td><td>Para abrir la venta que ya tenía ese número.</td></tr>
+    <tr><td><span class="boton">🔁 Intercambiar números</span></td><td>Solo al editar: las dos ventas se cambian el número entre sí (útil cuando se registraron cruzadas).</td></tr>
+    <tr><td><span class="boton">Usar el 4848</span></td><td>Guarda la venta con el siguiente número libre.</td></tr>
+    <tr><td><span class="boton">⚠️ Guardar con número repetido</span></td><td>Cuando de verdad son dos facturas distintas con el mismo número (por ejemplo, de talonarios diferentes).</td></tr>
+  </tbody>
+</table>
+<figure><img src="img/19-comparar-ventas.jpg" alt="Ventana de comparación de ventas" width="70%" style="width:70%"><figcaption>Comparación: cliente, condición, productos y total son distintos, así que son dos ventas diferentes.</figcaption></figure>
+<blockquote class="alerta"><p><strong>Venta duplicada</strong>Si las dos ventas tienen el mismo cliente, fecha, productos y total, el título cambia a <em>«La factura … parece repetida»</em>: guardarla otra vez descontaría el inventario dos veces. Si el número es distinto pero el contenido es igual, el sistema pregunta <em>«¿Ya registraste esta venta como …?»</em>. En ambos casos lo normal es <strong>Cancelar</strong> o <strong>Ver la registrada</strong>; usa <span class="boton">Registrar de todos modos</span> solo si estás seguro de que es otra venta.</p></blockquote>
+<p>En la lista de ventas, el filtro <span class="boton">⚠️ Números repetidos (N)</span> aparece cuando hay facturas con el mismo número, para revisarlas todas juntas.</p>
+
+<h2>4.6 Ventas con fecha anterior</h2>
+<p>Si registras hoy una factura de días pasados, pon en <strong>Fecha</strong> la fecha real de la factura. Si a esa fecha el sistema todavía no tenía existencia registrada (por ejemplo, porque la compra se registró después), aparece un aviso amarillo:</p>
+<blockquote class="importante"><p><em>«Venta atrasada: al 02 nov 2026 no había suficiente existencia registrada. Se puede registrar igual con la existencia actual; se te pedirá confirmar al guardar.»</em></p></blockquote>
+<ol class="pasos">
+  <li>Revisa que la fecha sea la correcta.</li>
+  <li>Mira la línea del producto: dice cuánto había a esa fecha y cuánto hay hoy, y de qué lote sale.</li>
+  <li>Pulsa <span class="boton">🧾 Registrar venta</span> y confirma. La venta se registra con la existencia actual.</li>
+</ol>
+<figure><img src="img/17-venta-atrasada.jpg" alt="Venta con fecha anterior" width="66%" style="width:66%"><figcaption>Venta del 2 de noviembre registrada el 5 de diciembre: el sistema avisa y toma la existencia actual.</figcaption></figure>
+<blockquote><p><strong>Consejo</strong>Para evitar ventas atrasadas, registra las compras el mismo día que llega la mercadería y las ventas en el orden de sus facturas.</p></blockquote>
+
+<h2>4.7 Buscar ventas</h2>
+<p>En <span class="ruta">Contabilidad › Ventas</span>, el buscador acepta <strong>número de factura, cliente, RUC, producto, número de recibo o monto</strong>. Los filtros <span class="boton">Del período</span> <span class="boton">Por cobrar</span> <span class="boton">Vencidas</span> y el selector de cliente acotan la lista. El período (este mes, mes anterior, este año, todo) se elige arriba en Contabilidad.</p>
+<figure><img src="img/15-ventas-lista.jpg" alt="Lista de ventas con buscador" width="90%" style="width:90%"><figcaption>Lista de ventas: estado de cada factura (Vencida, Cobrada, Por cobrar, Anulada) y lo que falta cobrar.</figcaption></figure>
+
+<!-- ═══════════════════ 5. ALERTAS ═══════════════════ -->
+<h1 id="s5"><span class="num">5</span>Alertas: qué significan y qué hacer</h1>
+<p class="entrada">Todas las alertas del sistema en un solo lugar. Ninguna se ignora: cada una dice que falta algo o que algo no cuadra.</p>
+
+<h2>5.1 Stock</h2>
+<table>
+  <thead><tr><th style="width:24%">Alerta</th><th style="width:22%">Dónde aparece</th><th style="width:24%">Qué significa</th><th>Qué hacer</th></tr></thead>
+  <tbody>
+    <tr><td><span class="tag t-verde">OK · 24</span></td><td>Lista de productos</td><td>El stock está sobre el mínimo.</td><td>Nada.</td></tr>
+    <tr><td><span class="tag t-naranja">Stock bajo · 6</span></td><td>Lista de productos y tarjeta «Bajo stock / sin stock»</td><td>El stock llegó al mínimo o está por debajo.</td><td>Pedir al proveedor y registrar la compra cuando llegue (3.1).</td></tr>
+    <tr><td><span class="tag t-rojo">Sin stock · 0</span></td><td>Lista de productos</td><td>No hay existencia.</td><td>Comprar. Si hay producto físico, falta registrar una compra o la carga inicial.</td></tr>
+    <tr><td><strong>Productos por reponer</strong></td><td>Dashboard</td><td>Cuántos productos están en el mínimo o por debajo, con su lista.</td><td>Revisarlo al iniciar el día para hacer los pedidos.</td></tr>
+    <tr><td><strong>Stock insuficiente</strong></td><td>Salida manual</td><td>La salida es mayor que el stock.</td><td>Cancelar y revisar la cantidad o la compra pendiente.</td></tr>
+  </tbody>
+</table>
+<figure><img src="img/02-inventario-productos.jpg" alt="Inventario con tarjetas de resumen" width="100%" style="width:100%"><figcaption>Arriba, la tarjeta «Bajo stock / sin stock»; en cada fila, la etiqueta de estado.</figcaption></figure>
+
+<h2>5.2 Vencimientos</h2>
+<table>
+  <thead><tr><th style="width:24%">Alerta</th><th style="width:22%">Dónde aparece</th><th style="width:24%">Qué significa</th><th>Qué hacer</th></tr></thead>
+  <tbody>
+    <tr><td><span class="tag t-verde">✅ Vence 30/09/2027</span></td><td>Fila del producto</td><td>Tiene fecha y todavía no entra en la ventana de aviso.</td><td>Nada.</td></tr>
+    <tr><td><span class="tag t-naranja">🔔 Vence 10/01/2027</span> fila amarilla</td><td>Fila del producto</td><td>Faltan menos meses que los configurados en «Alertar antes del vencimiento».</td><td>Darle prioridad en las ventas, hablar con el proveedor sobre cambio o devolución.</td></tr>
+    <tr><td><span class="tag t-rojo">💀 Vencido 30/11/2026</span> fila roja</td><td>Fila del producto</td><td>La fecha ya pasó.</td><td>Retirarlo con una salida manual «Merma: producto vencido» (4.2) y actualizar la fecha del producto al siguiente lote (2.3).</td></tr>
+    <tr><td><strong>⚠️ Inventario: 1 producto vencido · 1 próximo a vencer</strong></td><td>Aviso emergente al entrar al sistema (una vez por sesión)</td><td>Resumen de vencidos y por vencer.</td><td>Ir a Inventario y revisar las filas rojas y amarillas.</td></tr>
+  </tbody>
+</table>
+<figure><img src="img/24-aviso-vencimientos.jpg" alt="Aviso de vencimientos al entrar" width="100%" style="width:100%"><figcaption>Aviso al entrar: un producto vencido y uno próximo a vencer.</figcaption></figure>
+
+<h2>5.3 Ventas y cobros</h2>
+<table>
+  <thead><tr><th style="width:24%">Alerta</th><th style="width:22%">Dónde aparece</th><th style="width:24%">Qué significa</th><th>Qué hacer</th></tr></thead>
+  <tbody>
+    <tr><td><strong>⚠️ Solo hay N disponibles</strong></td><td>Línea de la venta</td><td>La cantidad supera la existencia (del lote elegido o a la fecha de la venta).</td><td>Bajar la cantidad, elegir «Automático» u otro lote, o registrar antes la compra pendiente.</td></tr>
+    <tr><td><strong>Línea N: no alcanza el stock… Faltan N</strong></td><td>Al guardar la venta</td><td>Ni con la existencia de hoy alcanza.</td><td>Registrar primero la compra o la carga que falta.</td></tr>
+    <tr><td><strong>Venta atrasada</strong></td><td>Formulario de venta</td><td>A la fecha de la venta no había existencia registrada; se usa la de hoy.</td><td>Confirmar si la fecha es correcta (4.6).</td></tr>
+    <tr><td><strong>Falta el costo de…</strong></td><td>Al guardar la venta</td><td>El producto no tiene costo y el lote tampoco.</td><td>Completar el costo del producto o elegir un lote con costo.</td></tr>
+    <tr><td><strong>El número … ya lo tiene otra venta</strong></td><td>Campo N.º de factura y al guardar</td><td>Número repetido.</td><td>Ver 4.5.</td></tr>
+    <tr><td><strong>La factura … parece repetida / ¿Ya registraste esta venta como …?</strong></td><td>Al guardar</td><td>Posible venta duplicada.</td><td>Normalmente cancelar (4.5).</td></tr>
+    <tr><td><span class="tag t-ambar">⚠️ Números repetidos (N)</span></td><td>Filtros de la lista de ventas</td><td>Hay facturas con el mismo número.</td><td>Revisarlas con ese filtro.</td></tr>
+    <tr><td><span class="tag t-rojo">Vencida</span> «N días vencida»</td><td>Ventas y Por cobrar</td><td>La venta al crédito pasó su fecha de vencimiento.</td><td>Gestionar el cobro y registrarlo (4.3).</td></tr>
+    <tr><td><span class="tag t-azul">Por cobrar</span> <span class="tag t-verde">Cobrada</span></td><td>Ventas</td><td>Estado del cobro.</td><td>Nada, es informativo.</td></tr>
+  </tbody>
+</table>
+
+<h2>5.4 Compras y cierre</h2>
+<table>
+  <thead><tr><th style="width:24%">Alerta</th><th style="width:22%">Dónde aparece</th><th style="width:24%">Qué significa</th><th>Qué hacer</th></tr></thead>
+  <tbody>
+    <tr><td><span class="tag t-ambar">Pago parcial</span> «falta C$ …»</td><td>Compras</td><td>La compra tiene saldo pendiente.</td><td>Registrar el pago cuando se haga (3.2).</td></tr>
+    <tr><td><strong>«… vencido»</strong> en Por pagar</td><td>Tarjeta de Compras</td><td>Hay compras al crédito pasadas de su fecha.</td><td>Pagar o renegociar.</td></tr>
+    <tr><td><strong>«le debes C$ …»</strong></td><td>Proveedores</td><td>Saldo total con el proveedor.</td><td>Informativo.</td></tr>
+    <tr><td><strong>El inventario de … ya tiene el cierre aprobado</strong></td><td>Al editar o anular</td><td>El mes está cerrado.</td><td>No se puede cambiar; corregir con un movimiento en el mes abierto.</td></tr>
+    <tr><td><strong>Por revisar (N)</strong></td><td>Informe maestro</td><td>Hay puntos pendientes antes de aprobar.</td><td>Resolverlos uno por uno (7).</td></tr>
+  </tbody>
+</table>
+
+<!-- ═══════════════════ 6. CONSULTAS ═══════════════════ -->
+<h1 id="s6"><span class="num">6</span>Consultas y reportes</h1>
+<p class="entrada">Para responder «¿qué pasó con este producto?» sin preguntarle a nadie.</p>
+
+<h2>6.1 Movimientos</h2>
+<p><span class="ruta">Inventario › Movimientos</span> muestra todas las entradas y salidas, de la más nueva a la más vieja, con su origen: «Venta 4847 · Farmacia Gloria», «Compra a … · Fact. …», «Merma · …», «Excel · Apertura de inventario · Principal». Filtra por fecha o por tipo (<span class="boton">Entradas</span> <span class="boton">Salidas</span>).</p>
+<figure><img src="img/11-movimientos.jpg" alt="Movimientos de inventario" width="74%" style="width:74%"><figcaption>Movimientos: en verde las entradas, en rojo las salidas.</figcaption></figure>
+
+<h2>6.2 Kardex del producto</h2>
+<p>Con el botón <span class="boton">📋</span> de la fila: stock actual, stock mínimo, costo promedio, precio de venta, <strong>lotes y proveedor</strong> (cuánto entró, cuánto queda y a qué costo) y la historia de movimientos con su saldo.</p>
+<figure><img src="img/12-kardex.jpg" alt="Kardex de un producto" width="60%" style="width:60%"><figcaption>Kardex: lote C45-1 con 24 de 30 cajas disponibles.</figcaption></figure>
+
+<h2>6.3 Calendario anual del producto</h2>
+<p>Con el botón <span class="boton">📅</span> de la fila (o <span class="boton">Calendario del año</span> en el kardex) ves el año completo del producto:</p>
+<ul>
+  <li>Arriba: saldo al 1 de enero, entradas y salidas del año, saldo de hoy y lo vendido sin IVA.</li>
+  <li>Los días con entradas se marcan en verde y los de salidas en rojo; cada mes muestra su resumen.</li>
+  <li>Toca un día para ver sus movimientos, el saldo al cierre de ese día y las ventas del día.</li>
+  <li>Cambia de año con las flechas ‹ ›.</li>
+</ul>
+<figure><img src="img/13-calendario.jpg" alt="Calendario anual de un producto" width="66%" style="width:66%"><figcaption>Calendario de los guantes en 2026, con el detalle del 18 de noviembre.</figcaption></figure>
+
+<h2>6.4 Reportes y control de inventario en Excel</h2>
+<p>En <span class="ruta">Inventario › Reportes</span>:</p>
+<ul>
+  <li><span class="boton">Diario</span> <span class="boton">Semanal</span> <span class="boton">Mensual</span> <span class="boton">Anual</span>: entradas, salidas, movimientos y productos bajos de stock del período, con el <strong>inventario a costo</strong> (valoración de existencias).</li>
+  <li><span class="boton">Imprimir</span> y <span class="boton">Descargar PDF</span> del reporte; <span class="boton">Auxiliar de Excel</span> con el detalle.</li>
+  <li><strong>Control de inventario en Excel:</strong> elige el mes y pulsa <span class="boton">Exportar a Excel</span>. Genera la hoja <em>Maestro de inventario</em> (código, descripción, saldo anterior, entradas, salidas, saldo, costo por unidad, costo de venta, venta, utilidad y valor del saldo, agrupado por categoría y con fórmulas) y la hoja <em>Movimientos del mes</em>.</li>
+</ul>
+<figure><img src="img/14-reportes.jpg" alt="Reportes de inventario" width="100%" style="width:100%"><figcaption>Reportes de inventario con el control mensual en Excel.</figcaption></figure>
+<p>En <span class="ruta">Inventario › Compras</span> también están <span class="boton">Reporte</span>, <span class="boton">PDF</span> y <span class="boton">Por pagar</span>; y en <span class="ruta">Contabilidad › Ventas</span>, <span class="boton">Reporte</span> y <span class="boton">PDF</span> de ventas.</p>
+
+<!-- ═══════════════════ 7. CIERRE ═══════════════════ -->
+<h1 id="s7"><span class="num">7</span>Cierre del mes (finiquitar)</h1>
+<p class="entrada">Cerrar el mes es comprobar que lo que dice el sistema es lo que hay en la bodega, explicar las diferencias, dejar el respaldo y aprobar. Después de aprobar, ese mes ya no se toca.</p>
+
+<h2>7.1 Antes del último día: lista de verificación</h2>
+<ul class="checklist">
+  <li>Todas las <strong>compras</strong> del mes están registradas (revisa <span class="ruta">Inventario › Compras › Este mes</span> contra las facturas físicas).</li>
+  <li>Todas las <strong>ventas</strong> del mes están registradas y no hay duplicadas (revisa el filtro <span class="boton">⚠️ Números repetidos</span>).</li>
+  <li>Las ventas anuladas son las correctas y las que había que volver a registrar ya están.</li>
+  <li>Las <strong>mermas y vencidos</strong> del mes salieron con salida manual.</li>
+  <li>Los <strong>cobros</strong> y <strong>pagos</strong> del mes están anotados.</li>
+  <li>Ningún producto vendido está sin costo.</li>
+</ul>
+
+<h2>7.2 El último día: conteo físico por bodega</h2>
+<ol class="pasos">
+  <li>Descarga el formato con <span class="boton">Descargar formato de inventario</span> (o usa el del mes anterior).</li>
+  <li>Cuenta físicamente cada producto de la bodega y escribe la existencia en el formato. Haz un archivo por bodega.</li>
+  <li>Entra a <span class="ruta">Libro contable › Informe maestro mensual</span> y pulsa <span class="boton">Cargar inventario</span> (o <span class="ruta">Inventario › Importar Excel</span>).</li>
+  <li>Elige el archivo y revisa los datos de la carga:
+    <ul><li><strong>Uso del control:</strong> <em>Conteo de fin de mes</em>.</li>
+        <li><strong>Fecha de corte:</strong> el <strong>último día del mes</strong> (si pones otro día, el sistema avisa: <em>«Usa el último día del mes para el conteo de cierre»</em>).</li>
+        <li><strong>Área / bodega:</strong> la misma que en la apertura.</li></ul></li>
+  <li>Pulsa <span class="boton">Revisar filas</span> y luego <span class="boton">Confirmar carga</span>. Repite con cada bodega.</li>
+</ol>
+<blockquote class="sistema"><p><strong>El conteo no mueve el stock</strong>El conteo de fin de mes queda guardado como lo contado. No cambia las existencias: el Informe maestro lo compara con lo que calcula el sistema para que se vean las diferencias.</p></blockquote>
+
+<h2>7.3 Revisar el Informe maestro mensual</h2>
+<ol class="pasos">
+  <li>En <span class="ruta">Libro contable › Informe maestro mensual</span> elige el <strong>Mes del informe</strong> y pulsa <span class="boton">Consultar</span>.</li>
+  <li>Mira el estado junto al nombre de la empresa: <em>Mes en curso</em> (todavía no termina), <em>Borrador</em> (hay pendientes), <em>Listo para aprobar</em> o <em>Cierre aprobado</em>.</li>
+  <li>Revisa las cuatro cifras: <strong>Inventario inicial</strong>, <strong>Compras netas</strong>, <strong>Inventario final contado</strong> y <strong>Costo de ventas documentado</strong>. Debajo dice qué bodegas tienen conteo de cierre.</li>
+  <li>En <strong>Conciliación del costo de ventas</strong>, la línea <em>Inicial + compras − final</em> debe coincidir con el <em>Costo de ventas documentado</em> más las otras salidas. La línea <strong>Diferencia por explicar</strong> debe quedar en <strong>C$ 0.00</strong>.</li>
+  <li>Si aparece <strong>Por revisar (N)</strong>, lee cada punto: dice qué falta.</li>
+  <li>En <strong>Maestro de inventario</strong> compara, producto por producto, el <em>Saldo calculado</em> con el <em>Conteo final</em>. La columna <em>Diferencia en unidades</em> señala dónde no cuadra.</li>
+  <li>En <strong>Documentos de origen</strong> puedes ver, por artículo, cada compra, venta y movimiento que forma las cifras.</li>
+</ol>
+<figure><img src="img/27-informe-maestro.jpg" alt="Informe maestro mensual listo para aprobar" width="64%" style="width:64%"><figcaption>Informe maestro de noviembre: cifras del mes, conciliación, maestro por producto y el botón de aprobación.</figcaption></figure>
+
+<h2>7.4 Resolver las diferencias</h2>
+<table>
+  <thead><tr><th style="width:40%">Si la diferencia es porque…</th><th>Haz esto y vuelve a pulsar «Consultar»</th></tr></thead>
+  <tbody>
+    <tr><td>Falta registrar una venta del mes</td><td>Regístrala con la fecha de su factura (4.1 y 4.6).</td></tr>
+    <tr><td>Falta registrar una compra del mes</td><td>Regístrala con la fecha de su factura (3.1).</td></tr>
+    <tr><td>Hubo producto vencido o dañado sin registrar</td><td>Salida manual con la fecha en que se retiró (4.2).</td></tr>
+    <tr><td>Una venta quedó duplicada</td><td>Anula la que sobra (4.4).</td></tr>
+    <tr><td>Se contó mal o se escribió mal el Excel</td><td>Corrige el archivo, anula la carga de conteo y vuelve a cargarlo (2.5 y 7.2).</td></tr>
+    <tr><td>La carga quedó con fecha equivocada</td><td>Cámbiale la fecha (2.5).</td></tr>
+    <tr><td>Un producto vendido no tiene costo</td><td>Completa el costo del producto.</td></tr>
+    <tr><td>La diferencia es real (faltante o sobrante físico)</td><td>Regístrala con una salida o entrada manual con fecha del último día y motivo «Ajuste por conteo de cierre».</td></tr>
+  </tbody>
+</table>
+
+<h2>7.5 Comparar con el libro y registrar el ajuste</h2>
+<ol class="pasos">
+  <li>Abre <strong>Comparar con las cuentas del libro</strong>.</li>
+  <li>Elige la <strong>Cuenta de costo de ventas</strong> y la <strong>Cuenta de inventario</strong> del catálogo.</li>
+  <li>Revisa la tabla: movimiento del mes en costo de ventas, costo documentado pendiente de contabilizar, saldo de inventario y la diferencia contra lo contado.</li>
+  <li>Si hay diferencia, aparece <span class="boton">Registrar ajuste de C$ …</span> con el asiento propuesto (Debe / Haber y documento <em>MAESTRO-AAAA-MM</em>). Púlsalo para registrarlo en el libro diario.</li>
+</ol>
+
+<h2>7.6 Respaldo y aprobación</h2>
+<ol class="pasos">
+  <li>Descarga el respaldo: <span class="boton">Exportar Excel</span> (resumen, maestro de inventario, conciliación de costo, libro diario, balanza, estado de resultados, balance y documentos de origen) y <span class="boton">PDF del resumen</span>.</li>
+  <li>Cuando el estado diga <em>Listo para aprobar</em> y el mes haya terminado, pulsa <span class="boton">Aprobar cierre de inventario</span>.</li>
+  <li>El estado pasa a <strong>Cierre aprobado</strong>. El mes queda finiquitado.</li>
+</ol>
+<blockquote class="alerta"><p><strong>Después de aprobar</strong>Las ventas, compras y cargas de inventario de ese mes ya no se pueden editar, anular ni mover a esas fechas. Cualquier corrección posterior se registra en el mes abierto. Por eso se aprueba solo cuando la diferencia por explicar quedó en cero y el respaldo está descargado.</p></blockquote>
+<blockquote><p><strong>El mes siguiente</strong>No se hace otra apertura: el conteo de cierre de este mes es el punto de partida del siguiente. Se repite el ciclo: compras y ventas durante el mes, conteo el último día, Informe maestro y aprobación.</p></blockquote>
+
+<!-- ═══════════════════ 8. TELÉFONO ═══════════════════ -->
+<h1 id="s8"><span class="num">8</span>Desde el teléfono</h1>
+<p class="entrada">Todo lo de esta guía se puede hacer desde el teléfono. Cambia la forma, no los pasos.</p>
+<ul>
+  <li>El menú se abre con <span class="boton">☰</span> arriba a la izquierda.</li>
+  <li>En la lista de productos, cada tarjeta tiene abajo sus botones 📥 📤 📋 📅 ✏️ 🗑️. Las pestañas (Productos, Movimientos, Compras…) se deslizan de lado.</li>
+  <li>Los formularios de venta y compra se recorren hacia abajo; los totales y el botón de registrar quedan al final.</li>
+  <li>Para entradas y salidas, marca la casilla del producto y escribe la cantidad en el campo que aparece debajo.</li>
+</ul>
+<div class="telefonos">
+  <figure><img src="img/30-tel-inventario.jpg" alt="Inventario en el teléfono" width="32%"><figcaption>Lista de productos.</figcaption></figure>
+  <figure><img src="img/31-tel-venta.jpg" alt="Venta en el teléfono" width="32%"><figcaption>Líneas de una venta.</figcaption></figure>
+  <figure><img src="img/32-tel-salida.jpg" alt="Salida en el teléfono" width="32%"><figcaption>Salida por merma.</figcaption></figure>
+</div>
+
+<!-- ═══════════════════ 9. PROBLEMAS FRECUENTES ═══════════════════ -->
+<h1 id="s9"><span class="num">9</span>Problemas frecuentes</h1>
+<p class="entrada">Las preguntas que más llegan por chat, con su respuesta.</p>
+<table class="compacta">
+  <thead><tr><th style="width:40%">Pregunta</th><th>Respuesta</th></tr></thead>
+  <tbody>
+    <tr><td>No me deja vender: dice «Solo hay N disponibles».</td><td>El sistema no tiene registrada esa existencia. Revisa si falta registrar la compra o si elegiste un lote que no alcanza (pon «Automático»). Si la venta es de días anteriores, revisa la fecha (4.6).</td></tr>
+    <tr><td>Hice una venta y no aparece en Finanzas.</td><td>Si es al crédito, entra a Finanzas cuando registras el cobro (4.3). Las de contado entran solas.</td></tr>
+    <tr><td>Me dice que el número de factura ya existe.</td><td>Mira la comparación (4.5). Si es la misma venta, no la registres; si es otra, usa el siguiente número o guárdala con el número repetido.</td></tr>
+    <tr><td>Registré una compra o venta con un dato mal.</td><td>Ábrela y pulsa Editar (3.2 o 4.4). No hace falta anularla.</td></tr>
+    <tr><td>Registré la misma venta dos veces.</td><td>Anula una de las dos (4.4). Devuelve el stock y quita su cobro.</td></tr>
+    <tr><td>Anulé una venta y necesito su número.</td><td>El número de una venta anulada queda libre. Usa «Registrar de nuevo» en la venta anulada.</td></tr>
+    <tr><td>No me deja editar una venta o compra de un mes pasado.</td><td>Ese mes tiene el cierre aprobado. Haz la corrección en el mes abierto.</td></tr>
+    <tr><td>No me aparece Inventario, Contabilidad o Libro contable.</td><td>Tu usuario no tiene ese permiso. Pídeselo al administrador (1.3).</td></tr>
+    <tr><td>Un producto sigue saliendo como vencido aunque ya lo saqué.</td><td>La fecha está en la ficha del producto: edítalo y pon la del siguiente lote, o bórrala si ya no hay producto con fecha (2.3).</td></tr>
+    <tr><td>El Excel dice «la existencia inicial más entradas menos salidas difiere de la actual».</td><td>En esa fila la suma no da. Corrige el archivo y vuelve a pulsar «Revisar filas».</td></tr>
+    <tr><td>El Excel dice «el costo y el valor declarado difieren».</td><td>Costo unitario × existencia debe dar el valor total de la fila.</td></tr>
+    <tr><td>Dice «La apertura de esa bodega ya se registró».</td><td>La apertura es una sola vez por bodega. Para los meses siguientes usa «Conteo de fin de mes».</td></tr>
+    <tr><td>Cargué el inventario con la fecha equivocada.</td><td>Historial de cargas › Cambiar fecha (2.5). No hace falta anular.</td></tr>
+    <tr><td>Metí una compra como entrada manual.</td><td>Haz una salida manual por la misma cantidad con motivo «Corrección: se registra como compra» y luego registra la compra (3.1).</td></tr>
+    <tr><td>No veo los cambios nuevos del sistema.</td><td>Recarga la página: en computadora con Ctrl + F5; en el teléfono, cierra la pestaña y vuelve a abrirla.</td></tr>
+  </tbody>
+</table>
+
+<!-- ═══════════════════ 10. RESUMEN ═══════════════════ -->
+<h1 id="s10"><span class="num">10</span>Resumen de una página</h1>
+<p class="entrada">Para imprimir y pegar junto a la computadora de bodega y ventas.</p>
+<table>
+  <thead><tr><th style="width:30%">Quiero…</th><th style="width:36%">Dónde</th><th>Botón</th></tr></thead>
+  <tbody>
+    <tr><td>Crear un producto</td><td>Inventario</td><td><span class="boton">+ Producto</span></td></tr>
+    <tr><td>Cargar inventario inicial</td><td>Inventario</td><td><span class="boton">Importar Excel</span> › Inventario inicial</td></tr>
+    <tr><td>Registrar factura de proveedor</td><td>Inventario › Compras</td><td><span class="boton">+ Nueva compra</span></td></tr>
+    <tr><td>Pagar a proveedor</td><td>Inventario › Compras › (compra)</td><td><span class="boton">💵 Registrar pago</span></td></tr>
+    <tr><td>Entrada sin factura</td><td>Inventario</td><td><span class="boton">📥 Entrada</span></td></tr>
+    <tr><td>Vender</td><td>Contabilidad › Ventas</td><td><span class="boton">+ Nueva venta</span></td></tr>
+    <tr><td>Cobrar</td><td>Contabilidad › Ventas › (venta)</td><td><span class="boton">💵 Registrar cobro</span> o <span class="boton">✅ Marcar como cobrada</span></td></tr>
+    <tr><td>Sacar vencido o dañado</td><td>Inventario</td><td><span class="boton">📤 Salida</span></td></tr>
+    <tr><td>Corregir una venta</td><td>Contabilidad › Ventas › (venta)</td><td><span class="boton">✏️ Editar</span></td></tr>
+    <tr><td>Deshacer una venta</td><td>Contabilidad › Ventas › (venta)</td><td><span class="boton">Anular</span> › <span class="boton">🔁 Registrar de nuevo</span></td></tr>
+    <tr><td>Ver la historia de un producto</td><td>Inventario › (fila)</td><td><span class="boton">📋</span> kardex · <span class="boton">📅</span> calendario</td></tr>
+    <tr><td>Exportar el control del mes</td><td>Inventario › Reportes</td><td><span class="boton">Exportar a Excel</span></td></tr>
+    <tr><td>Contar la bodega a fin de mes</td><td>Libro contable › Informe maestro</td><td><span class="boton">Cargar inventario</span> › Conteo de fin de mes</td></tr>
+    <tr><td>Cerrar el mes</td><td>Libro contable › Informe maestro</td><td><span class="boton">Consultar</span> › <span class="boton">Aprobar cierre de inventario</span></td></tr>
+  </tbody>
+</table>
+<h3>El día a día en cinco líneas</h3>
+<ol class="pasos">
+  <li><strong>Al empezar:</strong> mira el Dashboard (por reponer) y el aviso de vencimientos.</li>
+  <li><strong>Llega mercadería:</strong> registra la compra con su factura, lote y costo.</li>
+  <li><strong>Sale una factura:</strong> registra la venta con su número y fecha.</li>
+  <li><strong>Entra un pago:</strong> regístralo en la venta con su recibo.</li>
+  <li><strong>Último día del mes:</strong> cuenta, carga el conteo, revisa el Informe maestro y aprueba.</li>
+</ol>
+
+</main>
+</body>
+</html>

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Inter', 'Segoe UI', Arial, sans-serif; background: #fff; color: #0F172A; }
+  #lienzo { width: 1100px; padding: 28px 30px 30px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: #64748B; font-size: 14px; margin: 0 0 22px; }
+  .fila { display: grid; grid-template-columns: 1fr 34px 1fr 34px 1fr 34px 1fr; align-items: stretch; }
+  .paso { border: 2px solid var(--c); border-radius: 14px; padding: 14px 14px 12px; background: var(--f); position: relative; }
+  .num { position: absolute; top: -13px; left: 12px; background: var(--c); color: #fff; font-weight: 800; font-size: 13px;
+         border-radius: 999px; padding: 2px 10px; }
+  .paso h2 { font-size: 16px; margin: 6px 0 6px; color: var(--t); }
+  .paso p { font-size: 12.5px; line-height: 1.45; margin: 0; color: #334155; }
+  .paso .donde { margin-top: 8px; font-size: 11.5px; color: var(--t); font-weight: 700; }
+  .flecha { display: flex; align-items: center; justify-content: center; color: #94A3B8; font-size: 26px; font-weight: 800; }
+  .vuelta { display: flex; justify-content: flex-end; padding: 6px 12% 10px; color: #94A3B8; font-size: 26px; font-weight: 800; height: 46px; align-items: center; }
+  .fila2 { direction: rtl; }
+  .fila2 > * { direction: ltr; }
+  .azul { --c: #2563EB; --f: #EFF6FF; --t: #1D4ED8; }
+  .verde { --c: #059669; --f: #ECFDF5; --t: #047857; }
+  .naranja { --c: #EA580C; --f: #FFF7ED; --t: #C2410C; }
+  .morado { --c: #7C3AED; --f: #F5F3FF; --t: #6D28D9; }
+  .rojo { --c: #DC2626; --f: #FEF2F2; --t: #B91C1C; }
+  .gris { --c: #0F172A; --f: #F8FAFC; --t: #0F172A; }
+  .alertas { margin-top: 22px; border: 2px dashed #F59E0B; background: #FFFBEB; border-radius: 14px; padding: 12px 16px; font-size: 12.5px; color: #78350F; line-height: 1.5; }
+  .alertas strong { color: #92400E; }
+</style></head>
+<body><div id="lienzo">
+  <h1>El recorrido del inventario, de principio a fin</h1>
+  <p class="sub">Cada paso alimenta al siguiente. Si un paso queda a medias, el cierre del mes lo muestra como diferencia.</p>
+  <div class="fila">
+    <div class="paso azul"><span class="num">1</span><h2>Configurar</h2><p>Productos con su unidad, costo, precio, stock mínimo y vencimiento. Proveedores y clientes.</p><div class="donde">Inventario · Contabilidad</div></div>
+    <div class="flecha">→</div>
+    <div class="paso azul"><span class="num">2</span><h2>Inventario inicial</h2><p>Se carga una sola vez por bodega con el formato de Excel. Crea los lotes de apertura.</p><div class="donde">Inventario › Importar Excel</div></div>
+    <div class="flecha">→</div>
+    <div class="paso verde"><span class="num">3</span><h2>Entradas</h2><p>Compras a proveedores (con lote y costo). Entradas manuales solo para ajustes y donaciones.</p><div class="donde">Inventario › Compras</div></div>
+    <div class="flecha">→</div>
+    <div class="paso gris"><span class="num">4</span><h2>Existencias</h2><p>Stock por producto y por lote, costo promedio, kardex y calendario del año.</p><div class="donde">Inventario › Productos</div></div>
+  </div>
+  <div class="vuelta">↓</div>
+  <div class="fila fila2">
+    <div class="paso naranja"><span class="num">5</span><h2>Salidas</h2><p>Ventas: descuentan del lote más antiguo. Salidas manuales para mermas y vencidos.</p><div class="donde">Contabilidad › Ventas</div></div>
+    <div class="flecha">←</div>
+    <div class="paso morado"><span class="num">6</span><h2>Cobros y pagos</h2><p>Recibos de clientes y pagos a proveedores. Pasan solos a Finanzas.</p><div class="donde">Contabilidad › Por cobrar</div></div>
+    <div class="flecha">←</div>
+    <div class="paso rojo"><span class="num">7</span><h2>Cierre del mes</h2><p>Conteo físico por bodega, Informe maestro, ajuste en el libro y aprobación.</p><div class="donde">Libro contable › Informe maestro</div></div>
+    <div class="flecha"></div>
+    <div></div>
+  </div>
+  <div class="alertas"><strong>⚠️ Alertas que acompañan todo el recorrido:</strong> Stock bajo · Sin stock · Productos por reponer · Vence pronto · Vencido ·
+    Solo hay N disponibles · Venta atrasada · Falta el costo · Número de factura repetido · Posible venta duplicada · Cobro vencido · Por pagar vencido.</div>
+</div></body></html>
