@@ -139,6 +139,24 @@ const llenar=`(lineas,marcarExento=true)=>{ lineas.forEach(([inv,cant,costo],i)=
     assert.equal(contado.costoPropuesto,5,'Se propone el costo actual del producto');
     assert.deepEqual([contado.ui.total,contado.ui.ivaOculto,contado.ui.venceOculto],['C$ 240.00',true,true]);
     assert.match(contado.ui.margen,/Lo vendes a C\$ 8\.00 · margen 12[.,]5 %/);
+    // El margen de la línea sigue al costo mientras se escribe, sin repintar la línea.
+    const margenVivo=await page.evaluate(({INV,PROV})=>{
+      __estado({C:{inv:JSON.parse(JSON.stringify(INV)),prov:PROV,comp:[]}});
+      abrirNuevaCompra();
+      const id=_lineas()[0].id;
+      cambiarLineaCompra(id,'invId','1');
+      const antes=document.getElementById('compra-margen-'+id).textContent;
+      const campo=document.querySelector('#compra-lineas input[placeholder="0.00"]');
+      campo.value='7'; campo.dispatchEvent(new Event('input'));
+      const despues=document.getElementById('compra-margen-'+id).textContent;
+      campo.value='9'; campo.dispatchEvent(new Event('input'));
+      const el=document.getElementById('compra-margen-'+id);
+      return {antes,despues,negativo:el.classList.contains('prod-margen-neg'),mismoCampo:document.querySelector('#compra-lineas input[placeholder="0.00"]')===campo};
+    },{INV,PROV});
+    assert.match(margenVivo.antes,/margen 37[.,]5 %/);
+    assert.match(margenVivo.despues,/margen 12[.,]5 %/,'El margen se recalcula al cambiar el costo');
+    assert.equal(margenVivo.negativo,true,'Con costo mayor que el precio, el margen sale en rojo');
+    assert.equal(margenVivo.mismoCampo,true,'La línea no se repinta: el campo conserva el foco');
     const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
     const cab=de(contado.llamadas,'compras','insert')[0].datos;
     assert.deepEqual([cab.proveedor_id,cab.subtotal,cab.iva,cab.total,cab.condicion,cab.vencimiento,cab.metodo_pago],[7,240,0,240,'contado',null,'efectivo']);

@@ -105,6 +105,7 @@ function datos() {
 
     // 2. «No, falta registrar» muestra qué hacer y los botones para hacerlo.
     await p.click('#lumi-dia [data-pregunta="alDia"] .lumi-dia-op:nth-child(2)');
+    assert.equal(await p.evaluate(()=>document.activeElement?.textContent.trim()),'⚠️ No, falta registrar','El foco queda en la respuesta elegida, no en «Sí»');
     const guia=await texto(p,'#lumi-dia [data-pregunta="alDia"] .lumi-dia-guia');
     assert.match(guia,/Registra lo que falte antes de vender/);
     for(const b of ['🛒 Compra','📥 Entrada','📤 Salida','🧾 Venta','✔ Ya quedó al día']) assert.ok(guia.includes(b),'Falta el botón '+b);
@@ -176,6 +177,17 @@ function datos() {
     ({ctx,p}=await abrir({usuario:{id:'u3',name:'Eva',role:'Admin. Empresa',avatar:'EV',key:'admin_empresa',permisos:['finanzas']}}));
     assert.equal(await p.$('#lumi-dia'),null);
     await ctx.close();
+
+    // 7b. Las cifras del inicio caben enteras en pantallas de laptop (antes se cortaban: «C$ 5,250.0»).
+    for(const ancho of [1152,1280,1440]) {
+      ({ctx,p}=await abrir({viewport:{width:ancho,height:900}}));
+      const cortadas=await p.$$eval('.empresa-kpis .stat-card',cs=>cs.map(c=>{
+        const h=c.querySelector('.stat-info h3'), rc=c.getBoundingClientRect(), rh=h.getBoundingClientRect();
+        return {txt:h.textContent.trim(),cortada:h.scrollWidth>h.clientWidth+1||rh.right>rc.right-4};
+      }).filter(x=>x.cortada).map(x=>x.txt));
+      assert.deepEqual(cortadas,[],`${ancho} px: cifras cortadas en el inicio`);
+      await ctx.close();
+    }
 
     // 8. Cómo se ve: escritorio oscuro y teléfonos de 360 a 430 px, sin desbordes.
     ({ctx,p}=await abrir({oscuro:true,dsf:salida?2:1}));

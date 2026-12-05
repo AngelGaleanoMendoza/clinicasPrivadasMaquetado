@@ -2340,6 +2340,18 @@ body.lumi-abierta .toast-container{z-index:10060}
 .empresa-mes{font-size:12.5px;color:var(--text-light);white-space:nowrap}
 .empresa-nota{font-size:12.5px;margin:-4px 0 10px}
 @media(max-width:480px){.empresa-encabezado h2{font-size:17px}}
+/* Cifras del inicio: el monto entero y en una línea. La letra sigue el ancho de la
+   tarjeta y, si aun así no cabe, se oculta el icono. En el teléfono manda la regla de 2 columnas. */
+@media(min-width:769px){
+  .empresa-kpis{grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+  .empresa-kpis .stat-card{container-type:inline-size}
+  .empresa-kpis .stat-info{min-width:0;flex:1}
+  .empresa-kpis .stat-info h3{white-space:nowrap;letter-spacing:-.4px;font-size:clamp(16px,calc((100cqw - 72px) / 7.2),28px)}
+  @container (max-width:200px){
+    .empresa-kpis .stat-icon{display:none}
+    .empresa-kpis .stat-info h3{font-size:clamp(16px,calc(100cqw / 7.2),28px)}
+  }
+}
 
 /* ══ LUMI: revisión del día (administrador de empresa) ══ */
 .lumi-dia{position:relative;overflow:hidden;margin-bottom:18px;padding:18px 18px 14px;background:var(--card);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow)}

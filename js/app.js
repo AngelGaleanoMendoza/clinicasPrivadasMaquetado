@@ -3237,7 +3237,7 @@ function renderDashboardEmpresa() {
       <span class="empresa-mes">${escAttr(nombreMes)}</span>
     </div>
     ${_lumiDiaAplica() ? '<section class="lumi-dia" id="lumi-dia" aria-labelledby="lumi-dia-titulo"></section>' : ''}
-    <div class="stats-grid" style="margin-bottom:18px">
+    <div class="stats-grid empresa-kpis" style="margin-bottom:18px">
       ${verFin ? `
       <div class="stat-card"><div class="stat-icon si-green">💰</div><div class="stat-info"><h3>${fmtC(ingresos)}</h3><p>Ingresos del mes</p></div></div>
       <div class="stat-card"><div class="stat-icon si-red">📤</div><div class="stat-info"><h3 style="color:var(--danger)">${fmtC(gastos)}</h3><p>Gastos del mes</p></div></div>
@@ -3332,8 +3332,9 @@ function responderLumiDia(pregunta, valor) {
     toast('✦ Revisión del día lista. Mañana Lumi vuelve a preguntar.', 'success');
   }
   _pintarLumiDia();
-  // El foco sigue en la misma pregunta: el botón que se pulsó se volvió a pintar.
-  document.querySelector(`#lumi-dia [data-pregunta="${pregunta}"] [aria-pressed="true"], #lumi-dia [data-pregunta="${pregunta}"] .lumi-dia-op`)?.focus({ preventScroll:true });
+  // El foco sigue en la misma pregunta, sobre la respuesta elegida: el botón se volvió a pintar.
+  const caja = document.querySelector(`#lumi-dia [data-pregunta="${pregunta}"]`);
+  (caja?.querySelector('[aria-pressed="true"]') || caja?.querySelector('.lumi-dia-op'))?.focus({ preventScroll:true });
 }
 function verLumiDia(ver) {
   _lumiDiaVer = !!ver;
@@ -13083,7 +13084,22 @@ function cambiarLineaCompra(id, campo, valor) {
   if(campo === 'lote') { l.lote = valor; return; }
   if(campo === 'conIva') l.conIva = valor === '' ? null : valor === 'gravado';
   else l[campo] = valor === '' ? null : Number(valor);
+  // El margen sigue al costo mientras se escribe, sin repintar la línea (se perdería el foco).
+  if(campo === 'costo') _pintarMargenCompra(l);
   _totalCompra();
+}
+// «Lo vendes a … · margen …» de una línea de compra: vacío si falta el costo o el precio.
+function _margenLineaCompra(l) {
+  const p = C.inv.find(x => x.id === l.invId);
+  if(!(p && p.precio > 0 && l.costo != null)) return { texto:'', negativo:false };
+  return { texto:`Lo vendes a ${fmtC(p.precio)} · margen ${_pctMargen(l.costo, p.precio)}`, negativo:l.costo > p.precio };
+}
+function _pintarMargenCompra(l) {
+  const el = document.getElementById(`compra-margen-${l.id}`);
+  if(!el) return;
+  const m = _margenLineaCompra(l);
+  el.textContent = m.texto;
+  el.classList.toggle('prod-margen-neg', m.negativo);
 }
 // La empresa médica lleva lotes: cada línea de compra crea uno.
 const _comprasConLotes = () => esEmpresaMedica() && _contabilidadDisponible;
@@ -13109,7 +13125,7 @@ function _pintarLineasCompra() {
           <option value="exento"${l.conIva === false ? ' selected' : ''}>Exento de IVA</option>
         </select>
       </label>` : ''}
-      ${p && p.precio > 0 && l.costo != null ? `<div class="compra-linea-margen${l.costo > p.precio ? ' prod-margen-neg' : ''}">Lo vendes a ${fmtC(p.precio)} · margen ${_pctMargen(l.costo, p.precio)}</div>` : ''}
+      ${(m => `<div class="compra-linea-margen${m.negativo ? ' prod-margen-neg' : ''}" id="compra-margen-${l.id}">${escAttr(m.texto)}</div>`)(_margenLineaCompra(l))}
       ${consumido > 0 ? `<div class="compra-linea-margen compra-linea-aviso">Del lote ${escAttr(l.loteOriginal || '')} ya salieron ${_cant(consumido)} ${escAttr(p?.unidad || '')}: la cantidad no puede bajar de ${_cant(consumido)} ni cambiar de producto.</div>` : ''}
     </div>`;
   }).join('');

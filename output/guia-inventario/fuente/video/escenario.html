@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Escenario del video</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1536px; height: 864px; overflow: hidden; }
+  body { font-family: Inter, 'Segoe UI', Arial, sans-serif; color: #F1F5F9;
+    background: radial-gradient(1100px 620px at 88% -12%, rgba(45,212,191,.20), transparent 62%),
+                radial-gradient(900px 520px at -8% 112%, rgba(37,99,235,.26), transparent 62%), #0B1220; }
+  /* Cabecera: marca y capítulos */
+  #cabeza { position: absolute; left: 192px; right: 192px; top: 0; height: 56px; display: flex; align-items: center; gap: 14px; }
+  .marca { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; color: #E2E8F0; letter-spacing: .01em; }
+  .marca i { width: 28px; height: 28px; border-radius: 9px; background: linear-gradient(145deg,#0F766E,#14B8A6); display: grid; place-items: center; font-style: normal; color: #fff; font-size: 14px; box-shadow: 0 6px 16px rgba(20,184,166,.35); }
+  .marca span { color: #94A3B8; font-weight: 500; }
+  #capitulos { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+  #capitulos b { width: 22px; height: 6px; border-radius: 3px; background: rgba(148,163,184,.25); }
+  #capitulos b.hecho { background: rgba(45,212,191,.5); }
+  #capitulos b.actual { background: #2DD4BF; width: 44px; }
+  /* Ventana con la app */
+  #marco { position: absolute; left: 192px; top: 56px; width: 1152px; height: 676px; border-radius: 14px; overflow: hidden; background: #F5F7FA;
+    box-shadow: 0 34px 90px rgba(0,0,0,.6), 0 0 0 1px rgba(148,163,184,.22); }
+  #camara { position: absolute; left: 0; top: 0; width: 1152px; height: 676px; transform-origin: 0 0; }
+  #ventana { position: absolute; left: 0; top: 0; width: 1152px; height: 676px; background: #F5F7FA; }
+  #barra { height: 28px; background: #1E293B; display: flex; align-items: center; gap: 7px; padding: 0 12px; }
+  #barra b { width: 11px; height: 11px; border-radius: 50%; background: #EF4444; }
+  #barra b:nth-child(2) { background: #F59E0B; } #barra b:nth-child(3) { background: #22C55E; }
+  #barra span { margin: 0 auto; transform: translateX(-30px); font-size: 12px; color: #94A3B8; background: #0F172A; padding: 3px 60px; border-radius: 6px; }
+  iframe#app { display: block; width: 1152px; height: 648px; border: 0; background: #F5F7FA; }
+  /* Capa sobre la app: foco, cursor, onda y avisos */
+  #capa { position: absolute; left: 0; top: 28px; width: 1152px; height: 648px; overflow: hidden; pointer-events: none; }
+  #foco { position: absolute; border: 3px solid #2DD4BF; border-radius: 12px; box-shadow: 0 0 0 3000px rgba(2,6,23,.52), 0 0 26px rgba(45,212,191,.65); opacity: 0; }
+  #cursor { position: absolute; left: 0; top: 0; width: 30px; height: 30px; opacity: 0; filter: drop-shadow(0 3px 6px rgba(0,0,0,.45)); }
+  #onda { position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; border: 3px solid #2DD4BF; background: rgba(45,212,191,.18); opacity: 0; }
+  #aviso { position: absolute; right: 18px; top: 46px; z-index: 3; max-width: 420px; display: flex; gap: 10px; align-items: center; padding: 13px 16px; border-radius: 14px;
+    background: #065F46; color: #ECFDF5; font-size: 15px; font-weight: 600; line-height: 1.35; box-shadow: 0 16px 40px rgba(0,0,0,.35); opacity: 0; }
+  #aviso.aviso-ambar { background: #92400E; color: #FFFBEB; }
+  /* Rótulo inferior */
+  #rotulo { position: absolute; left: 192px; right: 192px; top: 746px; height: 104px; display: flex; align-items: center; gap: 20px; }
+  #rotulo .cap { flex: none; width: 210px; padding: 10px 0 10px 14px; border-left: 4px solid #2DD4BF; }
+  #rotulo .cap small { display: block; font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: #2DD4BF; }
+  #rotulo .cap strong { display: block; font-size: 17px; line-height: 1.25; margin-top: 3px; color: #F8FAFC; }
+  #rotulo .txt { font-size: 25px; font-weight: 600; line-height: 1.32; color: #F8FAFC; }
+  #rotulo .txt em { font-style: normal; color: #5EEAD4; }
+  /* Escenas a pantalla completa */
+  #escena { position: absolute; inset: 0; z-index: 10; opacity: 0; display: none; overflow: hidden;
+    background: radial-gradient(1000px 600px at 85% -10%, rgba(45,212,191,.22), transparent 62%), radial-gradient(900px 520px at -10% 110%, rgba(37,99,235,.28), transparent 62%), #0B1220; }
+  .centro { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  .logo { width: 96px; height: 96px; border-radius: 28px; background: linear-gradient(145deg,#0F766E,#14B8A6); display: grid; place-items: center; font-size: 48px; color: #fff; box-shadow: 0 20px 60px rgba(20,184,166,.45); }
+  .kicker { font-size: 16px; font-weight: 800; letter-spacing: .22em; text-transform: uppercase; color: #5EEAD4; margin-top: 30px; }
+  .titulo { font-size: 66px; font-weight: 800; letter-spacing: -.02em; line-height: 1.05; margin-top: 14px; }
+  .bajada { font-size: 24px; color: #94A3B8; margin-top: 18px; }
+  .raya { height: 5px; border-radius: 3px; background: linear-gradient(90deg,#0F766E,#2DD4BF,#F59E0B); margin-top: 28px; width: 0; }
+  /* Recorrido */
+  .rec-titulo { position: absolute; left: 0; right: 0; top: 70px; text-align: center; font-size: 40px; font-weight: 800; letter-spacing: -.01em; }
+  .rec-sub { position: absolute; left: 0; right: 0; top: 128px; text-align: center; font-size: 20px; color: #94A3B8; }
+  .rec-linea { position: absolute; left: 150px; top: 431px; height: 4px; border-radius: 2px; background: linear-gradient(90deg,#2563EB,#14B8A6,#F59E0B,#DC2626); width: 0; }
+  .rec-paso { position: absolute; top: 300px; width: 176px; text-align: center; opacity: 0; }
+  .rec-paso .num { width: 64px; height: 64px; margin: 0 auto; border-radius: 50%; display: grid; place-items: center; font-size: 28px; font-weight: 800; color: #fff; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+  .rec-paso .ico { font-size: 34px; height: 46px; margin-bottom: 8px; }
+  .rec-paso h3 { margin: 52px 0 6px; font-size: 20px; }
+  .rec-paso p { margin: 0; font-size: 16px; line-height: 1.4; color: #CBD5E1; }
+  /* Alertas */
+  .al-titulo { position: absolute; left: 0; right: 0; top: 64px; text-align: center; font-size: 40px; font-weight: 800; }
+  .al-sub { position: absolute; left: 0; right: 0; top: 120px; text-align: center; font-size: 20px; color: #94A3B8; }
+  .al-grid { position: absolute; left: 150px; right: 150px; top: 190px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px 26px; }
+  .al-item { display: flex; gap: 16px; align-items: center; padding: 16px 20px; border-radius: 16px; background: rgba(30,41,59,.78); border: 1px solid rgba(148,163,184,.18); opacity: 0; }
+  .al-item .tag { flex: none; min-width: 178px; text-align: center; padding: 8px 12px; border-radius: 999px; font-weight: 800; font-size: 15px; }
+  .al-item p { margin: 0; font-size: 17px; line-height: 1.38; color: #E2E8F0; }
+  .t-verde { background: #DCFCE7; color: #166534; } .t-naranja { background: #FFEDD5; color: #9A3412; } .t-rojo { background: #FEE2E2; color: #991B1B; }
+  .t-ambar { background: #FEF3C7; color: #92400E; } .t-azul { background: #DBEAFE; color: #1E40AF; }
+  /* Teléfono */
+  .tel-titulo { position: absolute; left: 0; right: 0; top: 60px; text-align: center; font-size: 40px; font-weight: 800; }
+  .tel-sub { position: absolute; left: 0; right: 0; top: 116px; text-align: center; font-size: 20px; color: #94A3B8; }
+  .tel { position: absolute; top: 150px; width: 300px; height: 610px; border-radius: 42px; padding: 12px; background: #020617; box-shadow: 0 30px 80px rgba(0,0,0,.6), 0 0 0 2px #334155; opacity: 0; }
+  .tel img { width: 100%; height: 100%; object-fit: cover; object-position: top; border-radius: 32px; display: block; }
+  .tel span { position: absolute; left: 0; right: 0; bottom: -38px; text-align: center; font-size: 17px; color: #CBD5E1; }
+  /* Cierre */
+  .fin-lista { margin-top: 34px; display: flex; gap: 18px; }
+  .fin-lista div { padding: 16px 22px; border-radius: 16px; background: rgba(30,41,59,.8); border: 1px solid rgba(148,163,184,.2); font-size: 19px; text-align: left; line-height: 1.4; opacity: 0; }
+  .negro { position: absolute; inset: 0; background: #000; opacity: 0; }
+  .tel-todo { position: absolute; inset: 0; }
+  .fin-lista b { display: block; color: #5EEAD4; font-size: 14px; letter-spacing: .1em; text-transform: uppercase; margin-bottom: 4px; }
+</style></head>
+<body>
+  <header id="cabeza"><div class="marca"><i>✦</i>Lumea Med <span>· Inventario paso a paso</span></div><div id="capitulos"></div></header>
+  <div id="marco"><div id="camara">
+  <div id="ventana"><div id="barra"><b></b><b></b><b></b><span>lumeamed.net</span></div><iframe id="app" name="app"></iframe></div>
+  <div id="capa">
+    <div id="foco"></div>
+    <div id="onda"></div>
+    <svg id="cursor" viewBox="0 0 24 24"><path d="M4 2.5 L4 19.5 L8.6 15.4 L11.6 21.8 L14.6 20.4 L11.7 14.2 L18 14.2 Z" fill="#fff" stroke="#0F172A" stroke-width="1.5" stroke-linejoin="round"/></svg>
+  </div></div><div id="aviso"></div></div>
+  <div id="rotulo"><div class="cap"><small id="rot-num"></small><strong id="rot-cap"></strong></div><div class="txt" id="rot-txt"></div></div>
+  <section id="escena"></section>
+<script>
+  const $ = s => document.querySelector(s);
+  const clamp = v => Math.max(0, Math.min(1, v));
+  const salida = p => 1 - Math.pow(1 - clamp(p), 3);
+  const rebote = p => { p = clamp(p); const c = 1.70158; return 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2); };
+  const entre = (t, a, b) => clamp((t - a) / (b - a));
+
+  window.capitulos = n => { $('#capitulos').innerHTML = Array.from({length: 10}, (_, i) => `<b class="${i + 1 < n ? 'hecho' : i + 1 === n ? 'actual' : ''}"></b>`).join(''); };
+  window.rotular = (num, cap, txt) => { $('#rot-num').textContent = num; $('#rot-cap').textContent = cap; $('#rot-txt').innerHTML = txt; };
+  window.avisar = (txt, ambar) => { const a = $('#aviso'); a.innerHTML = txt; a.className = ambar ? 'aviso-ambar' : ''; };
+
+  // Estado de cada cuadro: lo calcula el director y aquí solo se pinta.
+  window.pintar = s => {
+    const c = $('#cursor'); c.style.opacity = s.cursor.o; c.style.transform = `translate(${s.cursor.x - 6}px, ${s.cursor.y - 3}px)`;
+    const o = $('#onda'); o.style.opacity = s.onda.o; o.style.left = s.onda.x + 'px'; o.style.top = s.onda.y + 'px'; o.style.transform = `scale(${s.onda.s})`;
+    const f = $('#foco'); f.style.opacity = s.foco.o; f.style.left = (s.foco.x - 6) + 'px'; f.style.top = (s.foco.y - 6) + 'px';
+    f.style.width = (s.foco.w + 12) + 'px'; f.style.height = (s.foco.h + 12) + 'px';
+    // Cámara: acerca la ventana a un punto de la app sin salirse del marco.
+    const W = 1152, H = 676, k = s.cam.s;
+    let tx = W / 2 - k * s.cam.x, ty = H / 2 - k * (28 + s.cam.y);
+    tx = Math.min(0, Math.max(W - k * W, tx)); ty = Math.min(0, Math.max(H - k * H, ty));
+    $('#camara').style.transform = `translate(${tx}px, ${ty}px) scale(${k})`;
+    const r = $('#rotulo'); r.style.opacity = s.rotulo.o; r.style.transform = `translateY(${s.rotulo.dy}px)`;
+    const a = $('#aviso'); a.style.opacity = s.aviso.o; a.style.transform = `translateY(${s.aviso.dy}px)`;
+    const e = $('#escena');
+    e.style.display = s.escena.o > 0 ? 'block' : 'none'; e.style.opacity = s.escena.o;
+    if(s.escena.o > 0 && escenas[s.escena.nombre]) escenas[s.escena.nombre](s.escena.t);
+  };
+
+  // ── Escenas animadas: cada una se pinta a partir del tiempo t (segundos) ──
+  let montada = '';
+  const montar = (nombre, html) => { if(montada !== nombre) { $('#escena').innerHTML = html; montada = nombre; } };
+  const aparecer = (el, p, dy = 24, esc = 1) => { el.style.opacity = salida(p); el.style.transform = `translateY(${(1 - salida(p)) * dy}px) scale(${esc === 1 ? 1 : 0.9 + 0.1 * rebote(p)})`; };
+  window.escenas = {
+    intro(t) {
+      montar('intro', `<div class="centro"><div class="logo">✦</div><div class="kicker">Lumea Med · Guía en video</div>
+        <div class="titulo">Inventario paso a paso</div><div class="bajada">Entradas, salidas, ventas, alertas y cierre del mes</div><div class="raya"></div></div>`);
+      aparecer($('.logo'), entre(t, 0.1, 0.9), 0, 0.5);
+      aparecer($('.kicker'), entre(t, 0.6, 1.3));
+      aparecer($('.titulo'), entre(t, 0.9, 1.7), 40);
+      aparecer($('.bajada'), entre(t, 1.4, 2.2));
+      $('.raya').style.width = (salida(entre(t, 1.8, 3.2)) * 560) + 'px';
+      $('.centro').style.opacity = 1 - entre(t, 4.1, 4.6);
+    },
+    recorrido(t) {
+      const pasos = [['#2563EB','⚙️','Configurar','Productos, mínimos, vencimientos, proveedores y clientes'],
+        ['#2563EB','📊','Inventario inicial','Una carga por bodega con el Excel'],
+        ['#059669','🛒','Entradas','Compras con lote y costo; entradas sin factura'],
+        ['#0891B2','📦','Existencias','Stock por producto y lote, kardex y alertas'],
+        ['#EA580C','🧾','Salidas','Ventas del lote más antiguo; mermas y vencidos'],
+        ['#7C3AED','💵','Cobros y pagos','Recibos y pagos pasan solos a Finanzas'],
+        ['#DC2626','✅','Cierre del mes','Conteo, Informe maestro y aprobación']];
+      montar('recorrido', `<div class="rec-titulo">El recorrido del inventario</div><div class="rec-sub">Cada paso alimenta al siguiente. Si uno queda a medias, el cierre lo muestra como diferencia.</div>
+        <div class="rec-linea"></div>${pasos.map(([c, ico, h, p], i) => `<div class="rec-paso" style="left:${118 + i * 188}px">
+        <div class="ico">${ico}</div><div class="num" style="background:${c};border:3px solid rgba(255,255,255,.18)">${i + 1}</div><h3>${h}</h3><p>${p}</p></div>`).join('')}`);
+      aparecer($('.rec-titulo'), entre(t, 0, 0.7));
+      aparecer($('.rec-sub'), entre(t, 0.3, 1));
+      $('.rec-linea').style.width = (salida(entre(t, 0.8, 7.5)) * 1236) + 'px';
+      document.querySelectorAll('.rec-paso').forEach((el, i) => aparecer(el, entre(t, 1 + i * 0.95, 1.7 + i * 0.95), 30, 0.5));
+    },
+    alertas(t) {
+      const items = [['t-naranja','Stock bajo · 6','El stock llegó al mínimo: hay que pedir y registrar la compra.'],
+        ['t-rojo','Sin stock · 0','No hay existencia. Si hay producto en bodega, falta registrarlo.'],
+        ['t-naranja','🔔 Vence pronto','Está dentro de los meses de alerta: véndelo primero.'],
+        ['t-rojo','💀 Vencido','Retíralo con una salida «Merma: vencido» y actualiza la fecha.'],
+        ['t-ambar','Solo hay N disponibles','La venta pide más de lo que hay: revisa la cantidad o la compra.'],
+        ['t-ambar','Número repetido','Otra venta tiene ese número: compara antes de guardar.'],
+        ['t-azul','Venta atrasada','A esa fecha no había existencia: confirma que la fecha es real.'],
+        ['t-rojo','Cobro vencido','La factura pasó su fecha: gestiona el cobro y regístralo.']];
+      montar('alertas', `<div class="al-titulo">Las alertas y qué hacer</div><div class="al-sub">Ninguna se ignora: cada una dice que falta algo o que algo no cuadra.</div>
+        <div class="al-grid">${items.map(([c, tag, p]) => `<div class="al-item"><span class="tag ${c}">${tag}</span><p>${p}</p></div>`).join('')}</div>`);
+      aparecer($('.al-titulo'), entre(t, 0, 0.7));
+      aparecer($('.al-sub'), entre(t, 0.3, 1));
+      document.querySelectorAll('.al-item').forEach((el, i) => aparecer(el, entre(t, 0.9 + i * 1.0, 1.6 + i * 1.0), 26));
+    },
+    telefono(t) {
+      montar('telefono', `<div class="tel-todo"><div class="tel-titulo">También desde el teléfono</div><div class="tel-sub">Los mismos pasos: el menú se abre con ☰ y los botones están en cada producto.</div>
+        <div class="tel" style="left:298px"><img src="tel-inventario.jpg"><span>Productos y sus botones</span></div>
+        <div class="tel" style="left:618px"><img src="tel-venta.jpg"><span>Líneas de una venta</span></div>
+        <div class="tel" style="left:938px"><img src="tel-salida.jpg"><span>Salida por merma</span></div></div>`);
+      aparecer($('.tel-titulo'), entre(t, 0, 0.7));
+      aparecer($('.tel-sub'), entre(t, 0.3, 1));
+      document.querySelectorAll('.tel').forEach((el, i) => aparecer(el, entre(t, 0.8 + i * 0.5, 1.7 + i * 0.5), 80));
+      $('.tel-todo').style.opacity = 1 - entre(t, 8.4, 9);
+    },
+    final(t) {
+      montar('final', `<div class="centro"><div class="logo">✦</div><div class="titulo" style="font-size:52px;margin-top:28px">¿Te quedó una duda?</div>
+        <div class="fin-lista"><div><b>En el sistema</b>Toca <strong>✦ Ayuda</strong> arriba a la derecha</div>
+        <div><b>Cada mañana</b>Responde la <strong>revisión del día</strong> de Lumi</div>
+        <div><b>Por escrito</b>La <strong>Guía paso a paso</strong> en PDF</div></div>
+        <div class="bajada" style="margin-top:36px">Lumea Med · Sistema de gestión</div></div><div class="negro"></div>`);
+      aparecer($('.logo'), entre(t, 0, 0.8), 0, 0.5);
+      aparecer($('.titulo'), entre(t, 0.4, 1.2), 30);
+      document.querySelectorAll('.fin-lista div').forEach((el, i) => aparecer(el, entre(t, 1 + i * 0.4, 1.8 + i * 0.4), 24));
+      aparecer($('.bajada'), entre(t, 2.4, 3.2));
+      $('.negro').style.opacity = entre(t, 8, 9);
+    },
+  };
+  capitulos(0);
+</script>
+</body></html>
