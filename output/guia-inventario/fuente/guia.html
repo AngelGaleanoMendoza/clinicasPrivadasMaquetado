@@ -111,7 +111,7 @@
 <ol>
   <li><a href="#s0">Cómo usar esta guía</a></li>
   <li><a href="#s1">Antes de empezar</a>
-    <ol><li>El recorrido completo</li><li>Dónde está cada cosa</li><li>Permisos</li><li>Palabras que vas a ver</li><li>Reglas de oro</li></ol></li>
+    <ol><li>El recorrido completo</li><li>Dónde está cada cosa</li><li>Permisos</li><li>Palabras que vas a ver</li><li>Reglas de oro</li><li>La revisión del día de Lumi</li></ol></li>
   <li><a href="#s2">Configuración inicial</a>
     <ol><li>Proveedores</li><li>Clientes</li><li>Crear un producto (mínimo y vencimiento)</li><li>Cargar el inventario inicial con Excel</li><li>Cambiar la fecha o anular una carga</li></ol></li>
   <li><a href="#s3">Entradas de producto</a>
@@ -151,6 +151,7 @@
     <tr><td>Ver la historia de un producto o lo que pasó un día concreto</td><td>6 Consultas y reportes</td></tr>
     <tr><td>El kardex muestra un saldo negativo o una «Anulación de venta»</td><td>6.2 Kardex: cómo leerlo</td></tr>
     <tr><td>Cerrar el mes</td><td>7 Cierre del mes</td></tr>
+    <tr><td>Saber qué revisar cada día al entrar</td><td>1.6 La revisión del día de Lumi</td></tr>
     <tr><td>Algo no funciona como esperabas</td><td>9 Problemas frecuentes</td></tr>
   </tbody>
 </table>
@@ -185,7 +186,7 @@
     <tr><td><strong>Finanzas</strong></td><td>—</td><td>Ingresos y egresos. Los cobros de ventas y los pagos de compras se anotan aquí solos.</td></tr>
   </tbody>
 </table>
-<figure><img src="img/01-inicio.jpg" alt="Dashboard de la empresa" width="100%" style="width:100%"><figcaption>Dashboard. La tarjeta «Productos por reponer» y la lista «Por reponer» muestran lo que está en el mínimo o por debajo.</figcaption></figure>
+<figure><img src="img/01-inicio.jpg" alt="Dashboard de la empresa" width="100%" style="width:100%"><figcaption>Dashboard del administrador: arriba, la revisión del día de Lumi (1.6); debajo, las cifras del mes y «Productos por reponer».</figcaption></figure>
 
 <h2>1.3 Permisos</h2>
 <p>Cada usuario ve solo los módulos que tiene permitidos. Si a alguien no le aparece Inventario, Contabilidad o Libro contable, el administrador debe darle ese permiso en la configuración de usuarios.</p>
@@ -223,6 +224,25 @@
   <li>Usa la <strong>fecha real del documento</strong>, aunque lo registres días después: el sistema lo permite.</li>
   <li>No borres para corregir: <strong>edita</strong>, o <strong>anula</strong> y registra de nuevo. Así queda el rastro.</li>
 </ol></blockquote>
+
+<h2>1.6 La revisión del día de Lumi</h2>
+<p>Cada día, al abrir el <span class="ruta">Dashboard</span>, Lumi muestra arriba la <strong>Revisión del día</strong>. La ve solo el usuario con rol <strong>Administrador de empresa</strong> y permiso de Inventario.</p>
+<ol class="pasos">
+  <li>Mira <strong>Lo que veo hoy</strong>: productos por reponer, vencidos y por vencer, ingresos de inventario registrados hoy y cobros vencidos. Toca cualquiera para ir a esa pantalla.</li>
+  <li>Responde <strong>¿El inventario está al día?</strong>
+    <ul>
+      <li><span class="boton">✅ Sí, está al día</span>: listo.</li>
+      <li><span class="boton">⚠️ No, falta registrar</span>: Lumi explica qué va como compra, entrada, salida o venta y trae los botones para hacerlo. Al terminar pulsa <span class="boton">✔ Ya quedó al día</span>.</li>
+    </ul></li>
+  <li>Responde <strong>¿Hay nuevos ingresos de inventario?</strong> Debajo, Lumi dice si hoy ya se registró algún ingreso y cuál fue el último.
+    <ul>
+      <li><span class="boton">📦 Sí, llegó mercadería</span>: con factura, <span class="boton">🛒 Registrar compra</span>; sin factura, <span class="boton">📥 Entrada</span>. Después pulsa <span class="boton">✔ Ya lo registré</span>.</li>
+      <li><span class="boton">No, hoy no</span>: listo.</li>
+    </ul></li>
+  <li>Con las dos respondidas, la tarjeta queda en una línea: <em>«✅ Lista por hoy»</em>. Las respuestas valen por ese día; al día siguiente Lumi vuelve a preguntar.</li>
+</ol>
+<figure><img src="img/28-lumi-dia.jpg" alt="Revisión del día de Lumi en el Dashboard" width="92%" style="width:92%"><figcaption>Revisión del día: lo que pide atención hoy y las dos preguntas. Al responder «No, falta registrar», Lumi dice qué hacer.</figcaption></figure>
+<p>También se abre desde el botón <span class="boton">✦ Ayuda</span> de arriba: el panel de Lumi muestra si te falta responder y lleva a la revisión.</p>
 
 <!-- ═══════════════════ 2. CONFIGURACIÓN ═══════════════════ -->
 <h1 id="s2"><span class="num">2</span>Configuración inicial</h1>
@@ -761,7 +781,7 @@
 </table>
 <h3>El día a día en cinco líneas</h3>
 <ol class="pasos">
-  <li><strong>Al empezar:</strong> mira el Dashboard (por reponer) y el aviso de vencimientos.</li>
+  <li><strong>Al empezar:</strong> responde la revisión del día de Lumi en el Dashboard (por reponer, vencimientos, inventario al día e ingresos nuevos).</li>
   <li><strong>Llega mercadería:</strong> registra la compra con su factura, lote y costo.</li>
   <li><strong>Sale una factura:</strong> registra la venta con su número y fecha.</li>
   <li><strong>Entra un pago:</strong> regístralo en la venta con su recibo.</li>

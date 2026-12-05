@@ -46,6 +46,8 @@ const preambulo=`
          {id:2,nombre:'Jeringas 5 ml',stock:400,stockMin:50,unidad:'unidad',precio:2}],
     ventas:[{estado:'registrada',fecha:'2026-11-05',subtotal:1000,total:1150,cobrado:150},{estado:'anulada',fecha:'2026-11-06',subtotal:500,total:500,cobrado:0}]};
   const _saldoVenta=v=>v.estado==='anulada'?0:v.total-v.cobrado;
+  // La revisión del día de Lumi tiene su propia prueba (tests/lumi-dia.cjs).
+  const _lumiDiaAplica=()=>false, _pintarLumiDia=()=>{};
   ${permisos}
   ${empresa}
   ${['_etiquetaRol','_contextoEstablecimiento','_textoEstablecimiento','actualizarIdentidadEstablecimiento','permisosEfectivos','hasPermiso','puedeVerBalance','puedeAbrirFarmacia','puedeGestionarProcedimientosClinicos','applyRoleMenu','_syncBuscadorGlobal',

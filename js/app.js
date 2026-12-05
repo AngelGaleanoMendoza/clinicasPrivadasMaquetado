@@ -2410,6 +2410,12 @@ function _lumiPintar() {
   } else if(!partes.length) {
     partes.push('<p class="lumi-intro">No veo ningún error reciente. Si algo no te deja avanzar, búscalo aquí abajo o revisa los problemas frecuentes.</p>');
   }
+  if(_lumiDiaAplica()) {
+    const pend = _lumiDiaPendientes();
+    partes.push(`<section class="lumi-caso lumi-caso-dia"><div class="lumi-etiqueta">Revisión del día</div>
+      <p class="lumi-causa">${pend ? `Te ${pend === 1 ? 'falta 1 pregunta' : 'faltan 2 preguntas'}: si el inventario está al día y si llegó mercadería.` : '✅ Lista por hoy. Mañana vuelvo a preguntar.'}</p>
+      <div class="lumi-acciones"><button type="button" class="btn btn-secondary btn-sm" onclick="abrirRevisionLumiDia()">✦ ${pend ? 'Responder ahora' : 'Ver la revisión'}</button></div></section>`);
+  }
   partes.push(`<div class="lumi-buscar">
     <label for="lumi-q" class="lumi-sub">¿En qué te atascaste?</label>
     <input id="lumi-q" type="search" autocomplete="off" enterkeyhint="search" placeholder="Ej.: no guarda, no imprime, no puedo entrar" oninput="_lumiFiltrar(this.value)" onfocus="_lumiEnfocarBusqueda(this)">
@@ -3230,6 +3236,7 @@ function renderDashboardEmpresa() {
       <div><span class="empresa-kicker">Empresa privada</span><h2>${escAttr(currentClinica?.nombre || 'Tu empresa')}</h2></div>
       <span class="empresa-mes">${escAttr(nombreMes)}</span>
     </div>
+    ${_lumiDiaAplica() ? '<section class="lumi-dia" id="lumi-dia" aria-labelledby="lumi-dia-titulo"></section>' : ''}
     <div class="stats-grid" style="margin-bottom:18px">
       ${verFin ? `
       <div class="stat-card"><div class="stat-icon si-green">💰</div><div class="stat-info"><h3>${fmtC(ingresos)}</h3><p>Ingresos del mes</p></div></div>
@@ -3271,6 +3278,192 @@ function renderDashboardEmpresa() {
         : `<div class="empty-state" style="padding:24px 0"><div class="empty-icon" style="font-size:28px">💰</div><p>Aún no hay movimientos</p></div>`}
       </div>` : ''}
     </div>`;
+  _pintarLumiDia();
+}
+
+// ── Lumi: revisión del día del administrador de empresa ──
+// Al abrir el Dashboard, Lumi muestra lo que pide atención hoy y pregunta si el
+// inventario está al día y si llegó mercadería, con el botón para registrarlo.
+// Las respuestas valen por el día y en este equipo (localStorage): son un
+// recordatorio, no un registro; mañana vuelve a preguntar.
+let _lumiDiaVer = false;
+const _LUMI_DIA_DOC = /^(Anulación|Corrección) de (venta|compra)/i;   // devoluciones y ajustes, no mercadería nueva
+function _lumiDiaAplica() {
+  return !!currentUser && currentUser.key === 'admin_empresa' && esEmpresaMedica() && hasPermiso('inventario');
+}
+function _lumiDiaClave() { return `lm_lumi_dia:${currentUser?.id || ''}:${currentClinicaId || ''}`; }
+function _lumiDiaLeer() {
+  const vacio = { fecha:hoy(), alDia:null, ingresos:null };
+  try {
+    const r = JSON.parse(localStorage.getItem(_lumiDiaClave()) || 'null');
+    return r && r.fecha === hoy() ? { ...vacio, alDia:r.alDia ?? null, ingresos:r.ingresos ?? null } : vacio;
+  } catch(e) { return vacio; }
+}
+function _lumiDiaGuardar(r) {
+  try { localStorage.setItem(_lumiDiaClave(), JSON.stringify({ fecha:hoy(), alDia:r.alDia, ingresos:r.ingresos })); } catch(e) {}
+}
+// Preguntas sin cerrar: «No, falta registrar» y «Sí, llegó» siguen abiertas
+// hasta que se confirma que ya se registró.
+function _lumiDiaPendientes(r = _lumiDiaLeer()) {
+  return (['si', 'corregido'].includes(r.alDia) ? 0 : 1) + (['no', 'registrado'].includes(r.ingresos) ? 0 : 1);
+}
+function _datosLumiDia() {
+  const h = hoy();
+  const entradas = C.mov.filter(m => m.tipo === 'entrada' && !_LUMI_DIA_DOC.test(m.motivo || ''));
+  const ultima = entradas.reduce((u, m) => !u || m.fecha > u.fecha || (m.fecha === u.fecha && m.id > u.id) ? m : u, null);
+  const cobros = hasPermiso('contabilidad') ? C.ventas.filter(v => v.estado !== 'anulada' && _estadoCobroVenta(v) === 'vencida') : null;
+  return {
+    porReponer: C.inv.filter(p => p.stockMin > 0 && p.stock <= p.stockMin).length,
+    vencidos: C.inv.filter(p => _invVencStatus(p) === 'vencido').length,
+    porVencer: C.inv.filter(p => _invVencStatus(p) === 'alerta').length,
+    ingresosHoy: entradas.filter(m => m.fecha === h).length,
+    ultima: ultima ? { fecha:ultima.fecha, motivo:ultima.motivo || '', producto:C.inv.find(p => p.id === ultima.invId)?.nombre || '' } : null,
+    cobrosVencidos: cobros ? cobros.length : null,
+    montoVencido: cobros ? cobros.reduce((s, v) => s + _saldoVenta(v), 0) : 0,
+  };
+}
+function responderLumiDia(pregunta, valor) {
+  if(!['alDia', 'ingresos'].includes(pregunta)) return;
+  const r = _lumiDiaLeer();
+  r[pregunta] = valor;
+  _lumiDiaGuardar(r);
+  if(!_lumiDiaPendientes(r)) {
+    _lumiDiaVer = false;
+    toast('✦ Revisión del día lista. Mañana Lumi vuelve a preguntar.', 'success');
+  }
+  _pintarLumiDia();
+  // El foco sigue en la misma pregunta: el botón que se pulsó se volvió a pintar.
+  document.querySelector(`#lumi-dia [data-pregunta="${pregunta}"] [aria-pressed="true"], #lumi-dia [data-pregunta="${pregunta}"] .lumi-dia-op`)?.focus({ preventScroll:true });
+}
+function verLumiDia(ver) {
+  _lumiDiaVer = !!ver;
+  _pintarLumiDia();
+  document.querySelector(ver ? '#lumi-dia .lumi-dia-op' : '#lumi-dia .lumi-dia-compacta .btn')?.focus({ preventScroll:true });
+}
+// Lleva a la pantalla donde se registra y abre el formulario.
+function _lumiDiaIr(accion) {
+  const destinos = {
+    productos:   { vista:'inventario', antes:() => { invTab = 'productos'; } },
+    movimientos: { vista:'inventario', antes:() => { invTab = 'movimientos'; } },
+    compra:      { vista:'inventario', antes:() => { invTab = 'compras'; }, despues:() => abrirNuevaCompra() },
+    entrada:     { vista:'inventario', antes:() => { invTab = 'productos'; }, despues:() => openModalEntrada() },
+    salida:      { vista:'inventario', antes:() => { invTab = 'productos'; }, despues:() => openModalSalida() },
+    venta:       { vista:'contabilidad', antes:() => { contTab = 'ventas'; }, despues:() => abrirNuevaVenta() },
+    cobrar:      { vista:'contabilidad', antes:() => { contTab = 'cobrar'; } },
+  };
+  const d = destinos[accion];
+  if(!d) return;
+  d.antes?.();
+  Promise.resolve(navigate(d.vista)).then(() => { if(currentView === d.vista) d.despues?.(); });
+}
+function _pintarLumiDia() {
+  const el = document.getElementById('lumi-dia');
+  if(!el) return;
+  if(!_lumiDiaAplica()) { el.remove(); return; }
+  const r = _lumiDiaLeer(), d = _datosLumiDia(), pend = _lumiDiaPendientes(r);
+  const verCont = hasPermiso('contabilidad');
+  const fechaTxt = new Date(hoy() + 'T12:00:00').toLocaleDateString('es-ES', { weekday:'long', day:'numeric', month:'long' });
+  const cabeza = `<header class="lumi-dia-cabeza">
+      <div class="lumi-avatar" aria-hidden="true">✦</div>
+      <div class="lumi-dia-titulo"><h3 id="lumi-dia-titulo">Revisión del día</h3><p>Lumi · ${escAttr(fechaTxt)}</p></div>
+      ${pend ? `<span class="lumi-dia-estado">${pend === 1 ? '1 pregunta' : '2 preguntas'} por responder</span>` : '<span class="lumi-dia-estado listo">✅ Lista por hoy</span>'}
+    </header>`;
+  if(!pend && !_lumiDiaVer) {
+    const resumen = [r.alDia === 'corregido' ? 'Inventario al día (se registró lo que faltaba)' : 'Inventario al día',
+      r.ingresos === 'registrado' ? 'ingresos de hoy registrados' : 'sin ingresos nuevos hoy'].join(' · ');
+    el.innerHTML = `${cabeza}<div class="lumi-dia-compacta"><p>${resumen}.</p>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="verLumiDia(true)">Ver revisión</button></div>`;
+    return;
+  }
+  const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+  const dato = (cls, ico, texto, accion, titulo) => `<button type="button" class="lumi-dia-dato ${cls}" onclick="_lumiDiaIr('${accion}')" title="${escAttr(titulo)}"><span aria-hidden="true">${ico}</span>${texto}</button>`;
+  const datos = [
+    d.porReponer ? dato('aviso', '📦', plural(d.porReponer, 'producto por reponer', 'productos por reponer'), 'productos', 'Ver los productos en el mínimo o por debajo')
+                 : dato('ok', '📦', 'Nada por reponer', 'productos', 'Ver productos'),
+    d.vencidos ? dato('alerta', '💀', plural(d.vencidos, 'producto vencido', 'productos vencidos'), 'productos', 'Retíralos con una salida y actualiza su fecha') : '',
+    d.porVencer ? dato('aviso', '🔔', plural(d.porVencer, 'por vencer', 'por vencer'), 'productos', 'Productos dentro de su alerta de vencimiento') : '',
+    !d.vencidos && !d.porVencer ? dato('ok', '✅', 'Sin vencimientos cerca', 'productos', 'Ver productos') : '',
+    dato('', '📥', `Ingresos de hoy: ${d.ingresosHoy}`, 'movimientos', 'Ver los movimientos de inventario'),
+    d.cobrosVencidos == null ? '' : d.cobrosVencidos
+      ? dato('alerta', '🧾', `${plural(d.cobrosVencidos, 'cobro vencido', 'cobros vencidos')} · ${fmtC(d.montoVencido)}`, 'cobrar', 'Ver las cuentas por cobrar')
+      : dato('ok', '🧾', 'Cobros al día', 'cobrar', 'Ver las cuentas por cobrar'),
+  ].filter(Boolean).join('');
+  const op = (pregunta, valor, texto, activo) => `<button type="button" class="lumi-dia-op" aria-pressed="${activo}" onclick="responderLumiDia('${pregunta}','${valor}')">${texto}</button>`;
+  const accion = (k, texto) => `<button type="button" class="btn btn-secondary btn-sm" onclick="_lumiDiaIr('${k}')">${texto}</button>`;
+  const listo = (pregunta, valor, texto) => `<button type="button" class="btn btn-primary btn-sm" onclick="responderLumiDia('${pregunta}','${valor}')">${texto}</button>`;
+
+  // 1. ¿El inventario está al día?
+  const alDiaSi = ['si', 'corregido'].includes(r.alDia);
+  const guiaAlDia = r.alDia === 'no' ? `<div class="lumi-dia-guia" role="status">
+      <strong>Registra lo que falte antes de vender:</strong>
+      <ul>
+        <li>Factura de proveedor → <strong>🛒 Compra</strong> (queda con lote, costo y deuda).</li>
+        <li>Producto sin factura o que sobra al contar → <strong>📥 Entrada</strong>: solo lo que entra y el motivo.</li>
+        <li>Vencido, dañado o que falta al contar → <strong>📤 Salida</strong> con el motivo.</li>
+        ${verCont ? '<li>Venta del día sin registrar → <strong>🧾 Venta</strong>.</li>' : ''}
+      </ul>
+      <div class="lumi-dia-acciones">${accion('compra', '🛒 Compra')}${accion('entrada', '📥 Entrada')}${accion('salida', '📤 Salida')}${verCont ? accion('venta', '🧾 Venta') : ''}
+        ${listo('alDia', 'corregido', '✔ Ya quedó al día')}</div>
+    </div>`
+    : r.alDia === 'corregido' ? '<p class="lumi-dia-hecho">✔ Registraste lo que faltaba: el inventario quedó al día.</p>' : '';
+  // 2. ¿Hay nuevos ingresos de inventario?
+  const sistema = d.ingresosHoy
+    ? `En el sistema: hoy ya se ${d.ingresosHoy === 1 ? 'registró 1 ingreso' : `registraron ${d.ingresosHoy} ingresos`}.`
+    : d.ultima ? `En el sistema: hoy no hay ingresos. El último fue el ${formatFecha(d.ultima.fecha)}${d.ultima.motivo ? ` · ${escAttr(d.ultima.motivo)}` : ''}.`
+    : 'En el sistema todavía no hay ingresos registrados.';
+  const guiaIngresos = r.ingresos === 'si' ? `<div class="lumi-dia-guia" role="status">
+      <strong>Regístralo ahora, antes de vender ese producto:</strong>
+      <ul>
+        <li>¿Viene con factura del proveedor? → <strong>🛒 Registrar compra</strong>.</li>
+        <li>¿Sin factura (devolución, donación, ajuste)? → <strong>📥 Entrada</strong> con el motivo.</li>
+      </ul>
+      ${d.ingresosHoy ? `<p class="lumi-dia-hecho">Ya veo ${d.ingresosHoy === 1 ? '1 ingreso registrado' : `${d.ingresosHoy} ingresos registrados`} hoy. Si es todo, pulsa «Ya lo registré».</p>` : ''}
+      <div class="lumi-dia-acciones">${accion('compra', '🛒 Registrar compra')}${accion('entrada', '📥 Entrada')}
+        ${listo('ingresos', 'registrado', '✔ Ya lo registré')}</div>
+    </div>`
+    : r.ingresos === 'registrado' ? '<p class="lumi-dia-hecho">✔ Los ingresos de hoy quedaron registrados.</p>' : '';
+  const clasePregunta = (resuelta, abierta) => resuelta ? ' resuelta' : abierta ? ' en-curso' : '';
+
+  el.innerHTML = `${cabeza}
+    <div class="lumi-sub lumi-dia-sub">Lo que veo hoy</div>
+    <div class="lumi-dia-veo">${datos}</div>
+    <ol class="lumi-dia-preguntas">
+      <li class="lumi-dia-pregunta${clasePregunta(alDiaSi, r.alDia === 'no')}" data-pregunta="alDia">
+        <div class="lumi-dia-q"><span class="lumi-dia-num" aria-hidden="true">1</span><span>¿El inventario está al día?</span></div>
+        <p class="lumi-dia-ayuda">Todo lo que entró y salió está registrado y el stock del sistema coincide con la bodega.</p>
+        <div class="lumi-dia-opciones" role="group" aria-label="¿El inventario está al día?">
+          ${op('alDia', 'si', '✅ Sí, está al día', alDiaSi)}${op('alDia', 'no', '⚠️ No, falta registrar', r.alDia === 'no')}
+        </div>
+        ${guiaAlDia}
+      </li>
+      <li class="lumi-dia-pregunta${clasePregunta(['no', 'registrado'].includes(r.ingresos), r.ingresos === 'si')}" data-pregunta="ingresos">
+        <div class="lumi-dia-q"><span class="lumi-dia-num" aria-hidden="true">2</span><span>¿Hay nuevos ingresos de inventario?</span></div>
+        <p class="lumi-dia-ayuda">Mercadería que llegó hoy y todavía no está en el sistema.</p>
+        <p class="lumi-dia-sistema">${sistema}</p>
+        <div class="lumi-dia-opciones" role="group" aria-label="¿Hay nuevos ingresos de inventario?">
+          ${op('ingresos', 'si', '📦 Sí, llegó mercadería', ['si', 'registrado'].includes(r.ingresos))}${op('ingresos', 'no', 'No, hoy no', r.ingresos === 'no')}
+        </div>
+        ${guiaIngresos}
+      </li>
+    </ol>
+    <footer class="lumi-dia-pie">
+      <span>Las respuestas valen por hoy: mañana Lumi vuelve a preguntar.</span>
+      <span class="lumi-dia-pie-acciones">
+        <a class="lumi-link" href="output/guia-inventario/Guia-inventario-paso-a-paso.pdf" target="_blank" rel="noopener">📘 Guía paso a paso</a>
+        ${!pend ? '<button type="button" class="lumi-link" onclick="verLumiDia(false)">Ocultar</button>' : ''}
+      </span>
+    </footer>`;
+}
+// Desde el panel de Lumi: lleva a la revisión del día en el Dashboard.
+function abrirRevisionLumiDia() {
+  cerrarLumi();
+  _lumiDiaVer = true;
+  Promise.resolve(currentView === 'dashboard' ? _pintarLumiDia() : navigate('dashboard')).then(() => {
+    const el = document.getElementById('lumi-dia');
+    if(!el) return;
+    el.scrollIntoView({ behavior:'smooth', block:'start' });
+    el.querySelector('.lumi-dia-op')?.focus({ preventScroll:true });
+  });
 }
 
 function renderDashboardFarmacia() {

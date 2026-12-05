@@ -5,7 +5,7 @@ const anchos = {'00-flujo':100,'01-inicio':100,'02-inventario-productos':100,'02
   '08-compra-detalle':52,'09-pago-proveedor':44,'10-proveedores':100,'11-movimientos':74,'12-kardex':60,'13-calendario':66,'14-reportes':100,
   '15-ventas-lista':90,'16-venta-nueva':56,'17-venta-atrasada':66,'18-numero-repetido-aviso':62,'19-comparar-ventas':70,'20-venta-detalle':46,
   '21-cobro':44,'22-marcar-cobrada':44,'23-por-cobrar':100,'24-aviso-vencimientos':100,'25-carga-inventario':64,'26-cambiar-fecha-carga':64,
-  '27-informe-maestro':64,'33-agregar-cajas':66,'34-kardex-despues':58,'30-tel-inventario':32,'31-tel-venta':32,'32-tel-salida':32};
+  '27-informe-maestro':64,'28-lumi-dia':92,'33-agregar-cajas':66,'34-kardex-despues':58,'30-tel-inventario':32,'31-tel-venta':32,'32-tel-salida':32};
 const archivo = process.argv[2];
 let html = fs.readFileSync(archivo, 'utf8');
 const faltan = [];

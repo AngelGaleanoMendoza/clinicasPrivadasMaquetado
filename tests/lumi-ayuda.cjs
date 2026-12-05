@@ -44,6 +44,8 @@ const preambulo=`
   let respuestaConfirm=true;
   const customConfirm=async o=>{window.__acciones.push('confirm:'+o.title);return respuestaConfirm;};
   const guardarBorradoresSesion=()=>window.__acciones.push('borradores');
+  // La revisión del día (solo admin de empresa) tiene su propia prueba: tests/lumi-dia.cjs.
+  const _lumiDiaAplica=()=>false, _lumiDiaPendientes=()=>0;
   ${extraer('escAttr')}
   ${extraer('toast')}
   ${lumi}

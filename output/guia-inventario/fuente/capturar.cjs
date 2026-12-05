@@ -363,6 +363,13 @@ function datosEjemplo() {
   await foto('27-informe-maestro', {elemento:'.lc-modulo'});
   await p.setViewportSize({width:1280, height:860});
 
+  // 12b'. Revisión del día de Lumi (admin de empresa), con «No, falta registrar» abierto
+  await p.setViewportSize({width:1280, height:1100});
+  await p.evaluate(() => { try { localStorage.removeItem(_lumiDiaClave()); } catch(e) {} });
+  await ir('dashboard');
+  await p.evaluate(() => responderLumiDia('alDia', 'no'));
+  await foto('28-lumi-dia', {elemento:'#lumi-dia'});
+
   // 12c. Caso del chat: agregar 3 cajas a un producto que ya existe y ver el kardex después
   await p.setViewportSize({width:1280, height:900});
   await ir('inventario', "switchInvTab('productos')");
