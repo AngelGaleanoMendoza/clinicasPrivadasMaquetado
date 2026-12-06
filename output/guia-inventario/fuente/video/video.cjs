@@ -300,7 +300,7 @@ const CAPITULOS = {
   },
   async compra() {
     await capitulo(4);
-    await enApp(() => { window.scrollTo(0, 0); });
+    await enApp(async () => { invTab = 'productos'; await navigate('inventario'); window.scrollTo(0, 0); });
     await rotulo('Paso 3', 'Registrar una compra', 'Toda factura de proveedor entra como <em>🛒 Compra</em>, nunca como entrada manual.');
     await enfocar('button[onclick="abrirNuevaCompra()"]', 0.4, 4);
     await esperar(1.2);

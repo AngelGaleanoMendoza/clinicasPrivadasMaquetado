@@ -81,7 +81,7 @@
   .fin-lista b { display: block; color: #5EEAD4; font-size: 14px; letter-spacing: .1em; text-transform: uppercase; margin-bottom: 4px; }
 </style></head>
 <body>
-  <header id="cabeza"><div class="marca"><i>✦</i>Lumea Med <span>· Inventario paso a paso</span></div><div id="capitulos"></div></header>
+  <header id="cabeza"><div class="marca"><i>✦</i>Lumea Med <span id="marca-sub">· Inventario paso a paso</span></div><div id="capitulos"></div></header>
   <div id="marco"><div id="camara">
   <div id="ventana"><div id="barra"><b></b><b></b><b></b><span>lumeamed.net</span></div><iframe id="app" name="app"></iframe></div>
   <div id="capa">
@@ -98,7 +98,7 @@
   const rebote = p => { p = clamp(p); const c = 1.70158; return 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2); };
   const entre = (t, a, b) => clamp((t - a) / (b - a));
 
-  window.capitulos = n => { $('#capitulos').innerHTML = Array.from({length: 10}, (_, i) => `<b class="${i + 1 < n ? 'hecho' : i + 1 === n ? 'actual' : ''}"></b>`).join(''); };
+  window.capitulos = n => { $('#capitulos').innerHTML = Array.from({length: window.totalCap || 10}, (_, i) => `<b class="${i + 1 < n ? 'hecho' : i + 1 === n ? 'actual' : ''}"></b>`).join(''); };
   window.rotular = (num, cap, txt) => { $('#rot-num').textContent = num; $('#rot-cap').textContent = cap; $('#rot-txt').innerHTML = txt; };
   window.avisar = (txt, ambar) => { const a = $('#aviso'); a.innerHTML = txt; a.className = ambar ? 'aviso-ambar' : ''; };
 
@@ -127,7 +127,7 @@
   window.escenas = {
     intro(t) {
       montar('intro', `<div class="centro"><div class="logo">✦</div><div class="kicker">Lumea Med · Guía en video</div>
-        <div class="titulo">Inventario paso a paso</div><div class="bajada">Entradas, salidas, ventas, alertas y cierre del mes</div><div class="raya"></div></div>`);
+        <div class="titulo">${window.tituloIntro || 'Inventario paso a paso'}</div><div class="bajada">${window.bajadaIntro || 'Entradas, salidas, ventas, alertas y cierre del mes'}</div><div class="raya"></div></div>`);
       aparecer($('.logo'), entre(t, 0.1, 0.9), 0, 0.5);
       aparecer($('.kicker'), entre(t, 0.6, 1.3));
       aparecer($('.titulo'), entre(t, 0.9, 1.7), 40);

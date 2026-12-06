@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Entradas y salidas de inventario · Lumea Med</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  @page { size: Letter; margin: 16mm 15mm 18mm 15mm; }
+  :root { --azul:#2563EB; --azul-osc:#1E3A8A; --tinta:#0F172A; --gris:#475569; --suave:#64748B; --borde:#E2E8F0; --fondo:#F8FAFC;
+          --verde:#059669; --naranja:#EA580C; --rojo:#DC2626; --morado:#7C3AED; --ambar:#D97706; }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin: 0; font-family: 'Inter', 'Segoe UI', Arial, sans-serif; font-size: 10.5pt; line-height: 1.5; color: var(--tinta); background: #fff; }
+  main { max-width: 186mm; margin: 0 auto; }
+  h1, h2, h3 { line-height: 1.25; color: var(--tinta); }
+  h1 { font-size: 22pt; margin: 0 0 4mm; padding-top: 2mm; break-before: page; letter-spacing: -0.01em; }
+  h1 .num { display: inline-block; min-width: 11mm; height: 11mm; line-height: 11mm; text-align: center; border-radius: 3mm;
+            background: var(--azul); color: #fff; font-size: 15pt; margin-right: 3mm; vertical-align: 1mm; }
+  h1 + .entrada { font-size: 11.5pt; color: var(--gris); margin: 0 0 5mm; border-bottom: 1px solid var(--borde); padding-bottom: 4mm; }
+  h2 { font-size: 14pt; margin: 7mm 0 2.5mm; color: var(--azul-osc); break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 5mm 0 2mm; break-after: avoid; }
+  p { margin: 0 0 2.5mm; }
+  ul, ol { margin: 0 0 3mm; padding-left: 6mm; }
+  li { margin: 0 0 1.2mm; }
+  strong { font-weight: 700; }
+  .boton { display: inline-block; border: 1px solid #CBD5E1; border-radius: 1.6mm; padding: 0 1.6mm; background: #F1F5F9; font-weight: 600; font-size: 9.5pt; white-space: nowrap; }
+  .ruta { font-weight: 700; color: var(--azul-osc); }
+  .nota-pie { color: var(--suave); font-size: 9pt; }
+
+  /* Pasos numerados */
+  ol.pasos { list-style: none; counter-reset: paso; padding-left: 0; }
+  ol.pasos > li { counter-increment: paso; position: relative; padding: 0 0 0 10mm; margin: 0 0 2.4mm; break-inside: avoid; }
+  ol.pasos > li::before { content: counter(paso); position: absolute; left: 0; top: 0.2mm; width: 6.4mm; height: 6.4mm; line-height: 6.4mm; border-radius: 50%;
+                          background: var(--azul); color: #fff; font-weight: 800; font-size: 9pt; text-align: center; }
+  ol.pasos ul { margin-top: 1mm; }
+
+  /* Avisos */
+  blockquote { margin: 3mm 0 4mm; padding: 3mm 4mm 2mm; border-radius: 2.5mm; border-left: 1.4mm solid var(--azul); background: #EFF6FF; break-inside: avoid; }
+  blockquote p:last-child { margin-bottom: 1mm; }
+  blockquote.importante { border-color: var(--ambar); background: #FFFBEB; }
+  blockquote.alerta { border-color: var(--rojo); background: #FEF2F2; }
+  blockquote.sistema { border-color: var(--verde); background: #ECFDF5; }
+  blockquote > p:first-child > strong:first-child { display: block; margin-bottom: 0.8mm; }
+
+  /* Figuras */
+  figure { margin: 3mm 0 5mm; text-align: center; break-inside: avoid; }
+  figure img { max-width: 100%; border: 1px solid var(--borde); border-radius: 2.5mm; box-shadow: 0 1mm 3mm rgba(15,23,42,0.08); }
+  figure.sin-borde img { border: 0; box-shadow: none; }
+  figcaption { font-size: 9pt; color: var(--suave); margin-top: 1.6mm; }
+  .telefonos { display: flex; gap: 5mm; justify-content: center; align-items: flex-start; break-inside: avoid; margin: 3mm 0 5mm; }
+  .telefonos figure { margin: 0; flex: 0 0 31%; }
+  .telefonos figure img { width: 100%; }
+
+  /* Tablas */
+  table { width: 100%; border-collapse: collapse; margin: 2mm 0 5mm; font-size: 9.4pt; break-inside: auto; }
+  th, td { border: 1px solid var(--borde); padding: 1.6mm 2.2mm; text-align: left; vertical-align: top; }
+  thead th { background: #EEF2FF; color: var(--azul-osc); font-size: 8.8pt; text-transform: uppercase; letter-spacing: 0.02em; }
+  tr { break-inside: avoid; }
+  tbody tr:nth-child(even) td { background: #FAFBFD; }
+  table.compacta { font-size: 8.9pt; }
+  table.compacta td { padding: 1.2mm 2mm; }
+  .tag { display: inline-block; border-radius: 99px; padding: 0 2mm; font-weight: 700; font-size: 8.6pt; white-space: nowrap; }
+  .t-verde { background: #DCFCE7; color: #166534; } .t-naranja { background: #FFEDD5; color: #9A3412; }
+  .t-rojo { background: #FEE2E2; color: #991B1B; } .t-azul { background: #DBEAFE; color: #1E40AF; } .t-ambar { background: #FEF3C7; color: #92400E; }
+
+  /* Portada e índice */
+  .portada { height: 245mm; display: flex; flex-direction: column; justify-content: space-between; padding: 8mm 4mm 0; }
+  .marca { font-weight: 800; letter-spacing: 0.08em; color: var(--azul); font-size: 11pt; text-transform: uppercase; }
+  .portada h1 { break-before: auto; font-size: 34pt; line-height: 1.1; margin: 0 0 5mm; letter-spacing: -0.02em; }
+  .portada .bajada { font-size: 15pt; color: var(--gris); margin: 0 0 9mm; max-width: 150mm; }
+  .portada .bloque { border-top: 1.2mm solid var(--azul); padding-top: 5mm; display: grid; grid-template-columns: 1fr 1fr; gap: 4mm 8mm; font-size: 10pt; color: var(--gris); }
+  .portada .bloque strong { color: var(--tinta); display: block; }
+  .portada figure { margin: 0; }
+  .indice { columns: 2; column-gap: 10mm; font-size: 10pt; }
+  .indice ol { padding-left: 5mm; margin: 0; }
+  .indice > ol > li { break-inside: avoid; margin-bottom: 2mm; font-weight: 700; }
+  .indice ol ol { font-weight: 400; color: var(--gris); margin-top: 0.6mm; }
+  .indice a { color: inherit; text-decoration: none; }
+  .checklist { list-style: none; padding-left: 0; }
+  .checklist li { padding-left: 7mm; position: relative; }
+  .checklist li::before { content: '☐'; position: absolute; left: 0; top: -0.4mm; font-size: 12pt; color: var(--azul); }
+
+  @media screen {
+    body { background: #E2E8F0; }
+    main { background: #fff; padding: 14mm 16mm; margin: 8mm auto; box-shadow: 0 2mm 8mm rgba(0,0,0,.12); }
+  }
+</style>
+</head>
+<body>
+<main>
+<section class="portada">
+  <div>
+    <div class="marca">Lumea Med · Guía rápida</div>
+    <h1>Entradas y salidas de inventario</h1>
+    <p class="bajada">Cómo meter producto al inventario y cómo sacarlo, paso a paso.</p>
+  </div>
+  <table>
+    <thead><tr><th style="width:46%">Si quieres…</th><th>Usa…</th></tr></thead>
+    <tbody>
+      <tr><td>Meter mercadería que llegó <strong>con factura del proveedor</strong></td><td><span class="boton">🛒 Compra</span> (página 2)</td></tr>
+      <tr><td>Meter producto <strong>sin factura</strong> o sumar cajas que faltaban</td><td><span class="boton">📥 Entrada</span> (página 4)</td></tr>
+      <tr><td>Sacar producto <strong>vencido, dañado o de muestra</strong></td><td><span class="boton">📤 Salida</span> (página 5)</td></tr>
+      <tr><td>Sacar producto <strong>vendido</strong></td><td>Nada aquí: la venta lo descuenta sola (<span class="ruta">Contabilidad › Ventas</span>)</td></tr>
+    </tbody>
+  </table>
+  <blockquote class="importante"><p><strong>Tres reglas</strong></p><ol>
+    <li>Con factura de proveedor = <strong>Compra</strong>. Sin factura = <strong>Entrada</strong>.</li>
+    <li>En la cantidad escribe <strong>solo lo que entra o sale</strong>, nunca el total.</li>
+    <li>Escribe siempre el <strong>motivo</strong>: es la observación que queda en el kardex.</li>
+  </ol></blockquote>
+</section>
+
+<h1 id="s1"><span class="num">1</span>Entrada con factura: Compra</h1>
+<p class="entrada">Toda mercadería que llega con factura del proveedor se registra como compra: sube el stock, crea el lote con su costo y deja la deuda con el proveedor.</p>
+<ol class="pasos">
+  <li>Entra a <span class="ruta">Inventario</span> y pulsa <span class="boton">🛒 Compra</span>.</li>
+  <li>Elige el <strong>Proveedor</strong>, la <strong>Fecha</strong> de la factura y escribe el <strong>N.º de factura del proveedor</strong>.</li>
+  <li>En <strong>Condición</strong> elige <em>De contado</em> o <em>Al crédito</em> (con su fecha en <strong>Vence el</strong>).</li>
+  <li>En la línea del producto escribe parte del nombre y elígelo de la lista.</li>
+  <li>Escribe el <strong>Lote</strong> de la caja, la <strong>Cantidad</strong> y el <strong>Costo sin IVA</strong>. Si lleva IVA, elige <em>Con IVA (gravado)</em>.</li>
+  <li>Para otro producto pulsa <span class="boton">+ Agregar producto</span>.</li>
+  <li>Compara el resumen con la factura y pulsa <span class="boton">🛒 Registrar compra</span>.</li>
+</ol>
+<figure><img src="img/06-compra-nueva.jpg" alt="Nueva compra" width="62%" style="width:62%"><figcaption>Compra con proveedor, factura, crédito y dos productos con su lote.</figcaption></figure>
+<figure><img src="img/06c-buscador-producto.jpg" alt="Buscar producto" width="62%" style="width:62%"><figcaption>Al escribir parte del nombre aparece la lista de productos.</figcaption></figure>
+<figure><img src="img/06b-compra-totales.jpg" alt="Totales de la compra" width="62%" style="width:62%"><figcaption>Revisa el total contra la factura antes de registrar.</figcaption></figure>
+<blockquote class="sistema"><p><strong>Qué hace el sistema</strong>Sube el stock, crea el lote con su costo, recalcula el costo promedio y anota la entrada en el kardex. Si es de contado, anota el pago en Finanzas; si es al crédito, queda en «Por pagar».</p></blockquote>
+
+<h1 id="s2"><span class="num">2</span>Entrada sin factura: agregar cajas</h1>
+<p class="entrada">Para producto que entra sin factura: un sobrante al contar, una devolución, una donación o una muestra. Ejemplo: «Hay 37 cajas, súmale 4».</p>
+<ol class="pasos">
+  <li>En <span class="ruta">Inventario</span> busca el producto y pulsa su botón verde <span class="boton">📥</span>.</li>
+  <li>En la cantidad escribe <strong>solo lo que entra</strong>: si hay 37 y deben quedar 41, escribe <strong>4</strong>.</li>
+  <li>Revisa la <strong>Fecha</strong> (viene la de hoy).</li>
+  <li>En <strong>Motivo / Proveedor</strong> escribe la observación. Ej.: «Conteo físico: había 41 y el sistema decía 37».</li>
+  <li>Pulsa <span class="boton">📥 Confirmar Entrada</span>.</li>
+</ol>
+<figure><img src="img/33-agregar-cajas.jpg" alt="Entrada de cajas" width="66%" style="width:66%"><figcaption>Entrada de 3 cajas con su motivo.</figcaption></figure>
+<blockquote class="importante"><p><strong>No la uses para compras</strong>La entrada manual no crea lote, no guarda costo ni deuda con el proveedor. Si hay factura, usa Compra.</p></blockquote>
+
+<h1 id="s3"><span class="num">3</span>Salida: vencidos, dañados y muestras</h1>
+<p class="entrada">Para producto que sale sin venta. Las ventas no van aquí: se registran en <span class="ruta">Contabilidad › Ventas</span> y descuentan el stock solas.</p>
+<ol class="pasos">
+  <li>En <span class="ruta">Inventario</span> busca el producto y pulsa su botón rojo <span class="boton">📤</span>.</li>
+  <li>Escribe la <strong>cantidad que sale</strong>.</li>
+  <li>Revisa la <strong>Fecha</strong> y escribe el <strong>Motivo</strong>. Ej.: «Merma: producto vencido».</li>
+  <li>Pulsa <span class="boton">📤 Confirmar Salida</span>. Sale primero del lote más antiguo.</li>
+</ol>
+<figure><img src="img/05-salida-manual.jpg" alt="Salida manual" width="60%" style="width:60%"><figcaption>Salida de 5 frascos vencidos.</figcaption></figure>
+<blockquote class="alerta"><p><strong>«Stock insuficiente»</strong>Si sacas más de lo que hay, el sistema pregunta «¿Registrar de todas formas?». Pulsa <strong>Cancelar</strong> y revisa: casi siempre falta registrar una compra o la cantidad está mal escrita.</p></blockquote>
+<div class="telefonos"><figure><img src="img/32-tel-salida.jpg" alt="Salida en el teléfono" width="32%"><figcaption>Lo mismo desde el teléfono.</figcaption></figure></div>
+
+<h1 id="s4"><span class="num">4</span>Comprobar en el kardex</h1>
+<p class="entrada">Después de cada entrada o salida, el botón <span class="boton">📋</span> del producto muestra el stock y cada movimiento con su motivo.</p>
+<figure><img src="img/34-kardex-despues.jpg" alt="Kardex" width="58%" style="width:58%"><figcaption>Stock actual, lotes y la entrada con su observación arriba.</figcaption></figure>
+<table>
+  <thead><tr><th style="width:40%">Pregunta</th><th>Respuesta</th></tr></thead>
+  <tbody>
+    <tr><td>Escribí el total en vez de lo que entraba.</td><td>Haz una salida por la diferencia con el motivo «Corrección».</td></tr>
+    <tr><td>Metí una compra como entrada manual.</td><td>Haz una salida por la misma cantidad con motivo «Corrección: va como compra» y registra la compra.</td></tr>
+    <tr><td>El kardex muestra un saldo negativo en una fecha vieja.</td><td>Si el stock actual coincide con la bodega, no hay que hacer nada.</td></tr>
+    <tr><td>No me aparecen los botones 📥 y 📤.</td><td>Tu usuario no tiene permiso de Inventario: pídeselo al administrador.</td></tr>
+  </tbody>
+</table>
+
+</main>
+</body>
+</html>
