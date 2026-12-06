@@ -588,8 +588,14 @@ const CAPITULOS = {
     });
     // Se entra directo a la pestaña del informe: el resto del libro no tiene datos de ejemplo.
     await enApp(async () => {
+      const pausa = ms => new Promise(r => setTimeout(r, ms));
+      // La pestaña se abre cuando el libro terminó de cargar su catálogo; si no, vuelve a «Reportes».
+      document.getElementById('lc-estado').style.display = 'none';
       await navigate('libro-contable');
+      for(let i = 0; i < 80 && !document.querySelector('#lc-tabs [data-panel="reportes"].active'); i++) await pausa(50);
+      await pausa(150);
       document.querySelector('#lc-tabs [data-panel="maestro"]').click();
+      for(let i = 0; i < 80 && !document.getElementById('im-filtros'); i++) await pausa(50);
       const m = document.querySelector('#lc-panel input[name=mes]'); m.value = '2026-11';
       document.getElementById('im-informe').replaceChildren(); document.getElementById('im-estado').textContent = '';
       window.scrollTo(0, 0);
