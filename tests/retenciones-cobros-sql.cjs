@@ -6,6 +6,7 @@ const { PGlite } = require(process.env.PGLITE_MODULE || '@electric-sql/pglite');
 const leer = archivo => fs.readFileSync(path.join(__dirname, '..', archivo), 'utf8');
 const contabilidad = leer('migracion_contabilidad.sql');
 const migracion = leer('migracion_retenciones_cobros.sql');
+const constancias = leer('migracion_constancias_retenciones_cobros.sql');
 const definicion = tabla => contabilidad.match(new RegExp('CREATE TABLE IF NOT EXISTS public\\.' + tabla + ' \\([\\s\\S]*?\\n\\);'))[0];
 
 (async () => {
@@ -38,6 +39,8 @@ const definicion = tabla => contabilidad.match(new RegExp('CREATE TABLE IF NOT E
     for(let i = 0; i < 2; i++) {
       const resultados = await db.exec(migracion);
       assert.equal(resultados.at(-1).rows[0].retenciones_cobros_listas, true);
+      const actualizacion = await db.exec(constancias);
+      assert.equal(actualizacion.at(-1).rows[0].constancias_cobros_listas, true);
     }
     await db.exec('SET ROLE authenticated;');
     const base = {
@@ -64,8 +67,29 @@ const definicion = tabla => contabilidad.match(new RegExp('CREATE TABLE IF NOT E
       FROM public.venta_cobros c JOIN public.finanzas f ON f.id = c.finanzas_id WHERE c.id = $1
     `, [id]);
     assert.deepEqual(rows, [{ numero_recibo:'R-01', monto:'140.00', retencion_ir_1:'2.00', retencion_ir_2:'3.00', ingreso:'140.00' }]);
+    const guardarConstancias = cobro => db.query(
+      'SELECT public.registrar_cobro_cliente_con_constancias($1::jsonb, $2) AS id', [JSON.stringify(cobro), 'Cobro con constancia']
+    );
+    const conNumeros = { ...mixto, numero_retencion_1:'000042', numero_retencion_2:' R2-000083 ',
+      solicitud_cobro:'00000000-0000-4000-8000-000000000003' };
+    const guardado = await guardarConstancias(conNumeros);
+    assert.deepEqual((await guardarConstancias(conNumeros)).rows, guardado.rows);
+    assert.deepEqual((await db.query('SELECT numero_retencion_1, numero_retencion_2 FROM public.venta_cobros WHERE id = $1', [guardado.rows[0].id])).rows,
+      [{ numero_retencion_1:'000042', numero_retencion_2:'R2-000083' }]);
+    await assert.rejects(guardarConstancias({ ...conNumeros, numero_retencion_1:'000043' }), /otros números de constancia/);
+    const otro = { ...conNumeros, solicitud_cobro:'00000000-0000-4000-8000-000000000004' };
+    for (const cambios of [{ retencion_ir_1:0 }, { retencion_ir_2:0 }, { numero_retencion_1:'x'.repeat(41) },
+      { numero_retencion_1:'mal<texto' }, { numero_retencion_2:'mal\ntexto' }]) {
+      await assert.rejects(guardarConstancias({ ...otro, ...cambios }), /violates check constraint/);
+    }
+    await assert.rejects(guardarConstancias({ ...otro, venta_id:2, clinica_id:3 }), /venta no está disponible/);
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM public.finanzas')).rows[0].n, 2);
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM public.venta_cobros')).rows[0].n, 4);
+    const una = await guardarConstancias({ ...otro, monto:0, retencion_ir_1:0, numero_retencion_1:'   ' });
+    assert.deepEqual((await db.query('SELECT numero_retencion_1, numero_retencion_2, finanzas_id FROM public.venta_cobros WHERE id = $1', [una.rows[0].id])).rows,
+      [{ numero_retencion_1:null, numero_retencion_2:'R2-000083', finanzas_id:null }]);
   } finally {
     await db.close();
   }
-  console.log('OK: retenciones por tasa, saldo, cobros solo retenidos, reintentos, atomicidad y aislamiento por empresa.');
+  console.log('OK: retenciones por tasa, constancias opcionales, saldo, cobros solo retenidos, reintentos, atomicidad y aislamiento por empresa.');
 })().catch(e => { console.error(e); process.exitCode = 1; });

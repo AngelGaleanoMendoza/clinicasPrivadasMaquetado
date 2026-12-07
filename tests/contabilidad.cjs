@@ -936,6 +936,74 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
     assert.match(retencionesCobro.estadoCuenta,/Retención 2 % C\$ 10\.00/);
     assert.deepEqual(retencionesCobro.quitado,['venta_cobros']);
 
+    const constancias=await page.evaluate(async({VENTA_CRED,CLIENTES})=>{
+      const venta=fromVenta(VENTA_CRED);
+      __estado({C:{cliCom:CLIENTES,ventas:[venta]}});
+      abrirCobroVenta(venta.id);
+      const campo=id=>document.getElementById('cobro-venta-'+id);
+      const escribir=(id,valor)=>{
+        campo(id).value=valor;
+        campo(id).dispatchEvent(new Event('input'));
+      };
+      escribir('retencion-1','1');
+      escribir('retencion-2','2');
+      const numeros=[campo('numero-retencion-1'),campo('numero-retencion-2')];
+      const r={campos:numeros.map(n=>[n.type,n.maxLength,n.required])};
+      escribir('numero-retencion-1','000007');
+      escribir('numero-retencion-2','B-000042');
+      escribir('recibo','FAC-91');
+      const solicitudes=[];
+      let disponible=false;
+      __cobrosRpc=(nombre,datos)=>{
+        solicitudes.push({nombre,...datos});
+        return disponible ? {data:92,error:null} : {data:null,error:{code:'PGRST202'}};
+      };
+      __llamadas.length=0;
+      escribir('retencion-1','0');
+      await guardarCobroVenta();
+      r.numeroSinMonto=[__toasts.at(-1)[0],solicitudes.length];
+      escribir('retencion-1','1');
+      escribir('numero-retencion-1','RET<01');
+      await guardarCobroVenta();
+      r.numeroInvalido=[__toasts.at(-1)[0],solicitudes.length];
+      escribir('numero-retencion-1','000007');
+      await guardarCobroVenta();
+      r.sinMigracion={funciones:solicitudes.map(s=>s.nombre),escrituras:__llamadas.filter(q=>q.op!=='select').length,
+        toast:__toasts.at(-1)[0],numeros:numeros.map(n=>n.value)};
+      disponible=true;
+      await guardarCobroVenta();
+      __cobrosRpc=null;
+      r.solicitud=solicitudes.at(-1);
+      abrirCobroVenta(venta.id);
+      r.alReabrir=numeros.map(n=>n.value);
+      closeModal('modal-cobro-venta');
+      __estado({C:{ventas:[fromVenta({...VENTA_CRED,venta_cobros:[{id:92,...r.solicitud.p_cobro}]})]}});
+      verVenta(venta.id);
+      r.detalle=document.getElementById('venta-detalle-cuerpo').textContent;
+      const textoImpreso=()=>new DOMParser().parseFromString(__pdf.at(-1).body,'text/html').body.textContent;
+      imprimirVenta(venta.id);
+      r.factura=textoImpreso();
+      imprimirEstadoCuenta(venta.clienteId);
+      r.estadoCuenta=textoImpreso();
+      return r;
+    },{VENTA_CRED,CLIENTES});
+    assert.deepEqual(constancias.campos,[['text',40,false],['text',40,false]]);
+    assert.deepEqual(constancias.numeroSinMonto,['error',0]);
+    assert.deepEqual(constancias.numeroInvalido,['error',0]);
+    assert.deepEqual(constancias.sinMigracion,{
+      funciones:['registrar_cobro_cliente_con_constancias'],escrituras:0,toast:'error',numeros:['000007','B-000042']
+    });
+    assert.deepEqual(constancias.alReabrir,['','']);
+    const solicitudNumerada=constancias.solicitud;
+    assert.equal(solicitudNumerada.nombre,'registrar_cobro_cliente_con_constancias');
+    assert.deepEqual([solicitudNumerada.p_cobro.numero_retencion_1,solicitudNumerada.p_cobro.numero_retencion_2,solicitudNumerada.p_cobro.numero_recibo],
+      ['000007','B-000042','FAC-91']);
+    for(const texto of [constancias.detalle,constancias.factura,constancias.estadoCuenta]) {
+      assert.match(texto,/N\.º\s*000007/);
+      assert.match(texto,/N\.º\s*B-000042/);
+      assert.match(texto,/FAC-91/);
+    }
+
     // ── Estado del cobro: marcar como cobrada, quitar un cobro, volver a por cobrar ──
     const estadoCobro=await page.evaluate(async({VENTA_CRED,CLIENTES})=>{
       const de=(t,op)=>__llamadas.filter(q=>q.t===t&&q.op===op);

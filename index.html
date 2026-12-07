@@ -22,7 +22,7 @@
 <!-- Lectura local de machotes. El archivo se procesa en el navegador antes de
      guardarlo; Mammoth extrae DOCX y PDF.js se carga al elegir un PDF. -->
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js" defer></script>
-<link rel="stylesheet" href="css/styles.css?v=20261207nieve">
+<link rel="stylesheet" href="css/styles.css?v=20261207constancias">
 </head>
 <body>
 <script>
@@ -1183,7 +1183,7 @@
             <div class="search-bar ventas-buscar">
               <div class="search-bar-input">
                 <span style="color:var(--text-light)" aria-hidden="true">🔍</span>
-                <input type="search" id="ventas-buscar" placeholder="Buscar factura, cliente, RUC, producto, recibo o monto…" autocomplete="off" spellcheck="false"
+                <input type="search" id="ventas-buscar" placeholder="Buscar factura, cliente, RUC, producto, recibo, constancia o monto…" autocomplete="off" spellcheck="false"
                   aria-label="Buscar ventas" oninput="renderVentas()">
               </div>
             </div>
@@ -1579,8 +1579,14 @@
     <div class="form-grid">
       <div class="form-group"><label>Fecha *</label><input type="date" id="cobro-venta-fecha"></div>
       <div class="form-group"><label for="cobro-venta-monto">Monto recibido (C$)</label><input type="number" id="cobro-venta-monto" min="0" step="0.01" inputmode="decimal" oninput="_resumenCobroVenta(true)"></div>
-      <div class="form-group"><label for="cobro-venta-retencion-1">Retención 1 % (C$)</label><input type="number" id="cobro-venta-retencion-1" min="0" step="0.01" inputmode="decimal" placeholder="0.00" oninput="_resumenCobroVenta()"></div>
-      <div class="form-group"><label for="cobro-venta-retencion-2">Retención 2 % (C$)</label><input type="number" id="cobro-venta-retencion-2" min="0" step="0.01" inputmode="decimal" placeholder="0.00" oninput="_resumenCobroVenta()"></div>
+      <div class="cobro-retencion">
+        <div class="form-group"><label for="cobro-venta-retencion-1">Retención 1 % (C$)</label><input type="number" id="cobro-venta-retencion-1" min="0" step="0.01" inputmode="decimal" placeholder="0.00" oninput="_resumenCobroVenta()"></div>
+        <div class="form-group"><label for="cobro-venta-numero-retencion-1">N.º de retención del 1 %</label><input type="text" id="cobro-venta-numero-retencion-1" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Ej. 000125"></div>
+      </div>
+      <div class="cobro-retencion">
+        <div class="form-group"><label for="cobro-venta-retencion-2">Retención 2 % (C$)</label><input type="number" id="cobro-venta-retencion-2" min="0" step="0.01" inputmode="decimal" placeholder="0.00" oninput="_resumenCobroVenta()"></div>
+        <div class="form-group"><label for="cobro-venta-numero-retencion-2">N.º de retención del 2 %</label><input type="text" id="cobro-venta-numero-retencion-2" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Ej. RT-000874"></div>
+      </div>
       <div class="form-group"><label for="cobro-venta-recibo">N.º de recibo</label><input type="text" id="cobro-venta-recibo" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Ej. 000125"></div>
       <div class="form-group"><label>Forma de cobro</label>
         <select id="cobro-venta-metodo">
@@ -3434,7 +3440,7 @@
     </div>
   </section>
 </div>
-<script src="js/app.js?v=20261207retencionescobros" defer></script>
+<script src="js/app.js?v=20261207constancias" defer></script>
 <script src="js/reportes-zip.js?v=20261207retencionescobros" defer></script>
 <script src="js/importar-excel.js?v=20261202fecha" defer></script>
 <script src="js/libro-diario.js?v=20261119libro" defer></script>

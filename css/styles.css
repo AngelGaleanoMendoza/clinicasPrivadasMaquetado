@@ -2644,6 +2644,8 @@ body.dark .venta-estado-vencida strong{color:#FCA5A5}
 .venta-estado-acciones{display:flex;gap:8px;flex-wrap:wrap}
 .venta-estado-acciones .btn{margin:0}
 .cobro-monto{display:flex;align-items:center;gap:8px;flex-shrink:0;color:var(--text)!important}
+.cobro-retencion{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:inherit;align-items:end}
+.cobro-retencion .form-group,.cobro-retencion input{min-width:0}
 .cobro-quitar{margin:0!important;padding:4px 8px!important;line-height:1}
 #cobro-venta-monto[readonly]{background:var(--bg);color:var(--text-light);cursor:not-allowed}
 @media(max-width:600px){
