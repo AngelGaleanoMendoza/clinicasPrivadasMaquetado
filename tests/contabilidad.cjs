@@ -60,7 +60,10 @@ const preambulo=`
   ${extraer('openModalOverlay')}
   // Supabase simulado. insert().select().single() devuelve la fila con id nuevo;
   // insert().select() devuelve todas las filas insertadas con su id.
-  const sb={from(t){
+  window.__cobrosRpc=null;
+  const sb={async rpc(nombre,datos) {
+    return __cobrosRpc ? __cobrosRpc(nombre,datos) : {error:{code:'PGRST202'}};
+  },from(t){
     const q={t,op:'select',datos:null,filtros:[]};
     const b={insert(d){q.op='insert';q.datos=d;return b;},update(d){q.op='update';q.datos=d;return b;},delete(){q.op='delete';return b;},
       select(){q.sel=true;return b;},single(){q.single=true;return b;},eq(c,v){q.filtros.push([c,v]);return b;},in(c,v){q.filtros.push([c,v]);return b;},
@@ -105,10 +108,10 @@ const lanzar=()=>process.env.PLAYWRIGHT_CHROMIUM
   : chromium.launch({channel:'msedge',headless:true});
 const abrir=async p=>{
   await p.route('**/*',r=>{const u=r.request().url();
-    if(u.startsWith('http://app.test/css/')) return r.fulfill({contentType:'text/css',body:css});
-    if(u==='http://app.test/') return r.fulfill({contentType:'text/html; charset=utf-8',body:html});
+    if(u.startsWith('http://localhost/css/')) return r.fulfill({contentType:'text/css',body:css});
+    if(u==='http://localhost/') return r.fulfill({contentType:'text/html; charset=utf-8',body:html});
     return r.abort();});
-  await p.goto('http://app.test/');
+  await p.goto('http://localhost/');
   await p.addScriptTag({content:preambulo});
   await p.evaluate(()=>{
     document.getElementById('app').classList.add('visible');
@@ -660,7 +663,7 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
       r.aCredito=JSON.parse(JSON.stringify(__llamadas)); r.toastCredito=__toasts.at(-1);
       return r;
     },{VENTA_EDIT,INV,LOTES,CLIENTES});
-    assert.match(editarV2.bajo.toast[1],/Ya se cobraron C\$ 60\.00/);
+    assert.match(editarV2.bajo.toast[1],/C\$ 60\.00 ya aplicados/);
     assert.equal(editarV2.bajo.llamadas,0);
     assert.match(editarV2.fecha.toast[1],/cobro del 2026-11-10/);
     assert.equal(editarV2.fecha.llamadas,0);
@@ -872,6 +875,66 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
     assert.equal(recibo.sinColumna.toast[0],'warning');
     assert.match(recibo.sinColumna.toast[1],/migracion_recibo_cobros\.sql/);
     assert.match(recibo.detalle,/Recibo 000124/);
+
+    const retencionesCobro=await page.evaluate(async({VENTA_CRED,CLIENTES})=>{
+      const v=fromVenta({...VENTA_CRED,total:500,subtotal:500,iva:0,venta_cobros:[{id:90,fecha:'2026-11-01',monto:490}]});
+      __estado({C:{cliCom:CLIENTES,ventas:[v],fin:[],comp:[],inv:[],lotes:[]}});
+      const escribir=(id,valor)=>{
+        const campo=document.getElementById('cobro-venta-'+id);
+        campo.value=valor;
+        campo.dispatchEvent(new Event('input'));
+      };
+      abrirCobroVenta(v.id);
+      escribir('retencion-2','10');
+      const r={montoPropuesto:document.getElementById('cobro-venta-monto').value,
+        resumen:document.getElementById('cobro-venta-resumen').textContent};
+      __llamadas.length=0; await guardarCobroVenta();
+      r.faltaMigracion=__toasts.at(-1);
+      r.sinEscrituras=__llamadas.length;
+      const solicitudes=[];
+      __cobrosRpc=(nombre,datos)=>{
+        solicitudes.push({nombre,...datos});
+        return solicitudes.length===1 ? {error:{code:'NETWORK'}} : {data:91,error:null};
+      };
+      escribir('retencion-1','1'); await guardarCobroVenta();
+      r.rechazo=__toasts.at(-1);
+      escribir('retencion-1','0');
+      await guardarCobroVenta();
+      await guardarCobroVenta();
+      r.solicitudes=solicitudes;
+      r.toast=__toasts.at(-1);
+      __cobrosRpc=null;
+      const cobro=solicitudes.at(-1).p_cobro;
+      __estado({C:{ventas:[fromVenta({...VENTA_CRED,total:500,subtotal:500,iva:0,
+        venta_cobros:[{id:90,fecha:'2026-11-01',monto:490},{id:91,...cobro}]})]}});
+      const saldada=C.ventas[0];
+      r.saldo=_saldoVenta(saldada); r.estado=_estadoCobroVenta(saldada);
+      r.retencionesBalance=_balanceGeneral().retencionesClientes;
+      verVenta(v.id);
+      r.detalle=document.getElementById('venta-detalle-cuerpo').textContent;
+      imprimirEstadoCuenta(saldada.clienteId);
+      r.estadoCuenta=__pdf.at(-1).body;
+      __llamadas.length=0; await quitarCobroVenta(v.id,91);
+      r.quitado=__llamadas.filter(q=>q.op==='delete').map(q=>q.t);
+      return r;
+    },{VENTA_CRED,CLIENTES});
+    assert.equal(retencionesCobro.montoPropuesto,'0');
+    assert.match(retencionesCobro.resumen,/Aplicado al saldo C\$ 10\.00 · Quedará por cobrar C\$ 0\.00/);
+    assert.match(retencionesCobro.faltaMigracion[1],/migracion_retenciones_cobros\.sql/);
+    assert.equal(retencionesCobro.sinEscrituras,0);
+    assert.match(retencionesCobro.rechazo[1],/no puede pasar/);
+    const [intento,reintento]=retencionesCobro.solicitudes;
+    assert.equal(intento.nombre,'registrar_cobro_cliente');
+    assert.equal(intento.p_cobro.monto,0);
+    assert.equal(intento.p_cobro.retencion_ir_2,10);
+    assert.deepEqual(intento,reintento,'El reintento conserva la misma solicitud');
+    assert.match(retencionesCobro.toast[1],/venta saldada/);
+    assert.equal(retencionesCobro.saldo,0);
+    assert.equal(retencionesCobro.estado,'cobrada');
+    assert.equal(retencionesCobro.retencionesBalance,10);
+    assert.match(retencionesCobro.detalle,/Retención 2 % C\$ 10\.00/);
+    assert.match(retencionesCobro.estadoCuenta,/Retención 2 % C\$ 10\.00/);
+    assert.deepEqual(retencionesCobro.quitado,['venta_cobros']);
 
     // ── Estado del cobro: marcar como cobrada, quitar un cobro, volver a por cobrar ──
     const estadoCobro=await page.evaluate(async({VENTA_CRED,CLIENTES})=>{
@@ -1182,7 +1245,7 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
     assert.deepEqual(rep.pdf.map(p=>p.titulo),['Estado de resultados','Balance general','Reporte de ventas','Cuentas por cobrar','Estado de cuenta — Clínica Norte',
       'Ganancia por producto','Reporte de IVA','Existencias por lote','Venta V-000010 — Clínica Norte']);
     assert.match(P['Estado de resultados'],/Ventas netas \(2\)C\$ 250\.00/,'Solo noviembre: V-000011 y V-000012');
-    assert.match(P['Reporte de ventas'],/Total \(sin anuladas\)C\$ 250\.00C\$ 30\.00C\$ 280\.00C\$ 50\.00C\$ 230\.00/);
+    assert.match(P['Reporte de ventas'],/Total \(sin anuladas\)C\$ 250\.00C\$ 30\.00C\$ 280\.00C\$ 50\.00C\$ 0\.00C\$ 230\.00/);
     assert.match(P['Cuentas por cobrar'],/C\$ 330\.00Total por cobrar/);
     assert.match(P['Cuentas por cobrar'],/Clínica Norte(C\$ 230\.00)C\$ 100\.00—(—)+C\$ 330\.00/,'230 por vencer y 100 vencidos 1–30 días');
     assert.match(P['Estado de cuenta'],/2026-10-01Venta V-000010.*C\$ 115\.00C\$ 115\.00.*2026-11-01Cobro V-000010.*C\$ 15\.00C\$ 100\.00.*2026-11-10Venta V-000011.*C\$ 230\.00C\$ 330\.00/,'Cargo, abono y saldo corrido');

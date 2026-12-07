@@ -421,7 +421,8 @@ const fromVenta   = r => ({ id:r.id, clienteId:r.cliente_id||null, numero:r.nume
   items:(r.venta_items||[]).map(i => ({ id:i.id, invId:i.inventario_id||null, loteId:i.lote_id||null, lote:i.lote||'', descripcion:i.descripcion||'', cantidad:Number(i.cantidad||0),
     precio:Number(i.precio_unitario||0), costo:Number(i.costo_unitario||0), subtotal:Number(i.subtotal||0),
     ivaPct:i.iva_pct == null ? null : Number(i.iva_pct), iva:i.iva == null ? null : Number(i.iva) })),
-  cobros:(r.venta_cobros||[]).map(p => ({ id:p.id, fecha:p.fecha, monto:Number(p.monto||0), metodoPago:p.metodo_pago||'efectivo', referencia:p.referencia||'', recibo:p.numero_recibo||'', finanzasId:p.finanzas_id||null, creadoPor:p.creado_por||'' }))
+  cobros:(r.venta_cobros||[]).map(p => ({ id:p.id, fecha:p.fecha, monto:Number(p.monto||0), retencionIr1:Number(p.retencion_ir_1||0), retencionIr2:Number(p.retencion_ir_2||0),
+    metodoPago:p.metodo_pago||'efectivo', referencia:p.referencia||'', recibo:p.numero_recibo||'', finanzasId:p.finanzas_id||null, creadoPor:p.creado_por||'' }))
     .sort((a, b) => (a.fecha||'').localeCompare(b.fecha||'') || a.id - b.id) });
 const fromMov     = r => ({ id:r.id, invId:r.inventario_id, tipo:r.tipo, cantidad:Number(r.cantidad), motivo:r.motivo||null, fecha:r.fecha, referencia:r.referencia||null, notas:r.notas||null,
   costoUnitario:r.costo_unitario == null ? null : Number(r.costo_unitario), valorCosto:r.valor_costo == null ? null : Number(r.valor_costo),
@@ -13909,7 +13910,14 @@ function _htmlLotesProducto(p) {
 // ── Estado de las ventas ──
 function _nombreCliente(id) { return id ? (C.cliCom.find(c => c.id === id)?.nombre || 'Cliente') : 'Venta de mostrador'; }
 function _cobradoVenta(v) { return v.estado === 'anulada' ? 0 : _r2(v.cobros.reduce((s, c) => s + c.monto, 0)); }
-function _saldoVenta(v) { return v.estado === 'anulada' ? 0 : Math.max(0, _r2(v.total - _cobradoVenta(v))); }
+function _retencionesCobro(c) { return _r2((c.retencionIr1 || 0) + (c.retencionIr2 || 0)); }
+function _aplicadoCobro(c) { return _r2(c.monto + _retencionesCobro(c)); }
+function _retencionesVenta(v) { return v.estado === 'anulada' ? 0 : _r2(v.cobros.reduce((s, c) => s + _retencionesCobro(c), 0)); }
+function _saldoVenta(v) { return v.estado === 'anulada' ? 0 : Math.max(0, _r2(v.total - _cobradoVenta(v) - _retencionesVenta(v))); }
+function _detalleRetencionesCobro(c) {
+  return [[1,c.retencionIr1],[2,c.retencionIr2]].filter(([,monto]) => monto > 0)
+    .map(([tasa,monto]) => `Retención ${tasa} % ${fmtC(monto)}`).join(' · ');
+}
 // De contado vence el mismo día: si su cobro no quedó guardado, se ve como deuda.
 function _venceVenta(v) { return v.vencimiento || v.fecha; }
 function _diasVencida(v) {
@@ -13921,7 +13929,7 @@ function _diasVencida(v) {
 function _estadoCobroVenta(v) {
   if(!_saldoVenta(v)) return 'cobrada';
   if(_diasVencida(v) > 0) return 'vencida';
-  return _cobradoVenta(v) > 0 ? 'parcial' : 'por_cobrar';
+  return _cobradoVenta(v) + _retencionesVenta(v) > 0 ? 'parcial' : 'por_cobrar';
 }
 const _ETIQUETA_COBRO = { cobrada:['tag-green','Cobrada'], parcial:['tag-orange','Cobro parcial'], por_cobrar:['tag-blue','Por cobrar'], vencida:['tag-red','Vencida'] };
 function _tagCobroVenta(v) {
@@ -14110,11 +14118,12 @@ function _balanceGeneral(datos = C, empresa = esEmpresaMedica()) {
   const saldoRetenciones = _r2(retenido - retencionesPagadas);
   const retencionesPorPagar = Math.max(0, saldoRetenciones);
   const anticiposRetenciones = Math.max(0, -saldoRetenciones);
-  const activos = _r2(efectivo + cxc + inventario.total + ivaFavor + anticiposRetenciones);
+  const retencionesClientes = _r2(datos.ventas.reduce((s, v) => s + _retencionesVenta(v), 0));
+  const activos = _r2(efectivo + cxc + inventario.total + ivaFavor + anticiposRetenciones + retencionesClientes);
   const pasivos = _r2(cxp + ivaPorPagar + retencionesPorPagar);
   const resultados = _estadoResultados({ desde:'', hasta:'' },datos,empresa).neta;
   const capital = _r2(activos - pasivos - resultados);
-  return { efectivo, cxc, inventario, productosSinCosto, ivaVentas, ivaCompras, ivaPagado, ivaFavor, ivaPorPagar, cxp, retencionesPorPagar, anticiposRetenciones, activos, pasivos,
+  return { efectivo, cxc, inventario, productosSinCosto, ivaVentas, ivaCompras, ivaPagado, ivaFavor, ivaPorPagar, cxp, retencionesPorPagar, anticiposRetenciones, retencionesClientes, activos, pasivos,
     resultados, capital, patrimonio:_r2(resultados + capital) };
 }
 function _serieMensual(n = 12) {
@@ -15123,15 +15132,15 @@ const _descripcionCobroVenta = (numero, cliente, recibo) => `Cobro venta ${numer
 
 // Guarda los cambios de una venta sin anularla: cabecera, líneas, lotes,
 // existencias, movimientos y cobros quedan como si se hubiera registrado así.
-// De contado el cobro se rehace por el nuevo total; al crédito los cobros se
-// conservan y el total no puede quedar por debajo de lo ya cobrado.
+// Conserva los cobros a crédito y los que registraron retenciones.
 async function _guardarEdicionVenta(v, { numero, clienteId, cliente, fecha, credito, vencimiento, metodo, notas, modoIva, montos, calc, intercambio = null }) {
   const { subtotal, iva, pct, total, detalle } = montos;
   const eraContado = v.condicion !== 'credito';
-  const conservados = eraContado ? [] : v.cobros;
-  const cobradoConservado = _r2(conservados.reduce((s, c) => s + c.monto, 0));
+  const conservarCobros = !eraContado || _retencionesVenta(v) > 0;
+  const conservados = conservarCobros ? v.cobros : [];
+  const cobradoConservado = _r2(conservados.reduce((s, c) => s + _aplicadoCobro(c), 0));
   if(cobradoConservado > total) {
-    toast(`Ya se cobraron ${fmtC(cobradoConservado)} de esta venta: el total no puede quedar por debajo de eso.`,'error'); return;
+    toast(`El total de la venta debe cubrir los ${fmtC(cobradoConservado)} ya aplicados.`,'error'); return;
   }
   const primerCobro = conservados.map(c => c.fecha).sort()[0];
   if(primerCobro && primerCobro < fecha) {
@@ -15139,7 +15148,7 @@ async function _guardarEdicionVenta(v, { numero, clienteId, cliente, fecha, cred
   }
   const cerrado = await _cierreAprobadoDesde(v.fecha, fecha);
   if(cerrado) { toast(`El inventario de ${cerrado} ya tiene el cierre aprobado: esta venta no se puede cambiar a esa fecha.`,'error'); return; }
-  if(eraContado && credito && v.cobros.length) {
+  if(!conservarCobros && credito && v.cobros.length) {
     const ok = await customConfirm({ icon:'📆', title:'Pasar la venta a crédito',
       msg:`El cobro de contado (${fmtC(_cobradoVenta(v))}) se quitará de Finanzas y la venta quedará por cobrar.`, okText:'Pasar a crédito', danger:false });
     if(!ok) return;
@@ -15207,14 +15216,14 @@ async function _guardarEdicionVenta(v, { numero, clienteId, cliente, fecha, cred
       if(c.finanzasId) { const { error } = await sb.from('finanzas').delete().eq('id', c.finanzasId); if(error) return false; }
       return !(await sb.from('venta_cobros').delete().eq('id', c.id)).error;
     };
-    if(!credito && eraContado && v.cobros.length === 1 && total > 0) {
+    if(!credito && !conservarCobros && v.cobros.length === 1 && total > 0) {
       const c = v.cobros[0];
       const rc = await sb.from('venta_cobros').update({ fecha, monto:total, metodo_pago:metodo }).eq('id', c.id);
       const rf = c.finanzasId ? await sb.from('finanzas').update({ fecha, monto:total, metodo_pago:metodo,
         descripcion:_descripcionCobroVenta(numero, cliente, c.recibo) }).eq('id', c.finanzasId) : { error:null };
       if(rc.error || rf.error) avisos.push('el cobro en Finanzas');
     } else {
-      if(eraContado) for(const c of v.cobros) if(!(await quitarCobro(c))) { avisos.push('el cobro anterior en Finanzas'); break; }
+      if(!conservarCobros) for(const c of v.cobros) if(!(await quitarCobro(c))) { avisos.push('el cobro anterior en Finanzas'); break; }
       const pendiente = _r2(total - cobradoConservado);
       if(!credito && pendiente > 0) {
         const aviso = await _registrarCobroVenta({ ventaId:v.id, numero, cliente, fecha, monto:pendiente, metodo, referencia:null });
@@ -15263,9 +15272,26 @@ async function _guardarEdicionVenta(v, { numero, clienteId, cliente, fecha, cred
 // El número de recibo va en su columna y también en la descripción del ingreso,
 // así se conserva aunque falte ejecutar migracion_recibo_cobros.sql.
 let _reciboSinColumna = false;
-async function _registrarCobroVenta({ ventaId, numero, cliente, fecha, monto, metodo, referencia, recibo = '' }) {
+let _solicitudCobroVenta = null;
+async function _registrarCobroVenta({ ventaId, numero, cliente, fecha, monto, metodo, referencia, recibo = '', retencionIr1 = 0, retencionIr2 = 0, manual = false }) {
   const fila = { venta_id:ventaId, clinica_id:currentClinicaId, fecha, monto, metodo_pago:metodo,
     referencia:referencia || null, creado_por:currentUser?.name || null };
+  const descripcion = _descripcionCobroVenta(numero, cliente, recibo);
+  if(manual) {
+    const cobro = { ...fila, numero_recibo:recibo || null, retencion_ir_1:retencionIr1, retencion_ir_2:retencionIr2 };
+    const firma = JSON.stringify(cobro);
+    if(_solicitudCobroVenta?.firma !== firma) _solicitudCobroVenta = { firma, id:crypto.randomUUID() };
+    const { error } = await sb.rpc('registrar_cobro_cliente', {
+      p_cobro:{ ...cobro, solicitud_cobro:_solicitudCobroVenta.id }, p_descripcion:descripcion
+    });
+    if(!error) return '';
+    if(error.code !== 'PGRST202') {
+      throw new Error(error.code === 'P0001' ? error.message : 'No se pudo registrar el cobro. Intenta de nuevo.');
+    }
+    if(retencionIr1 || retencionIr2) {
+      throw new Error('Ejecuta migracion_retenciones_cobros.sql en Supabase para registrar las retenciones.');
+    }
+  }
   let rc = await sb.from('venta_cobros').insert(recibo ? { ...fila, numero_recibo:recibo } : fila).select().single();
   if(rc.error && recibo && _faltaColumna(rc.error, 'numero_recibo')) {
     _reciboSinColumna = true;
@@ -15273,7 +15299,7 @@ async function _registrarCobroVenta({ ventaId, numero, cliente, fecha, monto, me
   }
   if(rc.error) return 'el cobro';
   const rf = await sb.from('finanzas').insert({ clinica_id:currentClinicaId, tipo:'ingreso', categoria:'ventas',
-    descripcion:_descripcionCobroVenta(numero, cliente, recibo), monto, fecha, metodo_pago:metodo,
+    descripcion, monto, fecha, metodo_pago:metodo,
     referencia:`VENTA-${ventaId}`, creado_por:currentUser?.name || null }).select('id').single();
   if(rf.error) return 'el ingreso en Finanzas';
   await sb.from('venta_cobros').update({ finanzas_id:rf.data.id }).eq('id', rc.data.id);
@@ -15289,6 +15315,28 @@ function _siguienteRecibo() {
 }
 
 // ── Cobros ──
+function _montosCobroVenta() {
+  const campos = ['monto', 'retencion-1', 'retencion-2'].map(id => document.getElementById('cobro-venta-' + id));
+  if(campos.some(c => !c.validity.valid || !Number.isFinite(Number(c.value)))) return null;
+  const [monto, retencionIr1, retencionIr2] = campos.map(c => _r2(c.value));
+  const aplicado = _aplicadoCobro({ monto, retencionIr1, retencionIr2 });
+  return { monto, retencionIr1, retencionIr2, aplicado };
+}
+function _resumenCobroVenta(editoMonto = false) {
+  const v = C.ventas.find(x => x.id === _cobroVentaId);
+  if(!v) return;
+  const saldo = _saldoVenta(v);
+  const neto = document.getElementById('cobro-venta-monto');
+  if(editoMonto) neto.dataset.automatico = 'false';
+  let montos = _montosCobroVenta();
+  if(montos && neto.dataset.automatico === 'true') {
+    neto.value = Math.max(0, _r2(saldo - montos.retencionIr1 - montos.retencionIr2));
+    montos = _montosCobroVenta();
+  }
+  document.getElementById('cobro-venta-resumen').textContent = !montos ? 'Usa importes positivos o cero, con hasta dos decimales.'
+    : montos.aplicado > saldo ? `El total aplicado supera el saldo de ${fmtC(saldo)}.`
+    : `Aplicado al saldo ${fmtC(montos.aplicado)} · Quedará por cobrar ${fmtC(_r2(saldo - montos.aplicado))}`;
+}
 // saldar: «Marcar como cobrada», un cobro por todo lo que falta.
 function abrirCobroVenta(id, saldar = false) {
   const v = C.ventas.find(x => x.id === id);
@@ -15296,65 +15344,79 @@ function abrirCobroVenta(id, saldar = false) {
   const saldo = _saldoVenta(v);
   if(!saldo) { toast('Esta venta ya está cobrada','info'); return; }
   _cobroVentaId = id;
+  _solicitudCobroVenta = null;
   document.getElementById('cobro-venta-titulo').textContent = saldar ? '✅ Marcar como cobrada' : '💵 Cobro al cliente';
   document.getElementById('btn-guardar-cobro-venta').textContent = saldar ? '✅ Marcar como cobrada' : '💵 Registrar cobro';
-  document.getElementById('cobro-venta-monto').readOnly = saldar;
-  document.getElementById('cobro-venta-info').innerHTML = `${escAttr(v.numero)} · ${escAttr(_nombreCliente(v.clienteId))}<br>Total ${fmtC(v.total)} · cobrado ${fmtC(_cobradoVenta(v))} · <strong>falta ${fmtC(saldo)}</strong>`;
+  const neto = document.getElementById('cobro-venta-monto');
+  neto.readOnly = saldar;
+  neto.dataset.automatico = 'true';
+  neto.value = saldo;
+  document.getElementById('cobro-venta-retencion-1').value = '';
+  document.getElementById('cobro-venta-retencion-2').value = '';
+  const retenido = _retencionesVenta(v);
+  document.getElementById('cobro-venta-info').innerHTML = `${escAttr(v.numero)} · ${escAttr(_nombreCliente(v.clienteId))}<br>Total ${fmtC(v.total)} · recibido ${fmtC(_cobradoVenta(v))}${retenido ? ' · retenido ' + fmtC(retenido) : ''} · <strong>falta ${fmtC(saldo)}</strong>`;
   document.getElementById('cobro-venta-fecha').value = hoy();
-  document.getElementById('cobro-venta-monto').value = saldo;
   document.getElementById('cobro-venta-metodo').value = 'efectivo';
   document.getElementById('cobro-venta-referencia').value = '';
   const recibo = document.getElementById('cobro-venta-recibo');
   recibo.value = '';
   recibo.placeholder = _siguienteRecibo() ? 'Siguiente: ' + _siguienteRecibo() : 'Ej. 000125';
+  _resumenCobroVenta();
   openModalOverlay('modal-cobro-venta');
 }
 async function guardarCobroVenta() {
   const v = C.ventas.find(x => x.id === _cobroVentaId);
-  if(!v || !_exigeClinica()) return;
-  const monto = _r2(document.getElementById('cobro-venta-monto').value);
+  const btn = document.getElementById('btn-guardar-cobro-venta');
+  if(!v || btn.disabled || !_exigeClinica()) return;
+  const montos = _montosCobroVenta();
   const fecha = document.getElementById('cobro-venta-fecha').value;
   const saldo = _saldoVenta(v);
   if(!fecha) { toast('Indica la fecha del cobro','error'); return; }
   if(fecha < v.fecha) { toast('El cobro no puede ser antes de la fecha de la venta','error'); return; }
-  if(!(monto > 0)) { toast('Indica el monto cobrado','error'); return; }
-  if(monto > saldo) { toast(`El cobro no puede pasar de lo que falta: ${fmtC(saldo)}`,'error'); return; }
+  if(!montos) { toast('Usa importes positivos o cero, con hasta dos decimales.','error'); return; }
+  if(!(montos.aplicado > 0)) { toast('Indica el monto recibido o el monto de una retención.','error'); return; }
+  if(montos.aplicado > saldo) { toast(`El cobro no puede pasar de lo que falta: ${fmtC(saldo)}`,'error'); return; }
   const recibo = document.getElementById('cobro-venta-recibo').value.trim();
   if(recibo.length > 40 || /[<>\u0000-\u001f]/.test(recibo)) { toast('El número de recibo no puede llevar los signos < o > y admite hasta 40 caracteres.','error'); return; }
   const repetido = recibo && C.ventas.find(x => x.estado !== 'anulada' && x.cobros.some(c => c.recibo.toLowerCase() === recibo.toLowerCase()));
-  if(repetido) {
-    const ok = await customConfirm({ icon:'🧾', title:'Recibo repetido', msg:`El recibo ${escAttr(recibo)} ya está anotado en la venta ${escAttr(repetido.numero)}. ¿Registrar el cobro de todos modos?`, okText:'Registrar', danger:false });
-    if(!ok) return;
-  }
-  const btn = document.getElementById('btn-guardar-cobro-venta');
   btn.disabled = true;
-  setLoading(true);
-  _reciboSinColumna = false;
-  const aviso = await _registrarCobroVenta({ ventaId:v.id, numero:v.numero, cliente:_nombreCliente(v.clienteId), fecha, monto, recibo,
-    metodo:document.getElementById('cobro-venta-metodo').value, referencia:document.getElementById('cobro-venta-referencia').value.trim() });
-  btn.disabled = false;
-  closeModal('modal-cobro-venta');
-  closeModal('modal-venta-detalle');
-  await loadAll(); renderContabilidad(); setLoading(false);
-  if(aviso === 'el cobro') { toast('No se pudo registrar el cobro. Intenta de nuevo.','error'); return; }
-  if(_reciboSinColumna) {
-    toast(`Cobro registrado ✅. Falta ejecutar migracion_recibo_cobros.sql en Supabase: el recibo ${escAttr(recibo)} quedó solo en la descripción del ingreso en Finanzas.`,'warning');
-    return;
+  try {
+    if(repetido) {
+      const ok = await customConfirm({ icon:'🧾', title:'Recibo repetido', msg:`El recibo ${escAttr(recibo)} ya está anotado en la venta ${escAttr(repetido.numero)}. ¿Registrar el cobro de todos modos?`, okText:'Registrar', danger:false });
+      if(!ok) return;
+    }
+    setLoading(true);
+    _reciboSinColumna = false;
+    const aviso = await _registrarCobroVenta({ ventaId:v.id, numero:v.numero, cliente:_nombreCliente(v.clienteId), fecha, ...montos, recibo, manual:true,
+      metodo:document.getElementById('cobro-venta-metodo').value, referencia:document.getElementById('cobro-venta-referencia').value.trim() });
+    if(aviso === 'el cobro') throw new Error('No se pudo registrar el cobro. Intenta de nuevo.');
+    closeModal('modal-cobro-venta');
+    closeModal('modal-venta-detalle');
+    await loadAll(); renderContabilidad();
+    if(_reciboSinColumna) {
+      toast(`Cobro registrado ✅. Falta ejecutar migracion_recibo_cobros.sql en Supabase: el recibo ${escAttr(recibo)} quedó solo en la descripción del ingreso en Finanzas.`,'warning');
+      return;
+    }
+    toast(aviso ? `Cobro registrado, pero no se pudo anotar ${aviso}.` : (montos.aplicado === saldo ? 'Cobro registrado ✅ · venta saldada' : `Cobro registrado ✅ · falta ${fmtC(_r2(saldo - montos.aplicado))}`), aviso ? 'warning' : 'success');
+  } catch(e) {
+    toast(escAttr(e.message),'error');
+  } finally {
+    btn.disabled = false;
+    setLoading(false);
   }
-  toast(aviso ? `Cobro registrado, pero no se pudo anotar ${aviso}.` : (monto === saldo ? 'Cobro registrado ✅ · venta saldada' : `Cobro registrado ✅ · falta ${fmtC(_r2(saldo - monto))}`), aviso ? 'warning' : 'success');
 }
 
 // ── Estado del cobro: marcar como cobrada o volver a por cobrar ──
 function _htmlEstadoCobroVenta(v) {
   if(v.estado === 'anulada') return '';
-  const saldo = _saldoVenta(v), cobrado = _cobradoVenta(v);
+  const saldo = _saldoVenta(v);
   const estado = _estadoCobroVenta(v);
   const texto = { cobrada:'Cobrada', parcial:'Cobro parcial', por_cobrar:'Por cobrar', vencida:'Vencida' }[estado];
   return `<div class="venta-estado-cobro venta-estado-${estado}">
     <div><span>Estado del cobro</span><strong>${texto}</strong>${saldo ? `<small>falta ${fmtC(saldo)}</small>` : ''}</div>
     <div class="venta-estado-acciones">
       ${saldo ? `<button type="button" class="btn btn-primary btn-sm" onclick="abrirCobroVenta(${v.id},true)">✅ Marcar como cobrada</button>` : ''}
-      ${cobrado ? `<button type="button" class="btn btn-secondary btn-sm" onclick="volverVentaPorCobrar(${v.id})">↩️ Volver a por cobrar</button>` : ''}
+      ${v.cobros.length ? `<button type="button" class="btn btn-secondary btn-sm" onclick="volverVentaPorCobrar(${v.id})">↩️ Volver a por cobrar</button>` : ''}
     </div>
   </div>`;
 }
@@ -15378,9 +15440,9 @@ async function volverVentaPorCobrar(id) {
   }
   const cli = C.cliCom.find(c => c.id === v.clienteId);
   const vence = (() => { const d = new Date(v.fecha + 'T12:00:00'); d.setDate(d.getDate() + (cli ? cli.diasCredito : 30)); return fechaLocal(d); })();
-  const total = _cobradoVenta(v);
+  const total = _r2(_cobradoVenta(v) + _retencionesVenta(v));
   const ok = await customConfirm({ icon:'↩️', title:`Volver a por cobrar ${escAttr(v.numero)}`,
-    msg:`Se quita${v.cobros.length === 1 ? ' el cobro' : `n los ${v.cobros.length} cobros`} (${fmtC(total)}) y su ingreso en Finanzas.${contado ? `<br><br>La venta era de contado: pasa a crédito y vence el ${formatFecha(vence)}.` : ''}<br><br>La venta y el inventario no cambian.`,
+    msg:`La factura volverá a adeudar ${fmtC(total)} de los cobros que se quitarán. También se retiran las retenciones y los ingresos vinculados.${contado ? `<br><br>La venta era de contado y pasará a crédito con vencimiento el ${formatFecha(vence)}.` : ''}`,
     okText:'Volver a por cobrar', danger:true });
   if(!ok) return;
   setLoading(true);
@@ -15396,14 +15458,15 @@ async function quitarCobroVenta(ventaId, cobroId) {
   const v = C.ventas.find(x => x.id === ventaId);
   const c = v?.cobros.find(x => x.id === cobroId);
   if(!v || !c || v.estado === 'anulada' || v.condicion !== 'credito' || !_exigeClinica()) return;
+  const aplicado = _aplicadoCobro(c);
   const ok = await customConfirm({ icon:'🗑️', title:'Quitar cobro',
-    msg:`Se quita el cobro de ${fmtC(c.monto)} del ${formatFecha(c.fecha)}${c.recibo ? ` (recibo ${escAttr(c.recibo)})` : ''} y su ingreso en Finanzas. La venta vuelve a deber ese monto.`, okText:'Quitar cobro', danger:true });
+    msg:`Se quita el cobro del ${formatFecha(c.fecha)}${c.recibo ? ` (recibo ${escAttr(c.recibo)})` : ''} y sus importes vinculados. El saldo aumentará en ${fmtC(aplicado)}.`, okText:'Quitar cobro', danger:true });
   if(!ok) return;
   setLoading(true);
   const quitado = await _quitarCobrosVenta([c]);
   closeModal('modal-venta-detalle');
   await loadAll(); renderContabilidad(); setLoading(false);
-  toast(quitado ? `Cobro quitado · ${escAttr(v.numero)} debe ${fmtC(_r2(_saldoVenta(v) + c.monto))}` : 'No se pudo quitar el cobro. Intenta de nuevo.', quitado ? 'success' : 'error');
+  toast(quitado ? `Cobro quitado · ${escAttr(v.numero)} debe ${fmtC(_r2(_saldoVenta(v) + aplicado))}` : 'No se pudo quitar el cobro. Intenta de nuevo.', quitado ? 'success' : 'error');
 }
 
 // ── Detalle y anulación ──
@@ -15424,7 +15487,7 @@ function _etiquetaIvaLineaVenta(linea) {
 function verVenta(id) {
   const v = C.ventas.find(x => x.id === id);
   if(!v) return;
-  const saldo = _saldoVenta(v), costo = _costoVenta(v);
+  const saldo = _saldoVenta(v), costo = _costoVenta(v), retenciones = _retencionesVenta(v);
   const desglose = _desgloseIvaGuardado(v);
   const columnas = desglose ? 5 : 4;
   document.getElementById('venta-detalle-titulo').textContent = `🧾 Venta ${v.numero}`;
@@ -15445,13 +15508,16 @@ function verVenta(id) {
         <tr><td colspan="${columnas}">Subtotal sin IVA</td><td>${fmtC(v.subtotal)}</td></tr>
         ${v.iva || desglose ? `<tr><td colspan="${columnas}">IVA${v.ivaPct ? ` (${v.ivaPct.toLocaleString('es-NI')} %)` : ''}</td><td>${fmtC(v.iva)}</td></tr>` : ''}
         <tr><td colspan="${columnas}">Total</td><td>${fmtC(v.total)}</td></tr>
-        ${v.estado !== 'anulada' ? `<tr><td colspan="${columnas}">Cobrado</td><td>${fmtC(_cobradoVenta(v))}</td></tr><tr class="compra-saldo"><td colspan="${columnas}">Falta cobrar</td><td>${fmtC(saldo)}</td></tr>` : ''}
+        ${v.estado !== 'anulada' ? `<tr><td colspan="${columnas}">Monto recibido</td><td>${fmtC(_cobradoVenta(v))}</td></tr>
+          ${retenciones ? `<tr><td colspan="${columnas}">Retenciones del cliente</td><td>${fmtC(retenciones)}</td></tr>` : ''}
+          <tr class="compra-saldo"><td colspan="${columnas}">Falta cobrar</td><td>${fmtC(saldo)}</td></tr>` : ''}
       </tfoot></table></div>
     ${v.saldoInicial ? '<p class="text-light venta-ganancia-det">Saldo inicial importado: lo que el cliente debía al empezar a usar el sistema. Se cobra como cualquier venta al crédito, pero no cuenta como venta del período.</p>'
       : `<p class="text-light venta-ganancia-det">Costo de lo vendido ${fmtC(costo)} · ganancia ${fmtC(v.subtotal - costo)} (${_pctMargen(costo, v.subtotal)})</p>`}
     ${_htmlEstadoCobroVenta(v)}
     ${v.cobros.length ? `<div class="lumi-sub" style="margin:14px 0 6px">Cobros</div>
-      <div class="compra-pagos">${v.cobros.map(p => `<div><span>${p.recibo ? `<b>Recibo ${escAttr(p.recibo)}</b> · ` : ''}${formatFecha(p.fecha)} · ${escAttr(_METODOS_PAGO[p.metodoPago] || p.metodoPago)}${p.referencia ? ' · ' + escAttr(p.referencia) : ''}</span>
+      <div class="compra-pagos">${v.cobros.map(p => `<div><span>${p.recibo ? `<b>Recibo ${escAttr(p.recibo)}</b> · ` : ''}${formatFecha(p.fecha)}${p.monto > 0 ? ' · ' + escAttr(_METODOS_PAGO[p.metodoPago] || p.metodoPago) : ''}${p.referencia ? ' · ' + escAttr(p.referencia) : ''}
+        ${_retencionesCobro(p) ? `<br>${_detalleRetencionesCobro(p)}` : ''}</span>
         <span class="cobro-monto"><strong>${fmtC(p.monto)}</strong>${v.estado !== 'anulada' && v.condicion === 'credito' ? `<button type="button" class="btn btn-secondary btn-sm cobro-quitar" onclick="quitarCobroVenta(${v.id},${p.id})" title="Quitar este cobro" aria-label="Quitar el cobro de ${fmtC(p.monto)}">🗑️</button>` : ''}</span></div>`).join('')}</div>` : ''}
     ${v.notas ? `<p class="text-light" style="margin-top:10px;white-space:pre-line">📝 ${escAttr(v.notas)}</p>` : ''}
     ${v.creadoPor ? `<p class="text-light" style="font-size:12px;margin-top:8px">Registrada por ${escAttr(v.creadoPor)}.</p>` : ''}`;
@@ -15653,6 +15719,7 @@ function renderBalanceGeneral() {
         ${_filaEstado('Inventario', b.inventario.total, 'er-detalle', b.productosSinCosto ? 'valor conocido al corte' : esEmpresaMedica() ? 'a costo, por lote' : 'a costo promedio')}
         ${b.ivaFavor ? _filaEstado('IVA a favor', b.ivaFavor, 'er-detalle', 'crédito fiscal') : ''}
         ${b.anticiposRetenciones ? _filaEstado('Anticipos de retenciones', b.anticiposRetenciones, 'er-detalle') : ''}
+        ${b.retencionesClientes ? _filaEstado('Retenciones de clientes a favor', b.retencionesClientes, 'er-detalle') : ''}
         ${_filaEstado('Total activos', b.activos, 'er-total')}
       </div>
       <div class="er-tabla">
@@ -15775,6 +15842,7 @@ function imprimirBalanceGeneral() {
       ${_pdfFilaEstado(b.productosSinCosto ? 'Inventario (valor conocido)' : 'Inventario (a costo)', b.inventario.total)}
       ${b.ivaFavor ? _pdfFilaEstado('IVA a favor (crédito fiscal)', b.ivaFavor) : ''}
       ${b.anticiposRetenciones ? _pdfFilaEstado('Anticipos de retenciones', b.anticiposRetenciones) : ''}
+      ${b.retencionesClientes ? _pdfFilaEstado('Retenciones de clientes a favor', b.retencionesClientes) : ''}
       ${_pdfFilaEstado('Total activos', b.activos, _PDF_TOT)}
     </tbody></table>
     ${b.productosSinCosto ? `<p>Productos con existencias pendientes de valorar: ${b.productosSinCosto}.</p>` : ''}
@@ -15811,11 +15879,11 @@ function imprimirReporteVentas() {
       <div class="kpi orange"><div class="kpi-val">${fmtC(suma('iva'))}</div><div class="kpi-lbl">IVA cobrado</div></div>
       <div class="kpi red"><div class="kpi-val">${fmtC(suma(_saldoVenta))}</div><div class="kpi-lbl">Pendiente de cobro</div></div>
     </div>
-    ${lista.length ? `<table style="font-size:10.5px"><thead><tr><th>N.º</th><th>Fecha</th><th>Cliente</th><th>Condición</th><th style="${_num}">Subtotal</th><th style="${_num}">IVA</th><th style="${_num}">Total</th><th style="${_num}">Cobrado</th><th style="${_num}">Pendiente</th></tr></thead>
+    ${lista.length ? `<table style="font-size:10.5px"><thead><tr><th>N.º</th><th>Fecha</th><th>Cliente</th><th>Condición</th><th style="${_num}">Subtotal</th><th style="${_num}">IVA</th><th style="${_num}">Total</th><th style="${_num}">Recibido</th><th style="${_num}">Retenciones</th><th style="${_num}">Pendiente</th></tr></thead>
     <tbody>${lista.map(v => `<tr${v.estado === 'anulada' ? ' style="color:#94A3B8;text-decoration:line-through"' : ''}><td>${escAttr(v.numero)}</td><td>${formatFecha(v.fecha)}</td><td>${escAttr(_nombreCliente(v.clienteId))}</td>
       <td>${v.estado === 'anulada' ? 'Anulada' : v.condicion === 'credito' ? 'Crédito' + (v.vencimiento ? ' · ' + formatFecha(v.vencimiento) : '') : 'Contado'}</td>
-      <td style="${_num}">${fmtC(v.subtotal)}</td><td style="${_num}">${fmtC(v.iva)}</td><td style="${_num}">${fmtC(v.total)}</td><td style="${_num}">${fmtC(_cobradoVenta(v))}</td><td style="${_num}">${fmtC(_saldoVenta(v))}</td></tr>`).join('')}
-    <tr style="${_PDF_SUB}"><td colspan="4">Total (sin anuladas)</td><td style="${_num}">${fmtC(suma('subtotal'))}</td><td style="${_num}">${fmtC(suma('iva'))}</td><td style="${_num}">${fmtC(suma('total'))}</td><td style="${_num}">${fmtC(suma(_cobradoVenta))}</td><td style="${_num}">${fmtC(suma(_saldoVenta))}</td></tr>
+      <td style="${_num}">${fmtC(v.subtotal)}</td><td style="${_num}">${fmtC(v.iva)}</td><td style="${_num}">${fmtC(v.total)}</td><td style="${_num}">${fmtC(_cobradoVenta(v))}</td><td style="${_num}">${fmtC(_retencionesVenta(v))}</td><td style="${_num}">${fmtC(_saldoVenta(v))}</td></tr>`).join('')}
+    <tr style="${_PDF_SUB}"><td colspan="4">Total (sin anuladas)</td><td style="${_num}">${fmtC(suma('subtotal'))}</td><td style="${_num}">${fmtC(suma('iva'))}</td><td style="${_num}">${fmtC(suma('total'))}</td><td style="${_num}">${fmtC(suma(_cobradoVenta))}</td><td style="${_num}">${fmtC(suma(_retencionesVenta))}</td><td style="${_num}">${fmtC(suma(_saldoVenta))}</td></tr>
     </tbody></table>` : '<p style="color:#94A3B8;text-align:center;padding:16px">No hay ventas en este período</p>'}`;
   return pdfAbrir('Reporte de ventas', body);
 }
@@ -15839,9 +15907,9 @@ function imprimirCuentasPorCobrar() {
     <tbody>${filas.map(f => `<tr><td>${escAttr(_nombreCliente(f.id || null))}</td>${_TRAMOS_COBRO.map(([k]) => `<td style="${_num}">${f.t[k] ? fmtC(f.t[k]) : '—'}</td>`).join('')}<td style="${_num};font-weight:800">${fmtC(f.saldo)}</td></tr>`).join('')}
     <tr style="${_PDF_SUB}"><td>Total</td>${_TRAMOS_COBRO.map(([k]) => `<td style="${_num}">${fmtC(tot[k])}</td>`).join('')}<td style="${_num}">${fmtC(total)}</td></tr></tbody></table>
     <div class="section-title">Detalle</div>
-    <table style="font-size:10.5px"><thead><tr><th>Cliente</th><th>Venta</th><th>Fecha</th><th>Vence</th><th style="${_num}">Días vencida</th><th style="${_num}">Total</th><th style="${_num}">Cobrado</th><th style="${_num}">Pendiente</th></tr></thead>
+    <table style="font-size:10.5px"><thead><tr><th>Cliente</th><th>Venta</th><th>Fecha</th><th>Vence</th><th style="${_num}">Días vencida</th><th style="${_num}">Total</th><th style="${_num}">Recibido</th><th style="${_num}">Retenciones</th><th style="${_num}">Pendiente</th></tr></thead>
     <tbody>${filas.flatMap(f => f.vs.sort((a, b) => _venceVenta(a).localeCompare(_venceVenta(b))).map(v => `<tr${_diasVencida(v) ? ' style="background:#FEF2F2"' : ''}><td>${escAttr(_nombreCliente(v.clienteId))}</td><td>${escAttr(v.numero)}</td><td>${formatFecha(v.fecha)}</td><td>${formatFecha(_venceVenta(v))}</td>
-      <td style="${_num}">${_diasVencida(v) || '—'}</td><td style="${_num}">${fmtC(v.total)}</td><td style="${_num}">${fmtC(_cobradoVenta(v))}</td><td style="${_num};font-weight:800">${fmtC(_saldoVenta(v))}</td></tr>`)).join('')}</tbody></table>`
+      <td style="${_num}">${_diasVencida(v) || '—'}</td><td style="${_num}">${fmtC(v.total)}</td><td style="${_num}">${fmtC(_cobradoVenta(v))}</td><td style="${_num}">${fmtC(_retencionesVenta(v))}</td><td style="${_num};font-weight:800">${fmtC(_saldoVenta(v))}</td></tr>`)).join('')}</tbody></table>`
     : '<p style="color:#15803D;text-align:center;padding:16px;font-weight:700">No hay nada pendiente de cobro.</p>'}`;
   return pdfAbrir('Cuentas por cobrar', body);
 }
@@ -15857,22 +15925,24 @@ function imprimirEstadoCuenta(clienteId) {
   const vs = C.ventas.filter(v => v.clienteId === clienteId && v.estado !== 'anulada');
   const movs = [
     ...vs.map(v => ({ fecha:v.fecha, orden:0, doc:`Venta ${v.numero}`, detalle:v.condicion === 'credito' ? 'Crédito · vence ' + formatFecha(_venceVenta(v)) : 'Contado', cargo:v.total, abono:0 })),
-    ...vs.flatMap(v => v.cobros.map(p => ({ fecha:p.fecha, orden:1, doc:`Cobro ${v.numero}${p.recibo ? ' · Recibo ' + p.recibo : ''}`, detalle:(_METODOS_PAGO[p.metodoPago] || p.metodoPago) + (p.referencia ? ' · ' + p.referencia : ''), cargo:0, abono:p.monto }))),
+    ...vs.flatMap(v => v.cobros.map(p => ({ fecha:p.fecha, orden:1, doc:`Cobro ${v.numero}${p.recibo ? ' · Recibo ' + p.recibo : ''}`,
+      detalle:[p.monto > 0 ? (_METODOS_PAGO[p.metodoPago] || p.metodoPago) + (_retencionesCobro(p) ? ' ' + fmtC(p.monto) : '') : '', p.referencia, _detalleRetencionesCobro(p)].filter(Boolean).join(' · '),
+      cargo:0, abono:_aplicadoCobro(p) }))),
   ].sort((a, b) => a.fecha.localeCompare(b.fecha) || a.orden - b.orden);
   let saldo = 0;
-  const vendido = _r2(vs.reduce((s, v) => s + v.total, 0)), cobrado = _r2(vs.reduce((s, v) => s + _cobradoVenta(v), 0));
+  const vendido = _r2(vs.reduce((s, v) => s + v.total, 0)), aplicado = _r2(movs.reduce((s, m) => s + m.abono, 0));
   const debe = _r2(vs.reduce((s, v) => s + _saldoVenta(v), 0));
   const vencido = _r2(vs.filter(v => _estadoCobroVenta(v) === 'vencida').reduce((s, v) => s + _saldoVenta(v), 0));
   const body = `${_pdfEncabezado('Estado de cuenta', `${escAttr(c.nombre)}${c.identificacion ? ' · RUC ' + escAttr(c.identificacion) : ''} · al ${formatFecha(hoy())}`)}
     <div class="kpi-grid">
       <div class="kpi blue"><div class="kpi-val">${fmtC(vendido)}</div><div class="kpi-lbl">Total facturado</div></div>
-      <div class="kpi green"><div class="kpi-val">${fmtC(cobrado)}</div><div class="kpi-lbl">Total pagado</div></div>
+      <div class="kpi green"><div class="kpi-val">${fmtC(aplicado)}</div><div class="kpi-lbl">Cobros y retenciones</div></div>
       <div class="kpi orange"><div class="kpi-val">${fmtC(debe)}</div><div class="kpi-lbl">Saldo pendiente</div></div>
       <div class="kpi red"><div class="kpi-val">${fmtC(vencido)}</div><div class="kpi-lbl">Vencido</div></div>
     </div>
     ${movs.length ? `<table style="font-size:10.5px"><thead><tr><th>Fecha</th><th>Documento</th><th>Detalle</th><th style="${_num}">Cargo</th><th style="${_num}">Abono</th><th style="${_num}">Saldo</th></tr></thead>
     <tbody>${movs.map(m => { saldo = _r2(saldo + m.cargo - m.abono); return `<tr><td>${formatFecha(m.fecha)}</td><td>${escAttr(m.doc)}</td><td>${escAttr(m.detalle)}</td><td style="${_num}">${m.cargo ? fmtC(m.cargo) : ''}</td><td style="${_num}">${m.abono ? fmtC(m.abono) : ''}</td><td style="${_num};font-weight:700">${fmtC(saldo)}</td></tr>`; }).join('')}
-    <tr style="${_PDF_SUB}"><td colspan="3">Totales</td><td style="${_num}">${fmtC(vendido)}</td><td style="${_num}">${fmtC(cobrado)}</td><td style="${_num}">${fmtC(debe)}</td></tr></tbody></table>`
+    <tr style="${_PDF_SUB}"><td colspan="3">Totales</td><td style="${_num}">${fmtC(vendido)}</td><td style="${_num}">${fmtC(aplicado)}</td><td style="${_num}">${fmtC(debe)}</td></tr></tbody></table>`
     : '<p style="color:#94A3B8;text-align:center;padding:16px">Este cliente no tiene ventas.</p>'}
     ${c.telefono || c.email ? `<p style="font-size:11px;color:#64748B;margin-top:10px">Contacto: ${[c.contacto, c.telefono, c.email].filter(Boolean).map(escAttr).join(' · ')}</p>` : ''}`;
   return pdfAbrir(`Estado de cuenta — ${c.nombre}`, body);
@@ -15959,8 +16029,8 @@ function imprimirVenta(id) {
     <tr><td colspan="${columnas}" style="${_num};font-weight:700">Subtotal sin IVA</td><td style="${_num}">${fmtC(v.subtotal)}</td></tr>
     ${v.iva || desglose ? `<tr><td colspan="${columnas}" style="${_num};font-weight:700">IVA${v.ivaPct ? ` (${v.ivaPct.toLocaleString('es-NI')} %)` : ''}</td><td style="${_num}">${fmtC(v.iva)}</td></tr>` : ''}
     <tr style="${_PDF_SUB}"><td colspan="${columnas}" style="${_num}">Total</td><td style="${_num}">${fmtC(v.total)}</td></tr></tbody></table>
-    ${v.cobros.length ? `<div class="section-title">💵 Pagos recibidos</div><table><thead><tr><th>Fecha</th><th>Recibo</th><th>Forma</th><th>Referencia</th><th style="${_num}">Monto</th></tr></thead>
-      <tbody>${v.cobros.map(x => `<tr><td>${formatFecha(x.fecha)}</td><td>${escAttr(x.recibo || '—')}</td><td>${escAttr(_METODOS_PAGO[x.metodoPago] || x.metodoPago)}</td><td>${escAttr(x.referencia || '—')}</td><td style="${_num}">${fmtC(x.monto)}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${v.cobros.length ? `<div class="section-title">💵 Cobros y retenciones</div><table><thead><tr><th>Fecha</th><th>Recibo</th><th>Forma</th><th>Referencia</th><th style="${_num}">Recibido</th><th style="${_num}">Retención 1 %</th><th style="${_num}">Retención 2 %</th></tr></thead>
+      <tbody>${v.cobros.map(x => `<tr><td>${formatFecha(x.fecha)}</td><td>${escAttr(x.recibo || '—')}</td><td>${x.monto > 0 ? escAttr(_METODOS_PAGO[x.metodoPago] || x.metodoPago) : '—'}</td><td>${escAttr(x.referencia || '—')}</td><td style="${_num}">${fmtC(x.monto)}</td><td style="${_num}">${x.retencionIr1 ? fmtC(x.retencionIr1) : '—'}</td><td style="${_num}">${x.retencionIr2 ? fmtC(x.retencionIr2) : '—'}</td></tr>`).join('')}</tbody></table>` : ''}
     ${v.estado !== 'anulada' ? `<p style="font-size:13px;font-weight:800;margin-top:12px">Saldo pendiente: ${fmtC(_saldoVenta(v))}</p>` : ''}
     ${v.notas ? `<p style="font-size:12px;color:#475569;margin-top:8px">Notas: ${escAttr(v.notas)}</p>` : ''}`;
   return pdfAbrir(`Venta ${v.numero} — ${_nombreCliente(v.clienteId)}`, body);

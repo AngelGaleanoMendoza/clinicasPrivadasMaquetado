@@ -1578,7 +1578,9 @@
     <p class="text-light" id="cobro-venta-info" style="margin-bottom:12px"></p>
     <div class="form-grid">
       <div class="form-group"><label>Fecha *</label><input type="date" id="cobro-venta-fecha"></div>
-      <div class="form-group"><label>Monto (C$) *</label><input type="number" id="cobro-venta-monto" min="0" step="0.01" inputmode="decimal"></div>
+      <div class="form-group"><label for="cobro-venta-monto">Monto recibido (C$)</label><input type="number" id="cobro-venta-monto" min="0" step="0.01" inputmode="decimal" oninput="_resumenCobroVenta(true)"></div>
+      <div class="form-group"><label for="cobro-venta-retencion-1">Retención 1 % (C$)</label><input type="number" id="cobro-venta-retencion-1" min="0" step="0.01" inputmode="decimal" placeholder="0.00" oninput="_resumenCobroVenta()"></div>
+      <div class="form-group"><label for="cobro-venta-retencion-2">Retención 2 % (C$)</label><input type="number" id="cobro-venta-retencion-2" min="0" step="0.01" inputmode="decimal" placeholder="0.00" oninput="_resumenCobroVenta()"></div>
       <div class="form-group"><label for="cobro-venta-recibo">N.º de recibo</label><input type="text" id="cobro-venta-recibo" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Ej. 000125"></div>
       <div class="form-group"><label>Forma de cobro</label>
         <select id="cobro-venta-metodo">
@@ -1590,7 +1592,8 @@
       </div>
       <div class="form-group full"><label>Referencia</label><input type="text" id="cobro-venta-referencia" placeholder="N.º de cheque o transferencia"></div>
     </div>
-    <p class="text-light" style="font-size:12px;margin-top:4px">El cobro se anota solo en Finanzas como ingreso «Cobro de ventas», con su número de recibo.</p>
+    <p class="text-light" style="font-size:12px;margin-top:8px">Indica los importes retenidos por el cliente. Finanzas registra el monto recibido.</p>
+    <p id="cobro-venta-resumen" style="font-size:13px;margin-top:6px" aria-live="polite"></p>
     <div class="modal-footer">
       <button class="btn btn-secondary" onclick="closeModal('modal-cobro-venta')">Cancelar</button>
       <button class="btn btn-primary" id="btn-guardar-cobro-venta" onclick="guardarCobroVenta()">💵 Registrar cobro</button>
@@ -3431,8 +3434,8 @@
     </div>
   </section>
 </div>
-<script src="js/app.js?v=20261205cifras" defer></script>
-<script src="js/reportes-zip.js?v=20261124retenciones" defer></script>
+<script src="js/app.js?v=20261207retencionescobros" defer></script>
+<script src="js/reportes-zip.js?v=20261207retencionescobros" defer></script>
 <script src="js/importar-excel.js?v=20261202fecha" defer></script>
 <script src="js/libro-diario.js?v=20261119libro" defer></script>
 <script src="js/caja-empresa.js?v=20261118borrador" defer></script>
