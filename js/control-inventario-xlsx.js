@@ -21,6 +21,8 @@ const COLUMNAS = [
 
 function celda(valor, tipo) {
   if(valor === null || valor === undefined || valor === '') return null;
+  // Una cantidad entera lleva formato sin decimales: con «0.###» Excel muestra «1.» con el punto colgando.
+  if(tipo === 'cantidad' && Number.isInteger(valor)) return { t:'n', v:valor, z:'#,##0;-#,##0;0' };
   if(FORMATOS[tipo] && typeof valor === 'number' && Number.isFinite(valor)) return { t:'n', v:valor, z:FORMATOS[tipo] };
   // Códigos y descripciones van como texto literal (también si empiezan con '=').
   return { t:'s', v:String(valor) };

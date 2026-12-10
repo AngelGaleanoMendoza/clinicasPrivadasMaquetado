@@ -21206,7 +21206,7 @@ async function exportarControlInventarioExcel() {
     const empresa = cfg.nombreClinica || currentClinica?.nombre || 'Lumea Med';
     const datos = { ..._datosControlInventario(mes), empresa, generado:new Date().toLocaleString('es-NI') };
     const archivo = await new Promise((listo, fallo) => {
-      const worker = new Worker('js/control-inventario-xlsx.js?v=20261128a');
+      const worker = new Worker('js/control-inventario-xlsx.js?v=20261210enteros');
       worker.onmessage = ({ data }) => { worker.terminate(); data.error ? fallo(new Error(data.error)) : listo(data.archivo); };
       worker.onerror = () => { worker.terminate(); fallo(new Error('No se pudo generar el Excel. Revisa la conexión y vuelve a intentar.')); };
       worker.postMessage(datos);
