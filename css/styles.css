@@ -83,6 +83,46 @@ body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--t
 #login-screen{position:fixed;inset:0;z-index:9999;background:#080c18;display:none;align-items:safe center;justify-content:center;overflow-x:hidden;overflow-y:auto}
 #login-screen::before{content:'';position:fixed;inset:0;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='300' height='300' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");pointer-events:none;z-index:0}
 .login-card{position:relative;z-index:1;width:340px;display:flex;flex-direction:column;align-items:center;gap:2rem}
+.login-snow {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  color: #d8efff;
+  mask-image: radial-gradient(ellipse 310px 340px at center, #0002 25%, #000 100%);
+}
+.login-snow span {
+  --drift: 34px;
+  position: absolute;
+  top: -24px;
+  left: var(--x);
+  font: 18px/1 'Segoe UI Symbol', sans-serif;
+  opacity: .68;
+  animation: login-snow-fall var(--duration) var(--delay) linear infinite;
+}
+.login-snow span::before { content: "\2744\FE0E"; }
+.login-snow span:nth-child(even) {
+  --drift: -27px;
+  font-size: 12px;
+  opacity: .52;
+}
+.login-snow span:nth-child(3n) {
+  font-size: 7px;
+  opacity: .48;
+}
+.login-snow span:nth-child(3n)::before { content: "\2022"; }
+@keyframes login-snow-fall {
+  from { transform: translate(0, 0) rotate(0); }
+  to { transform: translate(var(--drift), calc(100vh + 48px)) rotate(95deg); }
+}
+@media (max-width: 600px) {
+  .login-snow { mask-image: radial-gradient(ellipse 135px 290px at center, #0002 30%, #000 100%); }
+  .login-snow span:nth-child(n+18) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .login-snow { display: none; }
+}
 .lm-mark{width:60px;height:60px;position:relative;display:flex;align-items:center;justify-content:center}
 .lm-ring{position:absolute;inset:0;border-radius:50%;border:1.5px solid transparent;background:linear-gradient(135deg,#00d4ff,#7c4dff) border-box;-webkit-mask:linear-gradient(#fff 0 0) padding-box,linear-gradient(#fff 0 0);-webkit-mask-composite:destination-out;mask-composite:exclude;animation:lmSpin 8s linear infinite}
 @keyframes lmSpin{to{transform:rotate(360deg)}}
@@ -2604,6 +2644,8 @@ body.dark .venta-estado-vencida strong{color:#FCA5A5}
 .venta-estado-acciones{display:flex;gap:8px;flex-wrap:wrap}
 .venta-estado-acciones .btn{margin:0}
 .cobro-monto{display:flex;align-items:center;gap:8px;flex-shrink:0;color:var(--text)!important}
+.cobro-retencion{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:inherit;align-items:end}
+.cobro-retencion .form-group,.cobro-retencion input{min-width:0}
 .cobro-quitar{margin:0!important;padding:4px 8px!important;line-height:1}
 #cobro-venta-monto[readonly]{background:var(--bg);color:var(--text-light);cursor:not-allowed}
 @media(max-width:600px){
