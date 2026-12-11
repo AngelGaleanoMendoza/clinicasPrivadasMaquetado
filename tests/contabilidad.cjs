@@ -82,7 +82,7 @@ const preambulo=`
   ${bloque('let _comprasDisponibles','// ════════════════════ CATÁLOGO INVENTARIO')}
   ${extraer('_pctMargen')}
   ${['_calProd','_MESES_LARGOS','_netoMovimientos'].map(lineaConst).join('\n')}
-  ${['abrirCalendarioProducto','cambiarAnioCalendario','_rangoAniosCalendario','_datosCalendarioProducto','_pintarCalendarioProducto',
+  ${['abrirCalendarioProducto','cambiarAnioCalendario','elegirAnioCalendario','_rangoAniosCalendario','_datosCalendarioProducto','_pintarCalendarioProducto',
     'verDiaCalendario','_htmlDiaCalendario'].map(extraer).join('\n')}
   const abrirKardex=()=>{};
   let invCatFiltro='';
@@ -109,10 +109,12 @@ const lanzar=()=>process.env.PLAYWRIGHT_CHROMIUM
   : chromium.launch({channel:'msedge',headless:true});
 const abrir=async p=>{
   await p.route('**/*',r=>{const u=r.request().url();
-    if(u.startsWith('http://localhost/css/')) return r.fulfill({contentType:'text/css',body:css});
+    if(u.startsWith('http://localhost/css/calendario.css')) return r.fulfill({contentType:'text/css',path:path.join(root,'css/calendario.css')});
+    if(u.startsWith('http://localhost/css/styles.css')) return r.fulfill({contentType:'text/css',body:css});
     if(u==='http://localhost/') return r.fulfill({contentType:'text/html; charset=utf-8',body:html});
     return r.abort();});
   await p.goto('http://localhost/');
+  await p.addScriptTag({path:path.join(root,'js/calendario.js')});
   await p.addScriptTag({content:preambulo});
   await p.evaluate(()=>{
     document.getElementById('app').classList.add('visible');
@@ -1099,7 +1101,7 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
       abrirCalendarioProducto(1);
       const clase=f=>document.querySelector(`#cal-prod-meses .cal-dia[onclick="verDiaCalendario('${f}')"]`)?.className.replace(/\s+/g,' ').trim();
       const mes=i=>[...document.querySelectorAll('#cal-prod-meses .cal-mes')[i].querySelector('header').children].map(x=>x.textContent.replace(/\s+/g,' ').trim()).join(' ');
-      const r={titulo:document.getElementById('cal-prod-titulo').textContent,anio:document.getElementById('cal-prod-anio').textContent,
+      const r={titulo:document.getElementById('cal-prod-titulo').textContent,anio:document.getElementById('cal-prod-anio').value,
         resumen:document.getElementById('cal-prod-resumen').textContent.replace(/\s+/g,' ').trim(),meses:document.querySelectorAll('#cal-prod-meses .cal-mes').length,
         marzo:mes(2),noviembre:mes(10),enero:mes(0),ventasNov:document.querySelectorAll('#cal-prod-meses .cal-mes')[10].querySelector('footer')?.textContent,
         clases:['2026-03-10','2026-03-12','2026-11-05','2026-11-14','2026-12-01','2026-03-11'].map(clase),
@@ -1112,9 +1114,10 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
       verDiaCalendario('2026-11-05');
       r.diaVenta=document.getElementById('cal-prod-dia').textContent.replace(/\s+/g,' ').trim();
       verDiaCalendario('2026-11-05'); r.cerrado=!document.getElementById('cal-prod-dia');
-      cambiarAnioCalendario(1); r.noPasa=document.getElementById('cal-prod-anio').textContent;
-      cambiarAnioCalendario(-1);
-      r.anterior2025={anio:document.getElementById('cal-prod-anio').textContent,resumen:document.getElementById('cal-prod-resumen').textContent.replace(/\s+/g,' ').trim(),
+      cambiarAnioCalendario(1); r.siguienteAnio=document.getElementById('cal-prod-anio').value;
+      elegirAnioCalendario(2028); r.bisiesto=Boolean(clase('2028-02-29'));
+      elegirAnioCalendario(2025);
+      r.anterior2025={anio:document.getElementById('cal-prod-anio').value,resumen:document.getElementById('cal-prod-resumen').textContent.replace(/\s+/g,' ').trim(),
         dic:clase('2025-12-20'),hoyMarcado:!!document.querySelector('#cal-prod-meses .cal-hoy'),anterior:document.getElementById('cal-prod-anterior').disabled};
       closeModal('modal-cal-prod');
       return r;
@@ -1128,13 +1131,14 @@ const de=(ll,t,op)=>ll.filter(q=>q.t===t&&q.op===op);
     assert.deepEqual(calendario.clases,['cal-dia cal-ent','cal-dia cal-sal','cal-dia cal-ambos','cal-dia cal-hoy','cal-dia cal-futuro','cal-dia'],
       'Entrada, salida, ambos, hoy, futuro y día sin movimientos (otro producto no cuenta)');
     assert.equal(calendario.primerDiaMarzo,6,'1 de marzo de 2026 es domingo: la semana empieza el lunes');
-    assert.deepEqual([calendario.siguiente,calendario.anterior],[true,false]);
+    assert.deepEqual([calendario.siguiente,calendario.anterior],[false,false]);
     assert.match(calendario.dia.texto,/^Jueves, 12 de marzo de 2026 Saldo al cierre: 27 caja ✕ 📤 Salida −4 Venta V-000003 · Clínica Norte$/i);
     assert.equal(calendario.dia.despuesDe,'Marzo 2026','El detalle aparece después de su mes');
     assert.match(calendario.dia.elegido,/cal-elegido/);
     assert.match(calendario.diaVenta,/Saldo al cierre: 30 caja.*📥 Entrada \+5.*📤 Salida −2.*Ventas del día V-000009 Venta de mostrador · 2 × C\$ 10\.00\s*C\$ 20\.00/);
     assert.equal(calendario.cerrado,true,'Tocar otra vez el día lo cierra');
-    assert.equal(calendario.noPasa,'2026','No hay años futuros');
+    assert.equal(calendario.siguienteAnio,'2027');
+    assert.equal(calendario.bisiesto,true,'El calendario del producto permite elegir un año bisiesto posterior');
     assert.match(calendario.anterior2025.resumen,/Saldo al 1 ene\s*15 caja.*Entradas del año\s*\+6.*Saldo al 31 dic\s*21 caja/);
     assert.deepEqual([calendario.anterior2025.anio,calendario.anterior2025.dic,calendario.anterior2025.hoyMarcado,calendario.anterior2025.anterior],
       ['2025','cal-dia cal-ent',false,true],'2025 es el primer año con movimientos');

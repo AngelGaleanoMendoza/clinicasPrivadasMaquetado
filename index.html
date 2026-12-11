@@ -15,14 +15,13 @@
 <!-- defer: se descargan en paralelo mientras el navegador sigue construyendo
      la página, y se ejecutan en este mismo orden justo antes de que el HTML
      termine de parsearse. Nada del <script> inline de más abajo depende de
-     que supabase/flatpickr ya existan de forma síncrona. -->
+     que Supabase ya exista de forma síncrona. -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css">
-<script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.js" defer></script>
 <!-- Lectura local de machotes. El archivo se procesa en el navegador antes de
      guardarlo; Mammoth extrae DOCX y PDF.js se carga al elegir un PDF. -->
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js" defer></script>
-<link rel="stylesheet" href="css/styles.css?v=20261211laboratorio">
+<link rel="stylesheet" href="css/styles.css?v=20261211calendario">
+<link rel="stylesheet" href="css/calendario.css?v=20261211">
 </head>
 <body>
 <script>
@@ -406,7 +405,7 @@
 
           <!-- Picker de fecha (solo visible en tab "fecha") -->
           <div class="citas-date-picker-row" id="citas-fecha-picker-row" style="display:none">
-            <label style="font-size:12px;font-weight:700;color:var(--text-light);text-transform:uppercase;letter-spacing:.5px">Seleccionar fecha:</label>
+            <label for="citas-fecha-personalizada">Fecha de la agenda</label>
             <input type="date" id="citas-fecha-personalizada" onchange="renderCitasFechaPersonalizada(this.value)">
             <span id="citas-fecha-count" style="font-size:12px;color:var(--text-light)"></span>
           </div>
@@ -530,7 +529,7 @@
             <h3>📊 Pacientes Atendidos por Día</h3>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
               <button class="btn btn-secondary btn-sm" onclick="openModalPaciente()" title="Registrar paciente que llegó sin cita previa">🚶 Nuevo paciente</button>
-              <input type="date" id="atendidos-fecha-picker" onchange="renderAtendidos(this.value)" style="padding:8px 12px;border:1.5px solid var(--border);border-radius:10px;font-size:14px;font-family:inherit;outline:none;cursor:pointer;color:var(--text);background:var(--card)">
+              <input type="date" id="atendidos-fecha-picker" onchange="renderAtendidos(this.value)">
               <button class="btn btn-secondary btn-sm" onclick="renderAtendidos(hoy())">Hoy</button>
             </div>
           </div>
@@ -727,7 +726,7 @@
           <div class="card">
             <div class="card-header">
               <h3>📋 Ventas del Día</h3>
-              <input type="date" id="farma-ventas-fecha" onchange="renderFarmaVentas()" style="padding:8px 12px;border:1.5px solid var(--border);border-radius:10px;font-size:13px;font-family:inherit;outline:none;color:var(--text);background:var(--card)">
+              <input type="date" id="farma-ventas-fecha" onchange="renderFarmaVentas()">
             </div>
             <div class="table-wrap">
               <table><thead><tr><th>Fecha</th><th>Descripción</th><th>Referencia</th><th>Método</th><th>Tipo</th><th>Total</th><th></th></tr></thead>
@@ -838,7 +837,7 @@
         <div id="est-panel-dia">
           <div style="display:flex;align-items:center;gap:12px;margin-bottom:18px;flex-wrap:wrap">
             <label style="font-size:13px;font-weight:600;color:var(--text-light)">Fecha:</label>
-            <input type="date" id="est-dia-fecha" style="padding:8px 12px;border:1.5px solid var(--border);border-radius:10px;font-size:14px;font-family:inherit;outline:none;color:var(--text);background:var(--card)" onchange="renderEstDia()">
+            <input type="date" id="est-dia-fecha" onchange="renderEstDia()">
           </div>
           <div id="est-dia-stats"></div>
         </div>
@@ -847,7 +846,7 @@
         <div id="est-panel-semana" style="display:none">
           <div style="display:flex;align-items:center;gap:12px;margin-bottom:18px;flex-wrap:wrap">
             <label style="font-size:13px;font-weight:600;color:var(--text-light)">Semana del:</label>
-            <input type="week" id="est-semana-fecha" style="padding:8px 12px;border:1.5px solid var(--border);border-radius:10px;font-size:14px;font-family:inherit;outline:none;color:var(--text);background:var(--card)" onchange="renderEstSemana()">
+            <input type="week" id="est-semana-fecha" onchange="renderEstSemana()">
           </div>
           <div id="est-semana-stats"></div>
         </div>
@@ -856,7 +855,7 @@
         <div id="est-panel-mes" style="display:none">
           <div style="display:flex;align-items:center;gap:12px;margin-bottom:18px;flex-wrap:wrap">
             <label style="font-size:13px;font-weight:600;color:var(--text-light)">Mes:</label>
-            <input type="month" id="est-mes-fecha" style="padding:8px 12px;border:1.5px solid var(--border);border-radius:10px;font-size:14px;font-family:inherit;outline:none;color:var(--text);background:var(--card)" onchange="renderEstMes()">
+            <input type="month" id="est-mes-fecha" onchange="renderEstMes()">
           </div>
           <div id="est-mes-stats"></div>
         </div>
@@ -919,7 +918,7 @@
         <div id="inv-panel-movimientos" style="display:none">
           <div class="card">
             <div style="display:flex;gap:10px;align-items:center;margin-bottom:14px;flex-wrap:wrap">
-              <input type="date" id="inv-mov-fecha" onchange="renderMovimientos()" style="padding:8px 12px;border:1.5px solid var(--border);border-radius:10px;font-size:13px;font-family:inherit;outline:none;color:var(--text);background:var(--card)">
+              <input type="date" id="inv-mov-fecha" onchange="renderMovimientos()">
               <button class="btn btn-secondary btn-sm" onclick="document.getElementById('inv-mov-fecha').value='';renderMovimientos()">Todos</button>
               <div class="filter-chips">
                 <span class="chip active" id="chip-mov-todos"    onclick="setMovTipo('',this)">Todos</span>
@@ -1032,7 +1031,8 @@
         <section id="fin-panel-caja" class="card" style="display:none">
           <div class="card-header">
             <h3>Caja e ingresos iniciales</h3>
-            <label>Año <select id="caja-anio" onchange="CajaEmpresa.mostrar()"></select></label>
+            <label>Año <input id="caja-anio" type="number" data-anio min="1" max="9999" step="1" required list="caja-anios" onchange="CajaEmpresa.mostrar()"></label>
+            <datalist id="caja-anios"></datalist>
             <label>Agrupar por <select id="caja-periodo" onchange="CajaEmpresa.mostrar()">
               <option value="mes">Mes</option><option value="semana">Semana</option><option value="dia">Día</option>
             </select></label>
@@ -1745,7 +1745,7 @@
       <h2 id="cal-prod-titulo">📅 Calendario del producto</h2>
       <div class="cal-prod-anio" role="group" aria-label="Año">
         <button type="button" class="btn btn-secondary btn-sm" id="cal-prod-anterior" onclick="cambiarAnioCalendario(-1)" aria-label="Año anterior">‹</button>
-        <strong id="cal-prod-anio" aria-live="polite"></strong>
+        <input type="number" data-anio id="cal-prod-anio" aria-label="Año del calendario del producto" min="1" max="9999" step="1" required onchange="elegirAnioCalendario(this.value)">
         <button type="button" class="btn btn-secondary btn-sm" id="cal-prod-siguiente" onclick="cambiarAnioCalendario(1)" aria-label="Año siguiente">›</button>
       </div>
     </div>
@@ -2616,7 +2616,7 @@
       <div class="form-group"><label id="p-id-label">Número de Identificación</label><input type="text" id="p-id" placeholder="Ingresa el número..."></div>
       <div class="form-group">
         <label>Fecha de Nacimiento</label>
-        <input type="date" id="p-fechanac" oninput="actualizarEdadCalculada()" onchange="actualizarEdadCalculada()">
+        <input type="date" id="p-fechanac" min="1900-01-01" oninput="actualizarEdadCalculada()" onchange="actualizarEdadCalculada()">
         <div id="p-edad-calc" style="font-size:11.5px;color:var(--primary);margin-top:5px;font-weight:700;min-height:15px"></div>
       </div>
       <div class="form-group"><label>Sexo</label><select id="p-sexo"><option value="">Seleccionar...</option><option value="M">Masculino</option><option value="F">Femenino</option><option value="O">Otro</option></select></div>
@@ -2874,8 +2874,8 @@
         </div>
       </div>
       <div class="form-group full"><label>Médico</label><select id="c-medico" onchange="onCitaHorarioChange()"><option value="">Sin asignar</option></select></div>
-      <div class="form-group"><label>Fecha *</label><input type="date" id="c-fecha" onchange="onCitaHorarioChange()"></div>
-      <div class="form-group"><label>Hora *</label><select id="c-hora"><option value="">Seleccionar hora...</option></select>
+      <div class="form-group"><label for="c-fecha">Fecha *</label><input type="date" id="c-fecha" required onchange="onCitaHorarioChange()"></div>
+      <div class="form-group"><label for="c-hora">Hora *</label><select id="c-hora" data-horario required aria-describedby="c-hora-hint"><option value="">Seleccionar hora...</option></select>
         <div id="c-hora-hint" style="font-size:11px;color:var(--text-light);margin-top:5px;min-height:14px"></div>
       </div>
       <div class="form-group" id="c-duracion-wrap" style="display:none"><label>Duración</label><select id="c-duracion" onchange="_duracionTocadaAMano=true;onCitaHorarioChange()">
@@ -3444,12 +3444,13 @@
     </div>
   </section>
 </div>
-<script src="js/app.js?v=20261211laboratorio" defer></script>
+<script src="js/calendario.js?v=20261211" defer></script>
+<script src="js/app.js?v=20261211calendario" defer></script>
 <script src="js/laboratorio.js?v=20261211" defer></script>
 <script src="js/reportes-zip.js?v=20261207retencionescobros" defer></script>
 <script src="js/importar-excel.js?v=20261202fecha" defer></script>
 <script src="js/libro-diario.js?v=20261119libro" defer></script>
-<script src="js/caja-empresa.js?v=20261118borrador" defer></script>
+<script src="js/caja-empresa.js?v=20261211calendario" defer></script>
 <script src="js/borrador-diario.js?v=20261118inventario" defer></script>
 <script src="js/maestro-inventario.js?v=20261120control" defer></script>
 <script src="js/informe-maestro.js?v=20261120control" defer></script>

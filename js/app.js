@@ -2793,34 +2793,49 @@ function updateBadges() {
 // renderAgendaCalendar eran copias casi literales y ya se habían
 // desincronizado (una contaba las citas canceladas y la otra no).
 const CAL_MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
-const CAL_DOW   = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
+const CAL_DOW   = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
+
+function _fechaCitaHTML(fecha) {
+  const [anio,mes,dia] = fecha.split('-');
+  const etiqueta = CAL_MESES[Number(mes)-1]?.slice(0,3) || '';
+  return `<time class="cita-fecha" datetime="${escAttr(fecha)}"><b>${escAttr(dia)}</b><span>${etiqueta} ${escAttr(anio)}</span></time>`;
+}
+
+function _navFechaAgenda(valor, escala, onNav, onFecha) {
+  const mensual = escala === 'mes';
+  const unidad = escala === 'semana' ? 'Semana' : mensual ? 'Mes' : 'Día';
+  const campo = mensual ? 'month' : 'date';
+  const valorCampo = mensual ? valor.slice(0,7) : valor;
+  return `<div class="cal-nav agenda-nav-fecha">
+    <input type="${campo}" required aria-label="${mensual ? 'Mes' : 'Fecha'} de la agenda" value="${valorCampo}" onchange="if(this.value) ${onFecha}">
+    <div class="cal-nav-btns">
+      <button type="button" class="btn-ghost" aria-label="${unidad} anterior" onclick="${onNav(-1)}">‹</button>
+      <button type="button" class="btn-ghost" onclick="${onNav(0)}">Hoy</button>
+      <button type="button" class="btn-ghost" aria-label="${unidad} siguiente" onclick="${onNav(1)}">›</button>
+    </div>
+  </div>`;
+}
 
 // Devuelve string y no toca el DOM, para poder componerlo desde cualquier vista.
-function _calMesHTML({ ancla, seleccionada, conteo, onNav, onDay }) {
+function _calMesHTML({ ancla, seleccionada, conteo, onNav, onMes, onDay }) {
   const d = new Date(ancla+'T12:00:00'), year = d.getFullYear(), month = d.getMonth();
   const today2 = hoy();
-  const first = new Date(year,month,1).getDay(), days = new Date(year,month+1,0).getDate();
-  let html = `<div class="cal-nav">
-    <div class="cal-nav-btns">
-      <button class="btn-ghost" onclick="${onNav(-1)}">‹</button>
-      <button class="btn-ghost" onclick="${onNav(0)}" style="font-size:11px;padding:5px 8px">Hoy</button>
-      <button class="btn-ghost" onclick="${onNav(1)}">›</button>
-    </div>
-    <h4>${CAL_MESES[month]} <span style="color:var(--text-light);font-weight:500">${year}</span></h4>
-  </div>
-  <div class="cal-grid">`;
-  CAL_DOW.forEach((dw,i) => html += `<div class="cal-dow${i===0||i===6?' weekend-dow':''}">${dw}</div>`);
-  for(let i=0;i<first;i++) html += `<div class="cal-day empty"></div>`;
-  for(let i=1;i<=days;i++){
-    const ds = `${year}-${String(month+1).padStart(2,'0')}-${String(i).padStart(2,'0')}`;
-    const dow2 = new Date(ds+'T12:00:00').getDay();
-    const isToday = ds===today2, isSel = ds===seleccionada && !isToday;
+  const {dias,desfase} = CalendarioLumea.mes(year,month);
+  let html = _navFechaAgenda(ancla, 'mes', onNav, onMes) + '<div class="cal-grid">';
+  CAL_DOW.forEach((dw,i) => html += `<div class="cal-dow${i>=5?' weekend-dow':''}">${dw}</div>`);
+  for(let i=0;i<desfase;i++) html += '<div class="cal-day empty" aria-hidden="true"></div>';
+  for(let i=1;i<=dias;i++){
+    const ds = `${ancla.slice(0,7)}-${String(i).padStart(2,'0')}`;
+    const isToday = ds===today2, isSel = ds===seleccionada;
     const cnt = conteo[ds]||0;
-    const isWeekend = dow2===0||dow2===6;
-    const cls = ['cal-day',isToday?'today':isSel?'selected':'',cnt?'has-event':'',isWeekend&&!isToday&&!isSel?'weekend':''].filter(Boolean).join(' ');
-    const click = onDay ? `onclick="${onDay(ds)}"` : '';
-    const dots = cnt ? `<div class="cal-dots">${Array.from({length:Math.min(cnt,3)},()=>`<div class="cal-dot-pip"></div>`).join('')}</div>` : `<div style="height:5px"></div>`;
-    html += `<div class="${cls}" ${click} title="${cnt?cnt+' cita'+(cnt>1?'s':''):''}"><span>${i}</span>${dots}</div>`;
+    const isWeekend = (desfase+i-1)%7>=5;
+    const cls = ['cal-day',isToday?'today':'',isSel?'selected':'',cnt?'has-event':'',isWeekend&&!isToday&&!isSel?'weekend':''].filter(Boolean).join(' ');
+    const etiqueta = `${i} de ${CAL_MESES[month]} de ${year}${cnt ? ', '+cnt+(cnt===1?' cita':' citas') : ''}`;
+    const dots = `<span class="cal-dots" aria-hidden="true">${'<i class="cal-dot-pip"></i>'.repeat(Math.min(cnt,3))}</span>`;
+    const dia = `<span>${i}</span>${dots}`;
+    html += onDay
+      ? `<button type="button" class="${cls}" data-fecha="${ds}" aria-label="${etiqueta}" aria-pressed="${ds===seleccionada}" ${isToday?'aria-current="date"':''} onclick="${onDay(ds)}">${dia}</button>`
+      : `<span class="${cls}" title="${etiqueta}">${dia}</span>`;
   }
   return html + '</div>';
 }
@@ -2840,7 +2855,8 @@ function renderCalendar(containerId, interactive) {
     seleccionada: selCalDate,
     conteo: _conteoCitas(),
     onNav: dir => `calNav(${dir},'${containerId}',${interactive?1:0})`,
-    onDay: interactive ? (ds => `selectCalDay('${ds}','${containerId}')`) : null
+    onMes: `calNav(0,'${containerId}',${interactive?1:0},this.value)`,
+    onDay: interactive || hasPermiso('citas') ? (ds => `selectCalDay('${ds}','${containerId}')`) : null
   });
 }
 
@@ -2859,18 +2875,32 @@ function _mismoDiaOtroMes(fecha, dir) {
   const d = new Date(fecha+'T12:00:00'), dia = d.getDate();
   d.setDate(1);
   d.setMonth(d.getMonth()+dir);
-  d.setDate(Math.min(dia, new Date(d.getFullYear(), d.getMonth()+1, 0).getDate()));
-  return fechaLocal(d);
+  if(d.getFullYear()<1 || d.getFullYear()>9999) return fecha;
+  const ultimo = new Date(d);
+  ultimo.setMonth(ultimo.getMonth()+1,0);
+  d.setDate(Math.min(dia, ultimo.getDate()));
+  return fechaLocal(d).padStart(10,'0');
 }
-function calNav(dir,c,inter){
-  if(dir===0) selCalDate=hoy();
-  else selCalDate=_mismoDiaOtroMes(selCalDate, dir);
+function _navegarMes(fecha, dir, mes) {
+  if(!mes) return dir===0 ? hoy() : _mismoDiaOtroMes(fecha,dir);
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) return fecha;
+  const [anio,numeroMes] = mes.split('-').map(Number);
+  const [anioActual,mesActual] = fecha.split('-').map(Number);
+  return _mismoDiaOtroMes(fecha,(anio-anioActual)*12+numeroMes-mesActual);
+}
+function calNav(dir,c,inter,mes){
+  selCalDate=_navegarMes(selCalDate,dir,mes);
   renderCalendar(c,inter);
   if(inter) renderCalDayCitas(selCalDate);
 }
 
 function selectCalDay(date,container){
   selCalDate=date;
+  if(container==='dashboard-cal') {
+    citasTab='calendario';
+    navigate('citas');
+    return;
+  }
   renderCalendar(container,true);
   if(container==='citas-cal') renderCalDayCitas(date);
 }
@@ -3755,19 +3785,13 @@ function openModalPaciente(id){
     }
   }
   openModalOverlay('modal-paciente');
-  setTimeout(initDatePickers, 50);
 }
 
-// Escribe la fecha de nacimiento en el input y mantiene sincronizado flatpickr,
-// que ignora los cambios hechos directamente sobre .value una vez inicializado.
 function _setFechaNacInput(val) {
   const el = document.getElementById('p-fechanac');
   if(!el) return;
   el.value = val || '';
-  if(el._flatpickr) {
-    if(val) el._flatpickr.setDate(val, false);
-    else    el._flatpickr.clear();
-  }
+  el.max = hoy();
   actualizarEdadCalculada();
 }
 
@@ -3954,13 +3978,8 @@ function renderDetalleP(pid){
     <div class="card-header"><h3>📅 Citas</h3><button class="btn btn-primary btn-sm" onclick="openModalCitaP(${p.id})">+ Nueva</button></div>
     ${citas.length?`<div>${citas.sort((a,b)=>b.fecha.localeCompare(a.fecha)).map(c=>{
       const esComp=c.estado==='completada', esCanc=c.estado==='cancelada';
-      const MESES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
-      const [,mm,dd]=c.fecha.split('-');
       return `<div class="cita-item ${escAttr(c.estado)}" style="gap:10px;flex-wrap:wrap">
-        <div style="width:38px;flex-shrink:0;text-align:center;background:var(--primary-light);border-radius:8px;padding:5px 2px">
-          <div style="font-size:13px;font-weight:800;color:var(--primary);line-height:1">${dd}</div>
-          <div style="font-size:10px;color:var(--primary);text-transform:uppercase;font-weight:600">${MESES[parseInt(mm)-1]}</div>
-        </div>
+        ${_fechaCitaHTML(c.fecha)}
         <div style="flex:1;min-width:0">
           <div class="cita-paciente">${c.hora} · ${escAttr(c.motivo)}</div>
           ${c.tipo?`<div class="cita-motivo"><span class="tag tag-cyan" style="font-size:10px">${escAttr(c.tipo)}</span></div>`:''}
@@ -4380,7 +4399,6 @@ function filtrarTablaCitas(q) {
 
 // ── CITAS TABS ──
 let citasTab = 'calendario';
-let citasTabFecha = '';
 
 function switchCitasTab(tab) {
   citasTab = tab;
@@ -4395,7 +4413,10 @@ function switchCitasTab(tab) {
   vis('citas-tab-semana',       tab==='semana');
   vis('citas-tab-dia',          tab==='dia');
 
-  if(tab==='fecha'){ if(citasTabFecha) renderCitasParaFecha(citasTabFecha); }
+  if(tab==='fecha'){
+    document.getElementById('citas-fecha-personalizada').value = selCalDate;
+    renderCitasFechaPersonalizada(selCalDate);
+  }
   else if(tab==='calendario'){ renderCalendar('citas-cal',true); renderCalDayCitas(selCalDate); }
   else if(tab==='semana'){ renderVistaSemana(); }
   else if(tab==='dia'){ renderVistaDia(); }
@@ -4433,9 +4454,14 @@ function renderCitasParaFecha(fecha) {
 }
 
 function renderCitasFechaPersonalizada(fecha) {
-  citasTabFecha = fecha;
   const cnt = document.getElementById('citas-fecha-count');
-  if(cnt) cnt.textContent = '';
+  if(!fecha) {
+    document.getElementById('lista-citas-tab').replaceChildren();
+    document.getElementById('citas-tab-empty').style.display='none';
+    if(cnt) cnt.textContent='';
+    return;
+  }
+  selCalDate = fecha;
   renderCitasParaFecha(fecha);
   const n = C.c.filter(c=>c.fecha===fecha).length;
   if(cnt) cnt.textContent = n ? `${n} cita${n>1?'s':''}` : 'Sin citas';
@@ -4450,17 +4476,12 @@ function renderCitas(){
   const empty  = document.getElementById('citas-empty');
   if(!C.c.length){ if(listaH) listaH.innerHTML=''; if(empty) empty.style.display='block'; return; }
   if(empty) empty.style.display='none';
-  const MESES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
   if(listaH) listaH.innerHTML = [...C.c].sort((a,b)=>b.fecha.localeCompare(a.fecha)||a.hora.localeCompare(b.hora)).map(c=>{
     const p = _sujetoCita(c);
     const esComp = c.estado==='completada';
-    const [,mm,dd] = c.fecha.split('-');
     const search = ((p?p.titulo:'')+' '+c.motivo+' '+c.fecha).toLowerCase();
     return `<div class="cita-historial-item" data-search="${escAttr(search)}" style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border)">
-      <div style="width:36px;flex-shrink:0;text-align:center;background:var(--primary-light);border-radius:8px;padding:5px 2px">
-        <div style="font-size:13px;font-weight:800;color:var(--primary);line-height:1">${dd}</div>
-        <div style="font-size:10px;color:var(--primary);text-transform:uppercase;font-weight:600">${MESES[parseInt(mm)-1]}</div>
-      </div>
+      ${_fechaCitaHTML(c.fecha)}
       <div class="patient-avatar" style="background:${colAvatar(c.pacienteId||0)};width:32px;height:32px;font-size:11px;flex-shrink:0">${p?p.iniciales:'?'}</div>
       <div style="flex:1;min-width:0">
         <div style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p?escAttr(p.titulo):'Desconocido'}</div>
@@ -4680,11 +4701,7 @@ const _esEmergencia = tipo => tipo === 'emergencia' || tipo === 'urgencia';
 
 function _getMinHoraHoy() {
   const now = new Date();
-  let h = now.getHours(), m = now.getMinutes();
-  if(m === 0) { /* exact hour */ }
-  else if(m <= 30) { m = 30; }
-  else { m = 0; h += 1; }
-  return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
+  return _hhmm(now.getHours()*60+now.getMinutes());
 }
 
 function fillHoraSelect(selectedValue, minHora = null, opts = {}) {
@@ -4693,6 +4710,13 @@ function fillHoraSelect(selectedValue, minHora = null, opts = {}) {
   const { medicoId = null, fecha = null, duracion = 30, excluirId = null } = opts;
   const dia = fecha || document.getElementById('c-fecha')?.value || hoy();
   const slots = _slotsDelDia(medicoId, dia);
+  // Una cita histórica conserva su hora original aunque después cambiara la jornada.
+  const cita = excluirId && C.c.find(c=>c.id===excluirId);
+  if(cita && cita.fecha===dia && (cita.medicoId||null)===(medicoId||null) &&
+     cita.hora===selectedValue && !slots.includes(cita.hora)) {
+    slots.push(cita.hora);
+    slots.sort();
+  }
   sel.innerHTML = '<option value="">Seleccionar hora...</option>';
   if(!slots.length) {
     sel.innerHTML = '<option value="">No atiende este día</option>';
@@ -4747,7 +4771,7 @@ function formatHora12(h24) {
   return `${h12}:${m} ${period}`;
 }
 
-function openModalCita(id){
+function openModalCita(id, fechaInicial){
   const isMedico = ['medico','optometrista','oftalmologo','dermatologo'].includes(currentUser?.key);
   const esVet = esVeterinaria();
   editingCitaId=id||null;
@@ -4758,9 +4782,11 @@ function openModalCita(id){
   // igual, en vez de quedar «Sin asignar» y perderse al guardar.
   fillMedicoSelect('c-medico', id ? C.c.find(x => x.id === id)?.medicoId : undefined);
   const fechaEl = document.getElementById('c-fecha');
-  fechaEl.value = hoy();
-  fechaEl.min   = hoy();
-  if(fechaEl._flatpickr) { fechaEl._flatpickr.set('minDate', 'today'); fechaEl._flatpickr.setDate(hoy(), false); }
+  const fechaHoy = hoy();
+  const preferida = fechaInicial || (currentView==='citas' || currentView==='dashboard' ? selCalDate : fechaHoy);
+  fechaEl.min = id ? '' : fechaHoy;
+  fechaEl.value = preferida >= fechaHoy ? preferida : fechaHoy;
+  document.getElementById('c-hora').value = '';
   ['motivo','notas'].forEach(f=>document.getElementById('c-'+f).value='');
   dxElegidos=[]; renderDxElegidos(); ocultarSugerenciasDx();
   document.getElementById('c-estado').value='pendiente';
@@ -4820,10 +4846,8 @@ function openModalCita(id){
         toast('Solo puedes editar citas asignadas a ti','error');
         return;
       }
-      if(fechaEl._flatpickr) fechaEl._flatpickr.set('minDate', null);
       if(esVet) setMascotaSelect(c.mascotaId); else setPacienteSelect('c-paciente', c.pacienteId);
       fechaEl.value=c.fecha;
-      if(fechaEl._flatpickr) fechaEl._flatpickr.setDate(c.fecha, false);
       document.getElementById('c-duracion').value=c.duracionMin||30;
       if(c.medicoId) medicoSel.value=c.medicoId;
       fillHoraSelect(c.hora, null, { medicoId:c.medicoId, fecha:c.fecha, duracion:c.duracionMin||30, excluirId:id });
@@ -4833,7 +4857,7 @@ function openModalCita(id){
       document.getElementById('c-notas').value=c.notas||'';
     }
   } else {
-    // Alta: las horas dependen del médico preseleccionado y del día de hoy
+    // La disponibilidad corresponde al profesional y al día seleccionado en la agenda.
     onCitaHorarioChange();
   }
   openModalOverlay('modal-cita');
@@ -4916,6 +4940,8 @@ async function guardarCita(){
   toast(editingCitaId?'Cita actualizada':'Cita registrada ✅');
   if(faltantes.length) toast('Cita guardada, pero faltan columnas en Supabase: '+faltantes.join(', '), 'warning');
   if(!editingCitaId) logActivity('cita');
+  if(currentView==='citas' || currentView==='dashboard') selCalDate = fecha;
+  if(currentView==='agendas') selAgendasDate = fecha;
   closeModal('modal-cita');
   await loadAll();
   renderView(currentView);
@@ -9406,7 +9432,6 @@ function openModalExamen(pid, visitaLaboratorio=null, tipoSolicitado='') {
     document.getElementById('ex-titulo').dataset.auto = '0';
   }
   openModalOverlay('modal-examen');
-  setTimeout(initDatePickers, 50);
 }
 
 function actualizarTiposExamen() {
@@ -11559,7 +11584,6 @@ let selAgendasDate = hoy();
 const rolLabel2 = r => _etiquetaRol(r);
 
 function renderAgendas() {
-  selAgendasDate = hoy();
   renderAgendasDoctors();
   if(selAgendasDoc) renderAgendasRight();
 }
@@ -11608,7 +11632,6 @@ function renderAgendasDoctors() {
 
 function selectDoctorAgenda(profileId) {
   selAgendasDoc = profileId;
-  selAgendasDate = hoy();
   renderAgendasDoctors();
   renderAgendasRight();
 }
@@ -11678,29 +11701,28 @@ function renderAgendasRight() {
     </div>`;
 
   // Renderizar calendario de este doctor
-  renderAgendaCalendar(`agenda-cal-${prof.id}`, citaCount, prof.id);
+  renderAgendaCalendar(`agenda-cal-${prof.id}`, citaCount);
   renderAgendaDayCitas(`agenda-day-${prof.id}`, citasDelDia, prof.id);
 }
 
-function renderAgendaCalendar(containerId, citaCount, profId) {
+function renderAgendaCalendar(containerId, citaCount) {
   const el = document.getElementById(containerId);
   if(!el) return;
   el.innerHTML = _calMesHTML({
     ancla: selAgendasDate,
     seleccionada: selAgendasDate,
     conteo: citaCount,
-    onNav: dir => `agendaCalNav(${dir},'${profId}')`,
-    onDay: ds => `selectAgendaDay('${ds}','${profId}')`
+    onNav: dir => `agendaCalNav(${dir})`,
+    onMes: 'agendaCalNav(0,this.value)',
+    onDay: ds => `selectAgendaDay('${ds}')`
   });
 }
 
-function agendaCalNav(dir, profId) {
-  if(dir===0) selAgendasDate=hoy();
-  else selAgendasDate=_mismoDiaOtroMes(selAgendasDate, dir);
-  renderAgendasRight();
+function agendaCalNav(dir, mes) {
+  selectAgendaDay(_navegarMes(selAgendasDate,dir,mes));
 }
 
-function selectAgendaDay(date, profId) {
+function selectAgendaDay(date) {
   selAgendasDate = date;
   renderAgendasRight();
 }
@@ -11740,15 +11762,9 @@ function renderAgendaDayCitas(containerId, citas, profId) {
 }
 
 function nuevaCitaParaDoctor(profId) {
-  openModalCita();
+  openModalCita(null, selAgendasDate);
   const sel = document.getElementById('c-medico');
-  if(sel) sel.value = profId;
-  const safeDate = selAgendasDate >= hoy() ? selAgendasDate : hoy();
-  const fechaEl = document.getElementById('c-fecha');
-  fechaEl.value = safeDate;
-  fechaEl.min   = hoy();
-  if(fechaEl._flatpickr) fechaEl._flatpickr.setDate(safeDate, false);
-  // Las horas ocupadas se marcan y deshabilitan solas al recalcular
+  if(sel && !sel.disabled) sel.value = profId;
   onCitaHorarioChange();
 }
 
@@ -12016,16 +12032,22 @@ function abrirCalendarioProducto(id, anio = null) {
   openModalOverlay('modal-cal-prod');
 }
 function cambiarAnioCalendario(delta) {
+  elegirAnioCalendario(_calProd.anio + delta);
+}
+function elegirAnioCalendario(valor) {
   const { min, max } = _rangoAniosCalendario();
-  const anio = _calProd.anio + delta;
-  if(anio < min || anio > max) return;
+  const anio = Number(valor);
+  if(!Number.isInteger(anio) || anio < min || anio > max) {
+    document.getElementById('cal-prod-anio').value = _calProd.anio;
+    return;
+  }
   _calProd.anio = anio; _calProd.dia = null;
   _pintarCalendarioProducto();
 }
 function _rangoAniosCalendario() {
   const actual = Number(hoy().slice(0, 4));
   const anios = C.mov.filter(m => m.invId === _calProd.id).map(m => Number(String(m.fecha).slice(0, 4))).filter(Number.isFinite);
-  return { min:Math.min(actual, ...anios), max:actual };
+  return { min:Math.min(actual, ...anios), max:9999 };
 }
 const _netoMovimientos = lista => lista.reduce((s, m) => s + (m.tipo === 'entrada' ? m.cantidad : -m.cantidad), 0);
 function _datosCalendarioProducto(p, anio) {
@@ -12059,7 +12081,9 @@ function _pintarCalendarioProducto() {
   const d = _datosCalendarioProducto(p, anio);
   const { min, max } = _rangoAniosCalendario();
   document.getElementById('cal-prod-titulo').textContent = `📅 ${p.nombre}`;
-  document.getElementById('cal-prod-anio').textContent = anio;
+  const campoAnio = document.getElementById('cal-prod-anio');
+  campoAnio.min = min;
+  campoAnio.value = anio;
   document.getElementById('cal-prod-anterior').disabled = anio <= min;
   document.getElementById('cal-prod-siguiente').disabled = anio >= max;
   const u = escAttr(p.unidad);
@@ -12068,11 +12092,10 @@ function _pintarCalendarioProducto() {
     tarjeta(`Saldo al 1 ene`, `${_cant(d.inicial)} <small>${u}</small>`) +
     tarjeta('Entradas del año', `<b class="cal-txt-ent">+${_cant(d.entradas)}</b>`) +
     tarjeta('Salidas del año', `<b class="cal-txt-sal">−${_cant(d.salidas)}</b>`) +
-    tarjeta(actual ? 'Saldo hoy' : 'Saldo al 31 dic', `${_cant(actual ? p.stock : d.final)} <small>${u}</small>`) +
+    tarjeta(actual ? 'Saldo hoy' : anio > Number(hoyStr.slice(0,4)) ? 'Saldo según registros' : 'Saldo al 31 dic', `${_cant(actual ? p.stock : d.final)} <small>${u}</small>`) +
     (esEmpresaMedica() ? tarjeta('Vendido sin IVA', fmtC(d.vendido), `<small>${_cant(d.unidadesVendidas)} ${u}</small>`) : '');
   document.getElementById('cal-prod-meses').innerHTML = _MESES_LARGOS.map((nombre, mi) => {
-    const primero = new Date(anio, mi, 1), diasMes = new Date(anio, mi + 1, 0).getDate();
-    const blancos = (primero.getDay() + 6) % 7;   // la semana empieza el lunes
+    const {dias:diasMes, desfase:blancos} = CalendarioLumea.mes(anio, mi);
     const m = d.meses[mi];
     const celdas = Array.from({ length:diasMes }, (_, k) => {
       const fecha = `${anio}-${String(mi + 1).padStart(2, '0')}-${String(k + 1).padStart(2, '0')}`;
@@ -12105,7 +12128,7 @@ function _htmlDiaCalendario(p, d) {
   const ventas = d.ventas.filter(({ v }) => v.fecha === fecha);
   return `<div id="cal-prod-dia" class="cal-prod-dia" role="region" aria-label="Movimientos del día">
     <div class="cal-dia-cab"><strong>${escAttr(titulo.charAt(0).toUpperCase() + titulo.slice(1))}</strong>
-      <span>Saldo al cierre: <b>${_cant(saldo)} ${escAttr(p.unidad)}</b></span>
+      <span>${fecha > hoy() ? 'Saldo según registros' : 'Saldo al cierre'}: <b>${_cant(saldo)} ${escAttr(p.unidad)}</b></span>
       <button type="button" class="btn btn-secondary btn-sm cal-dia-cerrar" onclick="verDiaCalendario('${fecha}')" aria-label="Cerrar el detalle del día">✕</button></div>
     ${x ? `<ul class="cal-dia-movs">${x.movs.sort((a, b) => (a.id ?? 0) - (b.id ?? 0)).map(m => `<li>
         <span class="inv-badge-${m.tipo}">${m.tipo === 'entrada' ? '📥 Entrada' : '📤 Salida'}</span>
@@ -21562,47 +21585,6 @@ async function migrarUsuariosAAuth() {
   await verificarEstadoAuth();
 }
 
-// ════════════════════ DATE PICKERS ════════════════════
-const fpEs = {
-  firstDayOfWeek: 1,
-  weekdays: {
-    shorthand: ['Do','Lu','Ma','Mi','Ju','Vi','Sa'],
-    longhand:  ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado']
-  },
-  months: {
-    shorthand: ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'],
-    longhand:  ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre']
-  }
-};
-
-function initDatePickers() {
-  if(typeof flatpickr === 'undefined') return;
-  document.querySelectorAll('input[type="date"]').forEach(el => {
-    if(el._flatpickr) return;
-    const isBirthDate = el.id === 'p-fechanac';
-    const isCitaDate  = el.id === 'c-fecha';
-    flatpickr(el, {
-      locale:        fpEs,
-      dateFormat:    'Y-m-d',
-      allowInput:    true,
-      disableMobile: true,
-      maxDate:       isBirthDate ? 'today' : null,
-      minDate:       isBirthDate ? '1900-01-01' : isCitaDate ? 'today' : null,
-      defaultDate:   el.value || null,
-      prevArrow:     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M15 18l-6-6 6-6"/></svg>',
-      nextArrow:     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M9 18l6-6-6-6"/></svg>',
-      onReady(_, __, fp) {
-        fp.calendarContainer.style.fontFamily = "'Inter', sans-serif";
-      },
-      onChange: isCitaDate ? function() {
-        // Un solo camino para recalcular horas: médico + fecha + duración
-        onCitaHorarioChange();
-      } : undefined
-    });
-  });
-}
-
-document.addEventListener('DOMContentLoaded', initDatePickers);
 
 // ════════════════════ FINANZAS ════════════════════
 let finTab = 'resumen';
@@ -22147,7 +22129,6 @@ function openModalTransaccion(tipo='ingreso') {
   const resumen = document.getElementById('trans-inv-seleccionados-resumen');
   if(resumen) resumen.style.display = 'none';
   document.getElementById('modal-transaccion').classList.add('open');
-  setTimeout(initDatePickers, 50);
 }
 
 // Almacena la selección del modal de inventario: { id, nombre, cantidad, unidad }
@@ -22489,7 +22470,6 @@ function openModalFactura(citaId=null, pacienteId=null) {
   renderFacturaItemsUI();
   calcFacturaTotals();
   openModalOverlay('modal-factura');
-  setTimeout(initDatePickers, 50);
 }
 
 function addFacturaItem(desc='', tipo='servicio', cant=1, precio=0, invId=null, laboratorioSolicitudId=null) {
@@ -24951,6 +24931,7 @@ function openModalMascota(id, clienteId) {
   document.getElementById('mas-raza').value          = m?.raza || '';
   document.getElementById('mas-sexo').value          = m?.sexo || '';
   document.getElementById('mas-fechanac').value      = m?.fechaNac || '';
+  document.getElementById('mas-fechanac').max = hoy();
   document.getElementById('mas-esterilizado').value  = m?.esterilizado || 'no';
   document.getElementById('mas-color').value         = m?.color || '';
   document.getElementById('mas-microchip').value     = m?.microchip || '';
@@ -25118,14 +25099,9 @@ function renderDetalleMascota(mid) {
     <div class="card-header"><h3>📅 Citas</h3><button class="btn btn-primary btn-sm" onclick="openModalCitaMascota(${mid})">+ Nueva</button></div>
     ${citasMascota.length ? citasMascota.map(c => {
       const abierta = _citaAbierta(c);
-      const [,mm,dd] = c.fecha.split('-');
-      const MESES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
       const veterinario = C.prof.find(pr => pr.id === c.medicoId);
       return `<div class="cita-item ${escAttr(c.estado)}" style="gap:10px;flex-wrap:wrap">
-        <div style="width:38px;flex-shrink:0;text-align:center;background:var(--primary-light);border-radius:8px;padding:5px 2px">
-          <div style="font-size:13px;font-weight:800;color:var(--primary);line-height:1">${dd}</div>
-          <div style="font-size:10px;color:var(--primary);text-transform:uppercase;font-weight:600">${MESES[parseInt(mm)-1]}</div>
-        </div>
+        ${_fechaCitaHTML(c.fecha)}
         <div style="flex:1;min-width:0">
           <div class="cita-paciente">${c.hora} · ${escAttr(c.motivo||'')}</div>
           <div class="cita-motivo">
@@ -25410,11 +25386,13 @@ function _calFranjasHTML({ columnas, rango, paso, citasPorColumna, fechaPorColum
 }
 
 function _nuevaCitaEnSlot(fecha, hora, medicoId) {
-  openModalCita();
-  const fechaEl = document.getElementById('c-fecha');
-  fechaEl.value = fecha;
-  if(fechaEl._flatpickr) fechaEl._flatpickr.setDate(fecha, false);
-  if(medicoId) { const sel = document.getElementById('c-medico'); if(sel) sel.value = medicoId; }
+  if(fecha<hoy() || (fecha===hoy() && hora<_getMinHoraHoy())) {
+    toast('Selecciona un horario futuro para la nueva cita.','warning');
+    return;
+  }
+  openModalCita(null,fecha);
+  const medico = document.getElementById('c-medico');
+  if(medicoId && !medico.disabled) medico.value = medicoId;
   onCitaHorarioChange();
   const horaSel = document.getElementById('c-hora');
   if(horaSel) horaSel.value = hora;
@@ -25442,14 +25420,7 @@ function renderVistaDia() {
   const paso = 30;
 
   el.innerHTML = `
-    <div class="cal-nav">
-      <div class="cal-nav-btns">
-        <button class="btn-ghost" onclick="navDia(-1)">‹</button>
-        <button class="btn-ghost" onclick="navDia(0)" style="font-size:11px;padding:5px 8px">Hoy</button>
-        <button class="btn-ghost" onclick="navDia(1)">›</button>
-      </div>
-      <h4>${formatFecha(fecha)}${fecha===hoy()?' <span class="tag tag-blue" style="font-size:10px">Hoy</span>':''}</h4>
-    </div>
+    ${_navFechaAgenda(fecha,'día',dir=>`navFechaCitas(${dir})`,'navFechaCitas(0,this.value)')}
     ${citasDia.length ? '' : '<p class="text-light" style="font-size:12px;margin-bottom:8px">Sin citas este día. Toca una franja para agendar.</p>'}
     <div class="cal-tl-scroll">
       ${_calFranjasHTML({
@@ -25460,10 +25431,14 @@ function renderVistaDia() {
     </div>`;
 }
 
-function navDia(dir) {
-  if(dir === 0) selCalDate = hoy();
-  else { const d = new Date(selCalDate+'T12:00:00'); d.setDate(d.getDate()+dir); selCalDate = fechaLocal(d); }
-  renderVistaDia();
+function navFechaCitas(dias, fecha) {
+  if(fecha || dias===0) selCalDate = fecha || hoy();
+  else {
+    const dia = new Date(selCalDate+'T12:00:00');
+    dia.setDate(dia.getDate()+dias);
+    selCalDate = fechaLocal(dia);
+  }
+  switchCitasTab(citasTab);
 }
 
 // ── VISTA SEMANA: una columna por día, para un profesional ──
@@ -25510,13 +25485,9 @@ function renderVistaSemana() {
 
   const lunes = dias[0], domingo = dias[6];
   el.innerHTML = `
-    <div class="cal-nav" style="flex-wrap:wrap;gap:8px">
-      <div class="cal-nav-btns">
-        <button class="btn-ghost" onclick="navSemana(-1)">‹</button>
-        <button class="btn-ghost" onclick="navSemana(0)" style="font-size:11px;padding:5px 8px">Hoy</button>
-        <button class="btn-ghost" onclick="navSemana(1)">›</button>
-      </div>
-      <h4 style="font-size:13px">${formatFecha(lunes)} — ${formatFecha(domingo)}</h4>
+    ${_navFechaAgenda(selCalDate,'semana',dir=>`navFechaCitas(${dir*7})`,'navFechaCitas(0,this.value)')}
+    <div class="agenda-semana-filtros">
+      <strong>${formatFecha(lunes)} — ${formatFecha(domingo)}</strong>
       ${selMedico}
     </div>
     <div class="cal-tl-scroll semana-grid">
@@ -25535,8 +25506,8 @@ function _semanaListaHTML(dias, citas) {
   const DOW = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
   const chips = dias.map((f,i) => {
     const n = citas.filter(c => c.fecha === f).length;
-    return `<span class="wk-chip${f===hoy()?' hoy':''}${f===selCalDate?' sel':''}" onclick="selCalDate='${f}';renderVistaSemana()">
-      <b>${DOW[i]}</b><span>${f.slice(8)}</span>${n?`<i>${n}</i>`:''}</span>`;
+    return `<button type="button" class="wk-chip${f===hoy()?' hoy':''}${f===selCalDate?' sel':''}" aria-label="${formatFecha(f)}" aria-pressed="${f===selCalDate}" onclick="navFechaCitas(0,'${f}')">
+      <b>${DOW[i]}</b><span>${f.slice(8)}</span>${n?`<i>${n}</i>`:''}</button>`;
   }).join('');
 
   const porDia = dias.map((f,i) => {
@@ -25560,13 +25531,6 @@ function _semanaListaHTML(dias, citas) {
 
   return `<div class="wk-strip">${chips}</div>${porDia || '<div class="empty-state" style="padding:26px"><div class="empty-icon">📅</div><p>Sin citas esta semana</p></div>'}`;
 }
-
-function navSemana(dir) {
-  if(dir === 0) selCalDate = hoy();
-  else { const d = new Date(selCalDate+'T12:00:00'); d.setDate(d.getDate() + dir*7); selCalDate = fechaLocal(d); }
-  renderVistaSemana();
-}
-
 
 // Acciones de una cita en las listas. Cancelar sustituye a eliminar: borrar la
 // fila destruía el historial y hacía inútil cualquier estadística de asistencia.
