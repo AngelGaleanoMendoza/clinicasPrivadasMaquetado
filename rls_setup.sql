@@ -1115,3 +1115,33 @@ BEGIN
     GRANT SELECT ON public.cierres_maestro TO authenticated;
   END IF;
 END $$;
+
+-- Laboratorio clínico. La función de permisos se instala con migracion_laboratorio.sql.
+DO $rls_laboratorio$
+DECLARE t text;
+BEGIN
+  IF to_regclass('public.laboratorio_solicitudes') IS NOT NULL THEN
+    ALTER TABLE public.laboratorio_solicitudes ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE public.laboratorio_muestras ENABLE ROW LEVEL SECURITY;
+    DROP POLICY IF EXISTS lab_lectura ON public.laboratorio_solicitudes;
+    CREATE POLICY lab_lectura ON public.laboratorio_solicitudes FOR SELECT TO authenticated
+      USING (public.permite_laboratorio(clinica_id, ARRAY['examenes','finanzas','exportar']));
+    DROP POLICY IF EXISTS lab_lectura ON public.laboratorio_muestras;
+    CREATE POLICY lab_lectura ON public.laboratorio_muestras FOR SELECT TO authenticated
+      USING (public.permite_laboratorio(clinica_id, ARRAY['examenes','exportar']));
+    FOREACH t IN ARRAY ARRAY['laboratorio_solicitudes','laboratorio_muestras'] LOOP
+      EXECUTE format('DROP POLICY IF EXISTS lab_alta ON public.%I', t);
+      EXECUTE format('CREATE POLICY lab_alta ON public.%I FOR INSERT TO authenticated
+        WITH CHECK (public.permite_laboratorio(clinica_id, ARRAY[''examenes'']))', t);
+      EXECUTE format('DROP POLICY IF EXISTS lab_actualizar ON public.%I', t);
+      EXECUTE format('CREATE POLICY lab_actualizar ON public.%I FOR UPDATE TO authenticated
+        USING (public.permite_laboratorio(clinica_id, ARRAY[''examenes'']))
+        WITH CHECK (public.permite_laboratorio(clinica_id, ARRAY[''examenes'']))', t);
+      EXECUTE format('DROP POLICY IF EXISTS lab_eliminar ON public.%I', t);
+      EXECUTE format('CREATE POLICY lab_eliminar ON public.%I FOR DELETE TO authenticated USING (public.is_superadmin())', t);
+    END LOOP;
+    REVOKE ALL ON public.laboratorio_solicitudes,public.laboratorio_muestras FROM PUBLIC, anon, authenticated;
+    GRANT SELECT,INSERT,UPDATE,DELETE ON public.laboratorio_solicitudes,public.laboratorio_muestras TO authenticated;
+    GRANT USAGE,SELECT ON SEQUENCE public.laboratorio_solicitudes_id_seq,public.laboratorio_muestras_id_seq TO authenticated;
+  END IF;
+END $rls_laboratorio$;

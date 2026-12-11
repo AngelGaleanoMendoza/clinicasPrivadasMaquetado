@@ -34,6 +34,7 @@ const preambulo=`
   const _exigeClinica=()=>!!currentClinicaId;
   const _faltaColumna=(e,c)=>String(e?.message||'').includes(c);
   const esEmpresaMedica=(c=currentClinica)=>c?.tipo==='empresa_medica';
+  const esClinicaLaboratorio=()=>!esEmpresaMedica();
   const hasPermiso=()=>true;
   const loadAll=async()=>{}; const renderInventario=()=>{};
   let __confirmar=true; const customConfirm=async()=>__confirmar;

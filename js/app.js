@@ -8,7 +8,7 @@ const sb = supabase.createClient(SURL, SKEY, {
 // ════════════════════ PERMISOS ════════════════════
 const ALL_PERMISOS = [
   { id:'pacientes',    label:'Pacientes',          icon:'👥' },
-  { id:'examenes',     label:'Exámenes digitaliz.',icon:'🔬' },
+  { id:'examenes',     label:'Exámenes y laboratorio',icon:'🔬' },
   { id:'citas',        label:'Citas',               icon:'📅' },
   { id:'agendas',      label:'Agendas',             icon:'🗓️' },
   { id:'medicaciones', label:'Recetas / Medicac.',  icon:'💊' },
@@ -51,10 +51,14 @@ const MODULOS_EMPRESA = ['inventario','finanzas','contabilidad','estadisticas','
 // clientes, cobros, lotes); en una clínica solo lo ve quien lo tenga marcado,
 // en versión reducida: resultados, balance y reportes con Finanzas e Inventario.
 const ROLES_EMPRESA = ['admin_empresa'];
-const VISTAS_CLINICAS = ['pacientes','expedientes','paciente-detalle','examenes-digitalizados','citas','agendas',
+const VISTAS_CLINICAS = ['pacientes','expedientes','paciente-detalle','examenes-digitalizados','laboratorio','citas','agendas',
   'medicaciones','notas','atendidos','procedimientos','procedimientos-oftalmo','farmacia','clientes','mascotas',
   'mascota-detalle','hospitalizacion'];
 function esEmpresaMedica(clinica = currentClinica) { return clinica?.tipo === 'empresa_medica'; }
+function esClinicaLaboratorio() {
+  return !!currentClinica && !['empresa_medica','farmacia','veterinaria'].includes(currentClinica.tipo);
+}
+function puedeUsarLaboratorio() { return esClinicaLaboratorio() && hasPermiso('examenes'); }
 
 // Solo presentación: los permisos, filtros de datos y cálculos siguen usando
 // el rol y el establecimiento reales, nunca estas etiquetas.
@@ -241,7 +245,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
 // ════════════════════ CACHE LOCAL ════════════════════
 // cli/mas/expMas/vac/desp/hosp son las tablas veterinarias; quedan vacías en clínicas humanas
-const C = { p:[], c:[], m:[], n:[], plantillasNota:[], e:[], historial:[], prof:[], inv:[], mov:[], fin:[], fact:[], factItems:[], reparto:[], procClin:[], hd:[], odo:[], perio:[], cli:[], mas:[], expMas:[], vac:[], desp:[], hosp:[], prov:[], comp:[], cliCom:[], ventas:[], lotes:[] };
+const C = { p:[], c:[], m:[], n:[], plantillasNota:[], e:[], historial:[], prof:[], inv:[], mov:[], fin:[], fact:[], factItems:[], reparto:[], procClin:[], hd:[], odo:[], perio:[], cli:[], mas:[], expMas:[], vac:[], desp:[], hosp:[], prov:[], comp:[], cliCom:[], ventas:[], lotes:[], labSolicitudes:[], labMuestras:[] };
 let currentClinicaId = null;
 let currentClinica   = null;
 
@@ -324,12 +328,15 @@ function _exigeClinica() {
 // se los mostraría como propios. Son historiales médicos de otra clínica.
 function _vaciarCache() {
   Object.keys(C).forEach(k => { C[k].length = 0; });
+  laboratorioLoadError = null;
+  if(typeof limpiarLaboratorio === 'function') limpiarLaboratorio();
   currentClinica = null;
   // La carga del reporte de productividad que siga en curso ya no es de nadie.
   _pmInvalidar();
   _lumiOlvidar();
 }
 let procClinLoadError = null;
+let laboratorioLoadError = null;
 
 // Columnas de profiles que el cliente puede recibir. La tabla tiene además una
 // columna `password` heredada del login antiguo: NUNCA debe viajar al navegador,
@@ -476,7 +483,7 @@ const fromOdo  = r => ({ id:r.id, pacienteId:r.paciente_id, dientes:r.dientes||{
 const fromPerio= r => ({ id:r.id, pacienteId:r.paciente_id, datos:r.datos||{}, observaciones:r.observaciones||'' });
 
 const fromFact    = r => ({ id:r.id, numero:r.numero, pacienteId:r.paciente_id, pacienteNombre:r.paciente_nombre||'Consumidor Final', fecha:r.fecha, estado:r.estado||'pendiente', subtotal:Number(r.subtotal||0), impuestoPct:Number(r.impuesto_pct||0), impuesto:Number(r.impuesto||0), total:Number(r.total||0), notas:r.notas||null, citaId:r.cita_id||null });
-const fromFactItem= r => ({ id:r.id, facturaId:r.factura_id, descripcion:r.descripcion, tipo:r.tipo||'servicio', cantidad:Number(r.cantidad||1), precioUnitario:Number(r.precio_unitario||0), subtotal:Number(r.subtotal||0), inventarioId:r.inventario_id||null, porcentajeClinica:r.porcentaje_clinica!=null?Number(r.porcentaje_clinica):null, montoClinica:r.monto_clinica!=null?Number(r.monto_clinica):null });
+const fromFactItem= r => ({ id:r.id, facturaId:r.factura_id, descripcion:r.descripcion, tipo:r.tipo||'servicio', cantidad:Number(r.cantidad||1), precioUnitario:Number(r.precio_unitario||0), subtotal:Number(r.subtotal||0), inventarioId:r.inventario_id||null, laboratorioSolicitudId:r.laboratorio_solicitud_id||null, porcentajeClinica:r.porcentaje_clinica!=null?Number(r.porcentaje_clinica):null, montoClinica:r.monto_clinica!=null?Number(r.monto_clinica):null });
 const fromReparto = r => ({ tipo:r.tipo, porcentaje:Number(r.porcentaje_clinica), actualizadoPor:r.actualizado_por||'', actualizadoEn:r.actualizado_en||null });
 // Veterinaria: el cliente es el dueño y la mascota es el paciente
 const fromCli = r => ({ id:r.id, nombre:r.nombre, apellidos:r.apellidos||'', identificacion:r.identificacion, telefono:r.telefono, telefonoAlt:r.telefono_alt, email:r.email, direccion:r.direccion, notas:r.notas, estado:r.estado||'activo', fechaRegistro:r.fecha_registro });
@@ -510,11 +517,15 @@ async function consultarPaginas(consulta) {
 async function loadAll() {
   if(!currentClinicaId) { setDbStatus(true); setLoading(false); return; }
   const clinicaCarga = currentClinicaId;
+  const usuarioCarga = currentUser?.id;
   setLoading(true);
   try {
-    const [rp,rc,rm,rn,re,rhist,rpf,ri,rmov,rfin,rfact,rplantillas,rreparto] = await Promise.all([
-      sb.from('pacientes').select('*').eq('clinica_id', currentClinicaId).order('id'),
-      sb.from('citas').select('*').eq('clinica_id', currentClinicaId).order('id'),
+    const verMuestras = puedeUsarLaboratorio();
+    const verPeticiones = verMuestras || (esClinicaLaboratorio() && hasPermiso('finanzas'));
+    const filasClinica = tabla => consultarPaginas(() => sb.from(tabla).select('*').eq('clinica_id', clinicaCarga).order('id'));
+    const [rp,rc,rm,rn,re,rhist,rpf,ri,rmov,rfin,rfact,rplantillas,rreparto,rsol,rmuestras] = await Promise.all([
+      filasClinica('pacientes'),
+      filasClinica('citas'),
       sb.from('medicaciones').select('*').eq('clinica_id', currentClinicaId).order('id'),
       sb.from('notas').select('*').eq('clinica_id', currentClinicaId).order('id'),
       sb.from('expediente').select('*').eq('clinica_id', currentClinicaId).order('id'),
@@ -523,17 +534,22 @@ async function loadAll() {
       consultarPaginas(() => sb.from('inventario').select('*').eq('clinica_id', clinicaCarga).order('nombre').order('id')),
       consultarPaginas(() => sb.from('inventario_movimientos').select('*').eq('clinica_id', clinicaCarga).order('fecha', {ascending:false}).order('id',{ascending:false})),
       consultarPaginas(() => sb.from('finanzas').select('*').eq('clinica_id', clinicaCarga).order('fecha', {ascending:false}).order('id',{ascending:false})),
-      sb.from('facturas').select('*, factura_items(*)').eq('clinica_id', currentClinicaId).order('fecha', {ascending:false}).limit(500),
+      consultarPaginas(() => sb.from('facturas').select('*, factura_items(*)').eq('clinica_id', clinicaCarga).order('fecha', {ascending:false}).order('id', {ascending:false})),
       sb.from('plantillas_notas').select('id,nombre,tipo_nota,contenido_modelo,campos,archivo_nombre,archivo_url,activa').eq('clinica_id', currentClinicaId).eq('activa',true).order('nombre'),
-      sb.from('reparto_servicios').select('*').eq('clinica_id', currentClinicaId)
+      sb.from('reparto_servicios').select('*').eq('clinica_id', currentClinicaId),
+      verPeticiones ? filasClinica('laboratorio_solicitudes') : null,
+      verMuestras ? filasClinica('laboratorio_muestras') : null
     ]);
-    if(clinicaCarga !== currentClinicaId) return;
+    if(clinicaCarga !== currentClinicaId || usuarioCarga !== currentUser?.id) return;
     if(rp.error) throw rp.error;
     if(rc.error) throw rc.error;
     if(rm.error) throw rm.error;
     if(rn.error) throw rn.error;
     C.p = (rp.data||[]).map(fromP);
     C.c = (rc.data||[]).map(fromC);
+    C.labSolicitudes = rsol?.data || [];
+    C.labMuestras = rmuestras?.data || [];
+    laboratorioLoadError = rsol?.error || rmuestras?.error || null;
     C.m = (rm.data||[]).map(fromM);
     C.n = (rn.data||[]).map(fromN);
     // La app puede desplegarse antes que la migración: las notas libres siguen
@@ -555,7 +571,7 @@ async function loadAll() {
     C.mov = rmov.error ? [] : (rmov.data||[]).map(fromMov);
     C.fin = rfin.error ? [] : (rfin.data||[]).map(fromFin);
     const rawFact = rfact.error ? [] : (rfact.data||[]);
-    _topeDatos = { fin: !!rfin.error, mov: !!rmov.error, fact: rawFact.length >= 500 };
+    _topeDatos = { fin: !!rfin.error, mov: !!rmov.error, fact: !!rfact.error };
     C.fact = rawFact.map(r => fromFact(r));
     C.factItems = rawFact.flatMap(r => (r.factura_items||[]).map(fromFactItem));
     // Sin migracion_balance_reparto.sql la tabla no existe: el balance lo avisa
@@ -2651,6 +2667,7 @@ async function navigate(view, patientId) {
   if(mi) mi.classList.add('active');
   const titles={dashboard:'Dashboard',expedientes:'Expedientes Clínicos','examenes-digitalizados':'Exámenes digitalizados',pacientes:'Pacientes',citas:'Citas',agendas:'Agendas',medicaciones:'Medicaciones',notas:'Notas Clínicas',atendidos:'Atendidos por Día',estadisticas:'Estadísticas',configuracion:'Configuración Clínica',exportar:'Exportar / Enviar','paciente-detalle':'Expediente del Paciente',admin:'Administración',inventario:'Inventario',finanzas:'Finanzas',contabilidad:'Contabilidad',procedimientos:'Procedimientos clínicos','procedimientos-oftalmo':'Procedimientos clínicos',farmacia:'Farmacia',clientes:'Clientes',mascotas:'Mascotas','mascota-detalle':'Ficha de la Mascota',hospitalizacion:'Hospitalización'};
   titles['libro-contable']='Libro contable';
+  titles.laboratorio='Exámenes de laboratorio';
   document.getElementById('page-title').textContent = view==='configuracion'
     ? _textoEstablecimiento(titles[view]) : (titles[view]||view);
   currentView=view;
@@ -2674,6 +2691,7 @@ async function navigate(view, patientId) {
     navigate('dashboard'); return;
   }
   // Guards por permiso
+  if(view==='laboratorio' && !puedeUsarLaboratorio()) { _sinPermiso('Exámenes y laboratorio'); return; }
   if(['contabilidad','libro-contable'].includes(view) && !hasPermiso('contabilidad')) { _sinPermiso('Contabilidad'); return; }
   if(view==='finanzas'     && !hasPermiso('finanzas'))     { _sinPermiso('Finanzas'); return; }
   if(view==='inventario'   && !hasPermiso('inventario'))   { _sinPermiso('Inventario'); return; }
@@ -2734,6 +2752,7 @@ function renderView(v) {
     case 'libro-contable': void LibroContable.abrir(); break;
     case 'expedientes': renderExpedientes(); break;
     case 'examenes-digitalizados': renderModuloExamenes(); break;
+    case 'laboratorio': renderLaboratorio(); break;
     case 'pacientes': renderPacientes(); break;
     case 'citas': renderCitas(); break;
     case 'agendas': renderAgendas(); break;
@@ -2892,6 +2911,7 @@ function renderNavQuickGrid(cv) {
     { view:'hospitalizacion', icon:'🏥', label:'Hospital.',  show: esVet && hasPermiso('pacientes') },
     { view:'pacientes',    icon:'👥', label:'Pacientes',    show: !esVet && hasPermiso('pacientes') },
     { view:'examenes-digitalizados', icon:'🔬', label:'Exámenes', show: !esVet && hasPermiso('examenes') },
+    { view:'laboratorio', icon:'🧪', label:'Laboratorio', show: puedeUsarLaboratorio() },
     { view:'citas',        icon:'📅', label:'Citas',        show: hasPermiso('citas') },
     { view:'agendas',      icon:'🗓️', label:'Agendas',      show: hasPermiso('agendas') },
     { view:'medicaciones', icon:'💊', label:'Recetas',      show: hasPermiso('medicaciones') },
@@ -3966,6 +3986,7 @@ function renderDetalleP(pid){
   // Las áreas especializadas dependen de la especialidad activa. Un
   // superadministrador no debe convertir un expediente general en dental.
   const esOdonto = modoOdontologia();
+  document.getElementById('tab-btn-laboratorio-p').style.display = puedeUsarLaboratorio() ? '' : 'none';
   ['tab-btn-historial-dental','tab-btn-odontograma','tab-btn-periodontograma']
     .forEach(id => { const el=document.getElementById(id); if(el) el.style.display = esOdonto ? '' : 'none'; });
   if(esOdonto) {
@@ -4266,7 +4287,20 @@ function imprimirExpedienteCompleto(pid) {
       Lumea Med — Sistema de Gestión Privada | lumeamed.net · ${new Date().toLocaleDateString('es-ES',{day:'2-digit',month:'long',year:'numeric'})}
     </div>`;
 
-  const body = cabecera + secPaciente + secExp + secExamen + secProcClin + secCitas + secMeds + secNotas + pie;
+  let secLab = '';
+  if(puedeUsarLaboratorio()) {
+    const solicitudes = C.labSolicitudes.filter(s=>s.paciente_id===pid);
+    if(laboratorioLoadError) {
+      secLab = sec('🧪','Exámenes de laboratorio','#0f766e') + '<p>No se pudo cargar el historial completo de laboratorio.</p>';
+    } else if(solicitudes.length) {
+      const registros = _resumenLaboratorioPDF(_agruparMuestrasLaboratorio(solicitudes,C.labMuestras),citas);
+      secLab = sec('🧪','Exámenes de laboratorio','#0f766e') + registros.map(r=>tbl(
+        row('Visita',escAttr(r.visita)) + row('Petición',formatFecha(r.fecha_solicitud)) +
+        row('Examen',escAttr(r.examen)) + row('Muestras',escAttr(r.muestras).replaceAll('\n','<br>'))
+      )).join('<br>');
+    }
+  }
+  const body = cabecera + secPaciente + secExp + secExamen + secLab + secProcClin + secCitas + secMeds + secNotas + pie;
   pdfAbrir(`Expediente — ${p.nombre} ${p.apellidos}`, body, {orientation:'portrait'});
 }
 
@@ -4282,8 +4316,12 @@ function _verPestanaActiva(tab){
 }
 
 function switchTab(tabId, btn){
+  if(tabId==='tab-laboratorio-p') {
+    if(!puedeUsarLaboratorio() || !currentPatientId) return;
+    document.getElementById(tabId).innerHTML = htmlLaboratorioPaciente(currentPatientId);
+  }
   if(tabId==='tab-examenes' && currentPatientId) renderExamenes(currentPatientId);
-  ['tab-info','tab-citas-p','tab-meds-p','tab-notas-p','tab-expediente','tab-examenes','tab-historial-dental','tab-odontograma','tab-periodontograma','tab-proc-oft-p'].forEach(id=>{ const e=document.getElementById(id); if(e) e.style.display='none'; });
+  ['tab-info','tab-citas-p','tab-meds-p','tab-notas-p','tab-expediente','tab-examenes','tab-laboratorio-p','tab-historial-dental','tab-odontograma','tab-periodontograma','tab-proc-oft-p'].forEach(id=>{ const e=document.getElementById(id); if(e) e.style.display='none'; });
   document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
   document.getElementById(tabId).style.display='block';
   if(btn){ btn.classList.add('active'); _verPestanaActiva(btn); }
@@ -4885,7 +4923,9 @@ async function guardarCita(){
 }
 
 async function eliminarCita(id){
-  const ok=await customConfirm({icon:'📅',title:'Eliminar cita',msg:'¿Eliminar esta cita? Esta acción no se puede deshacer.',okText:'Eliminar'});
+  let mensaje = '¿Eliminar esta cita? Esta acción no se puede deshacer.';
+  if(esClinicaLaboratorio()) mensaje += ' Si tiene peticiones de laboratorio, también se eliminarán esas peticiones y sus muestras.';
+  const ok=await customConfirm({icon:'📅',title:'Eliminar cita',msg:mensaje,okText:'Eliminar'});
   if(!ok) return;
   setLoading(true);
   const {error}=await sb.from('citas').delete().eq('id',id);
@@ -9319,14 +9359,23 @@ function abrirExamen(id) {
   if(x?.url) window.open(x.url, '_blank');
 }
 
-function openModalExamen(pid) {
+function openModalExamen(pid, visitaLaboratorio=null, tipoSolicitado='') {
   if(!puedeGestionarExamenes()) { toast('Solo el personal médico puede subir exámenes','error'); return; }
   _examenPacId = pid || _examenPacId;
   _examenArchivo = null;
+  const modal = document.getElementById('modal-examen');
+  modal.dataset.paciente = _examenPacId;
+  modal.dataset.clinica = currentClinicaId;
+  modal.dataset.visitaLaboratorio = visitaLaboratorio?.id || '';
+  const paciente = C.p.find(p => p.id === _examenPacId);
+  document.getElementById('modal-examen-title').textContent = visitaLaboratorio
+    ? 'Adjuntar resultado a la visita · ' + [paciente?.nombre,paciente?.apellidos].filter(Boolean).join(' ')
+    : '🔬 Nuevo examen digitalizado';
   const categoria = document.getElementById('ex-categoria');
   categoria.innerHTML = Object.entries(EXAMEN_CATEGORIAS)
     .map(([key,c])=>`<option value="${key}">${c.icon} ${c.lbl}</option>`).join('');
   categoria.value = 'laboratorio';
+  categoria.disabled = Boolean(visitaLaboratorio);
   document.getElementById('ex-fecha').value = hoy();
   document.getElementById('ex-origen').value = 'externo';
   document.getElementById('ex-centro').value = '';
@@ -9335,13 +9384,27 @@ function openModalExamen(pid) {
   document.getElementById('ex-titulo').dataset.auto = '1';
   document.getElementById('ex-hallazgos').value = '';
   document.getElementById('ex-conclusion').value = '';
-  document.getElementById('ex-relacion-tipo').value = '';
+  const relacion = document.getElementById('ex-relacion-tipo');
+  relacion.value = visitaLaboratorio ? 'consulta' : '';
+  relacion.disabled = Boolean(visitaLaboratorio);
   document.getElementById('ex-archivo').value = '';
   document.getElementById('ex-drop-vacio').style.display = '';
   document.getElementById('ex-drop-lleno').style.display = 'none';
   actualizarTiposExamen();
   actualizarOrigenExamen();
   poblarRelacionesExamen();
+  if(visitaLaboratorio) {
+    const registro = document.getElementById('ex-relacion-id');
+    registro.value = 'cita:' + visitaLaboratorio.id;
+    registro.disabled = true;
+    if(registro.selectedOptions.length) registro.selectedOptions[0].textContent = _labTextoVisita(visitaLaboratorio);
+    const tipos = EXAMEN_CATEGORIAS.laboratorio.tipos;
+    const opcion = Object.keys(tipos).find(k => tipos[k].lbl.localeCompare(tipoSolicitado,'es',{sensitivity:'base'}) === 0);
+    document.getElementById('ex-tipo').value = opcion || 'otro_laboratorio';
+    actualizarDefinicionExamen();
+    document.getElementById('ex-titulo').value = tipoSolicitado;
+    document.getElementById('ex-titulo').dataset.auto = '0';
+  }
   openModalOverlay('modal-examen');
   setTimeout(initDatePickers, 50);
 }
@@ -9465,7 +9528,11 @@ async function _borrarArchivoExamen(path) {
 async function guardarExamen() {
   if(!puedeGestionarExamenes()) { toast('Solo el personal médico puede subir exámenes','error'); return; }
   if(!currentClinicaId) { toast('Sin clínica asignada','error'); return; }
-  if(!_examenPacId) { toast('No se encontró el paciente del expediente','error'); return; }
+  const modal = document.getElementById('modal-examen');
+  const pacienteId = Number(modal.dataset.paciente), clinicaId = currentClinicaId;
+  const visita = Number(modal.dataset.visitaLaboratorio);
+  if(!pacienteId || modal.dataset.clinica !== String(clinicaId)) { toast('Vuelve a abrir el examen desde el expediente de la clínica activa.','error'); return; }
+  if(visita && (!puedeUsarLaboratorio() || !C.c.some(c => c.id === visita && c.pacienteId === pacienteId))) { toast('No se encontró la visita del paciente.','error'); return; }
   const categoria = document.getElementById('ex-categoria').value;
   const tipo = document.getElementById('ex-tipo').value;
   const fecha = document.getElementById('ex-fecha').value;
@@ -9479,6 +9546,9 @@ async function guardarExamen() {
   if(!_examenArchivo) { toast('Elige el archivo del examen','error'); return; }
   const relacionSelect = document.getElementById('ex-relacion-id');
   const relacionId = relacionSelect.value || '';
+  if(visita && (categoria !== 'laboratorio' || relacionId !== 'cita:' + visita || document.getElementById('ex-relacion-tipo').value !== 'consulta')) {
+    toast('Vuelve a abrir el formulario desde la visita del paciente.','error'); return;
+  }
   const relacionDescripcion = relacionId ? relacionSelect.selectedOptions[0]?.textContent.trim()||'' : '';
   const examen = {
     categoria, tipo, fecha, origen, centro, titulo,
@@ -9493,7 +9563,8 @@ async function guardarExamen() {
   setLoading(true);
 
   let subido;
-  try { subido = await subirArchivoExamen(_examenArchivo, _examenPacId); }
+  const archivo = _examenArchivo;
+  try { subido = await subirArchivoExamen(archivo, pacienteId); }
   catch(e) {
     setLoading(false); _unlockSubmit('examen', btn);
     toast('No se pudo subir el archivo: '+(e.message||e),'error');
@@ -9501,7 +9572,7 @@ async function guardarExamen() {
   }
 
   const fila = {
-    paciente_id:_examenPacId, clinica_id:currentClinicaId,
+    paciente_id:pacienteId, clinica_id:clinicaId,
     categoria:examen.categoria, tipo:examen.tipo, titulo:examen.titulo,
     fecha:examen.fecha, origen:examen.origen,
     centro_laboratorio:examen.centro||null,
@@ -9510,21 +9581,21 @@ async function guardarExamen() {
     relacion_tipo:examen.relacionTipo||null, relacion_id:examen.relacionId||null,
     relacion_descripcion:examen.relacionDescripcion||null,
     notas:examen.hallazgos||examen.conclusion||null,
-    archivo_url:subido.url, archivo_tipo:_examenArchivo.type,
-    archivo_nombre:_examenArchivo.name, tamano:_examenArchivo.size,
+    archivo_url:subido.url, archivo_tipo:archivo.type,
+    archivo_nombre:archivo.name, tamano:archivo.size,
     subido_por:currentUser?.name || null
   };
   let { error } = await sb.from('examenes').insert(fila);
   let guardadoCompatible = false;
   // Una clínica que aún no ejecutó la migración sigue pudiendo trabajar: la
   // clasificación completa queda conservada en notas y se recupera al leerla.
-  if(error && _errorColumnasExamen(error)) {
+  if(error && !visita && _errorColumnasExamen(error)) {
     const legado = {
-      paciente_id:_examenPacId, clinica_id:currentClinicaId,
+      paciente_id:pacienteId, clinica_id:clinicaId,
       tipo:examen.tipo, titulo:examen.titulo, fecha:examen.fecha,
       notas:_resumenCompatibilidadExamen(examen),
-      archivo_url:subido.url, archivo_tipo:_examenArchivo.type,
-      archivo_nombre:_examenArchivo.name, tamano:_examenArchivo.size,
+      archivo_url:subido.url, archivo_tipo:archivo.type,
+      archivo_nombre:archivo.name, tamano:archivo.size,
       subido_por:currentUser?.name || null
     };
     const reintento = await sb.from('examenes').insert(legado);
@@ -9534,13 +9605,14 @@ async function guardarExamen() {
   setLoading(false); _unlockSubmit('examen', btn);
   if(error) {
     await _borrarArchivoExamen(subido.path);
-    toast('Error al guardar: '+error.message,'error');
+    toast(visita && _errorColumnasExamen(error) ? 'Actualiza los campos clínicos de Exámenes digitalizados para guardar el resultado asociado a la visita.' : 'Error al guardar: '+error.message,'error');
     return;
   }
   toast(guardadoCompatible?'Examen guardado; falta aplicar la migración de campos clínicos':'Examen guardado en el expediente 🔬', guardadoCompatible?'warning':undefined);
   logActivity('examen');
   closeModal('modal-examen');
-  renderExamenes(_examenPacId,_examenRenderTarget);
+  if(currentView==='paciente-detalle' && currentPatientId === pacienteId) renderExamenes(pacienteId, 'tab-examenes');
+  else if(currentView==='examenes-digitalizados' && _examenModuloPacId === pacienteId) renderExamenes(pacienteId,'exmod-contenido');
 }
 
 async function eliminarExamen(id) {
@@ -10248,6 +10320,7 @@ function verResumenCita(citaId) {
       </div>
     </div>
 
+    ${p && puedeUsarLaboratorio() ? htmlLaboratorioPaciente(p.id, c.id) : ''}
     ${meds.length?`<div class="rc-section">
       <div class="rc-section-title">💊 Medicaciones Activas del Paciente</div>
       ${meds.map(m=>`<div class="rc-med-item">
@@ -10385,6 +10458,8 @@ const BACKUP_TABLAS = [
   {tabla:'medicaciones', obligatoria:true},
   {tabla:'notas', obligatoria:true},
   {tabla:'examenes', opcional:true},
+  {tabla:'laboratorio_solicitudes', opcional:true},
+  {tabla:'laboratorio_muestras', opcional:true},
   {tabla:'historial_expediente', opcional:true},
   {tabla:'procedimientos_odontologicos', opcional:true},
   {tabla:'historial_dental', opcional:true},
@@ -10465,6 +10540,29 @@ function _facturasConItems(facturas, items) {
   return (facturas||[]).map(f=>({...f, items:_filasPor(items,'factura_id',f.id)}));
 }
 
+function _agruparMuestrasLaboratorio(solicitudes, muestras) {
+  const porSolicitud = new Map();
+  for(const muestra of muestras || []) {
+    if(!porSolicitud.has(muestra.solicitud_id)) porSolicitud.set(muestra.solicitud_id, []);
+    porSolicitud.get(muestra.solicitud_id).push(muestra);
+  }
+  return (solicitudes || []).map(s=>({...s, muestras:porSolicitud.get(s.id) || []}));
+}
+
+function _resumenLaboratorioPDF(solicitudes, citas) {
+  const visitas = new Map((citas || []).map(c=>[c.id,c]));
+  const ordenadas = [...(solicitudes || [])].sort((a,b)=>b.fecha_solicitud.localeCompare(a.fecha_solicitud) || b.id-a.id);
+  return ordenadas.map(s=>{
+    const fecha = visitas.get(s.cita_id)?.fecha;
+    const tomas = [...(s.muestras || [])].sort((a,b)=>a.fecha_muestra.localeCompare(b.fecha_muestra) || a.id-b.id);
+    return {
+      visita: [`#${s.cita_id}`,fecha].filter(Boolean).join(' · '),
+      examen:s.tipo_examen, fecha_solicitud:s.fecha_solicitud,
+      muestras: tomas.map(m=>[m.fecha_muestra,m.tipo_muestra].join(' · ')).join('\n') || 'Sin muestra registrada',
+    };
+  });
+}
+
 async function _construirBackupClinica() {
   const clinica = currentClinicaId;
   const [resultados, perfiles, clinicaResp] = await Promise.all([
@@ -10485,6 +10583,7 @@ async function _construirBackupClinica() {
   const facturaItems = (t.facturas||[]).flatMap(f=>f.factura_items||[]);
   const idsPacientes = new Set((t.pacientes||[]).map(p=>String(p.id)));
   const idsMascotas = new Set((t.mascotas||[]).map(m=>String(m.id)));
+  const laboratorio = _agruparMuestrasLaboratorio(t.laboratorio_solicitudes,t.laboratorio_muestras);
 
   const pacientes = (t.pacientes||[]).map(p=>({
     paciente:p,
@@ -10493,6 +10592,7 @@ async function _construirBackupClinica() {
     medicaciones:_filasPor(t.medicaciones,'paciente_id',p.id),
     notas:_filasPor(t.notas,'paciente_id',p.id),
     examenes:_filasPor(t.examenes,'paciente_id',p.id),
+    laboratorio:_filasPor(laboratorio,'paciente_id',p.id),
     historial:_filasPor(t.historial_expediente,'paciente_id',p.id),
     historiaDental:_filasPor(t.historial_dental,'paciente_id',p.id),
     odontograma:_filasPor(t.odontograma,'paciente_id',p.id),
@@ -10640,6 +10740,7 @@ function _sujetoBackupPDF(grupo, indice, veterinario=false) {
   ] : [
     ['Expediente médico',grupo.expediente],['Citas',grupo.citas],['Medicaciones y recetas',grupo.medicaciones],
     ['Notas clínicas',grupo.notas],['Exámenes digitalizados',grupo.examenes],['Historia dental',grupo.historiaDental],
+    ['Exámenes de laboratorio',_resumenLaboratorioPDF(grupo.laboratorio,grupo.citas)],
     ['Odontograma',grupo.odontograma],['Periodontograma',grupo.periodontograma],
     ['Procedimientos clínicos',grupo.procedimientosClinicos],['Procedimientos odontológicos (legado)',grupo.procedimientosOdontologicos],['Procedimientos oftalmológicos (legado)',grupo.procedimientosOftalmologicos],
     ['Finanzas asociadas',grupo.finanzas],['Facturas',grupo.facturas],['Historial de auditoría',grupo.historial],
@@ -10760,6 +10861,10 @@ function _tablasDesdeBackupV2(b) {
   (b.pacientes||[]).forEach(g=>{
     _agregarFilasBackup(t,'pacientes',[g.paciente]);
     Object.entries(mapaPaciente).forEach(([origen,tabla])=>_agregarFilasBackup(t,tabla,g[origen]));
+    for(const {muestras,...solicitud} of g.laboratorio || []) {
+      _agregarFilasBackup(t,'laboratorio_solicitudes',[solicitud]);
+      _agregarFilasBackup(t,'laboratorio_muestras',muestras);
+    }
     (g.facturas||[]).forEach(f=>{
       const copia={...f}; const items=copia.items; delete copia.items;
       _agregarFilasBackup(t,'facturas',[copia]); _agregarFilasBackup(t,'factura_items',items);
@@ -10828,7 +10933,7 @@ async function _restaurarBackupV2(b) {
   const tablas=_tablasDesdeBackupV2(b);
   const orden=['profiles','pacientes','clientes','mascotas','expediente','citas','medicaciones','notas','examenes','historial_dental','odontograma','periodontograma','procedimientos_odontologicos','procedimientos_oftalmologicos','procedimientos_clinicos','expediente_mascota','vacunas_mascota','desparasitaciones','hospitalizaciones','hospitalizacion_seguimiento','inventario',
     // Los catálogos antes que los documentos que los usan, y cada documento antes que sus líneas.
-    'proveedores','clientes_comerciales','compras','compra_items','compra_pagos','inventario_lotes','ventas','venta_items','venta_cobros',
+    'laboratorio_solicitudes','laboratorio_muestras','proveedores','clientes_comerciales','compras','compra_items','compra_pagos','inventario_lotes','ventas','venta_items','venta_cobros',
     'inventario_movimientos','finanzas','facturas','factura_items','reparto_servicios'];
   const conClinica=new Set(orden.filter(x=>x!=='factura_items'));
   const restaurados=[],fallos=[],omitidos=[];
@@ -19363,6 +19468,7 @@ function applyRoleMenu() {
   // mostraba a todos, incluso a usuarios «sin permisos»).
   vis('menu-expedientes', !modoFarmacia && !esVet && !esEmpresa && hasPermiso('pacientes'));
   vis('menu-examenes-digitalizados', !modoFarmacia && !esVet && !esEmpresa && (sa || hasPermiso('examenes')));
+  vis('menu-laboratorio', puedeUsarLaboratorio());
 
   // ─ Módulo Farmacia
   vis('menu-farmacia', puedeAbrirFarmacia());
@@ -20158,7 +20264,7 @@ async function eliminarClinica(id) {
   // y un fallo a mitad dejaba la clínica borrada a medias sin avisar.
   const TABLAS = ['venta_cobros','venta_items','ventas','compra_pagos','compra_items','inventario_lotes','compras',
     'clientes_comerciales','proveedores','importaciones_excel_filas','importaciones_excel','reparto_servicios',
-    'factura_items','facturas','finanzas','inventario_movimientos','inventario',
+    'factura_items','laboratorio_muestras','laboratorio_solicitudes','facturas','finanzas','inventario_movimientos','inventario',
     'hospitalizacion_seguimiento','hospitalizaciones','desparasitaciones','vacunas_mascota','expediente_mascota',
     'procedimientos_clinicos','procedimientos_odontologicos','procedimientos_oftalmologicos',
     'periodontograma','odontograma','historial_dental','examenes','notas','plantillas_notas','medicaciones',
@@ -22377,17 +22483,18 @@ function openModalFactura(citaId=null, pacienteId=null) {
   document.getElementById('fact-cita-id').value = citaId||'';
   document.getElementById('fact-notas').value = '';
   const sel = document.getElementById('fact-paciente');
+  sel.disabled = Boolean(citaId && pacienteId);
   sel.innerHTML = '<option value="">Consumidor Final</option>' +
     C.p.map(p=>`<option value="${p.id}"${p.id==pacienteId?' selected':''}>${escAttr(p.nombre+' '+p.apellidos)}</option>`).join('');
   renderFacturaItemsUI();
   calcFacturaTotals();
-  document.getElementById('modal-factura').classList.add('open');
+  openModalOverlay('modal-factura');
   setTimeout(initDatePickers, 50);
 }
 
-function addFacturaItem(desc='', tipo='servicio', cant=1, precio=0, invId=null) {
+function addFacturaItem(desc='', tipo='servicio', cant=1, precio=0, invId=null, laboratorioSolicitudId=null) {
   const id = ++_factItemCounter;
-  facturaItems.push({id, desc, tipo, cant:Number(cant)||1, precio:Number(precio)||0, invId, ganancia:null});
+  facturaItems.push({id, desc, tipo, cant:Number(cant)||1, precio:Number(precio)||0, invId, laboratorioSolicitudId, ganancia:null});
   renderFacturaItemsUI();
   calcFacturaTotals();
 }
@@ -22415,7 +22522,73 @@ function removeFacturaItem(id) {
 
 function updateFactItem(id, field, value) {
   const item = facturaItems.find(i=>i.id===id);
-  if(item){ item[field]=value; calcFacturaTotals(); }
+  if(!item) return;
+  if(field==='tipo' && (value==='laboratorio' || item.tipo==='laboratorio')) {
+    Object.assign(item, { tipo:value, laboratorioSolicitudId:null, desc:'', invId:null, precio:0, cant:1, ganancia:null });
+    renderFacturaItemsUI();
+  } else item[field]=value;
+  calcFacturaTotals();
+}
+
+function indiceFacturasLaboratorio() {
+  const vigentes = new Map(C.fact.filter(f=>!_FACT_ANULADA.includes(f.estado)).map(f=>[f.id,f]));
+  const porSolicitud = new Map();
+  for(const item of C.factItems) {
+    if(item.laboratorioSolicitudId && vigentes.has(item.facturaId)) porSolicitud.set(item.laboratorioSolicitudId,vigentes.get(item.facturaId));
+  }
+  return porSolicitud;
+}
+
+function facturaDeLaboratorio(solicitud) {
+  return indiceFacturasLaboratorio().get(solicitud.id) || null;
+}
+
+function abrirFacturaLaboratorio(solicitud) {
+  if(!esClinicaLaboratorio() || !hasPermiso('finanzas') || !solicitud || solicitud.clinica_id!==currentClinicaId) return;
+  const anterior = facturaDeLaboratorio(solicitud);
+  if(anterior) return anterior.estado==='pendiente' ? pagarFactura(anterior.id) : verFacturaPDF(anterior.id);
+  openModalFactura(solicitud.cita_id, solicitud.paciente_id);
+  addFacturaItem(solicitud.tipo_examen, 'laboratorio', 1, 0, null, solicitud.id);
+}
+
+function cambiarPacienteFactura() {
+  for(const i of facturaItems.filter(i=>i.tipo==='laboratorio')) {
+    Object.assign(i, { laboratorioSolicitudId:null, desc:'', precio:0, ganancia:null });
+  }
+  renderFacturaItemsUI();
+  calcFacturaTotals();
+}
+
+function _opcionesLaboratorioFactura(item) {
+  const pacienteId = Number(document.getElementById('fact-paciente').value);
+  const otros = new Set(facturaItems.filter(i=>i.id!==item.id && i.laboratorioSolicitudId).map(i=>i.laboratorioSolicitudId));
+  const solicitudes = C.labSolicitudes || [];
+  const visita = Number(document.getElementById('fact-cita-id').value) || solicitudes.find(s=>otros.has(s.id))?.cita_id;
+  const facturadas = indiceFacturasLaboratorio();
+  return solicitudes.filter(s=>s.clinica_id===currentClinicaId && s.paciente_id===pacienteId && (!visita || s.cita_id===visita) && !otros.has(s.id) && !facturadas.has(s.id));
+}
+
+function _selectorSolicitudFactura(item) {
+  if(laboratorioLoadError) return '<span role="alert" style="flex:1">No se pudieron cargar las peticiones. Actualiza la página para reintentar.</span>';
+  const solicitudes = _opcionesLaboratorioFactura(item);
+  const pacienteId = document.getElementById('fact-paciente').value;
+  const etiqueta = !pacienteId ? 'Elige un paciente' : solicitudes.length ? 'Selecciona una petición' : 'Sin peticiones disponibles para esta visita';
+  return `<div style="flex:1;min-width:150px">
+    <select aria-label="Petición de laboratorio" style="width:100%" onchange="seleccionarSolicitudFactura(${item.id},this.value)">
+      <option value="">${etiqueta}</option>
+      ${solicitudes.map(s=>`<option value="${s.id}"${s.id===item.laboratorioSolicitudId?' selected':''}>${escAttr(s.tipo_examen)} · ${formatFecha(s.fecha_solicitud)} · visita #${s.cita_id}</option>`).join('')}
+    </select>
+    ${pacienteId && !solicitudes.length ? '<small>Registra una petición en Exámenes de laboratorio para facturarla.</small>' : ''}
+  </div>`;
+}
+
+function seleccionarSolicitudFactura(id, valor) {
+  const item = facturaItems.find(i=>i.id===id);
+  if(!item || item.tipo!=='laboratorio') return;
+  const solicitud = _opcionesLaboratorioFactura(item).find(s=>s.id===Number(valor));
+  Object.assign(item, { laboratorioSolicitudId:solicitud?.id || null, desc:solicitud?.tipo_examen || '', precio:0, ganancia:null });
+  renderFacturaItemsUI();
+  calcFacturaTotals();
 }
 
 function renderFacturaItemsUI() {
@@ -22429,11 +22602,11 @@ function renderFacturaItemsUI() {
   el.innerHTML = facturaItems.map(item=>`
     <div class="fact-item-row">
       <select style="width:140px;flex-shrink:0" onchange="updateFactItem(${item.id},'tipo',this.value)">
-        ${TIPOS_SERVICIO_FACTURA.map(t=>`<option value="${t.id}"${item.tipo===t.id?' selected':''}>${t.icon} ${t.label}</option>`).join('')}
+        ${_tiposParaFacturar().map(t=>`<option value="${t.id}"${item.tipo===t.id?' selected':''}>${t.icon} ${t.label}</option>`).join('')}
       </select>
-      <input type="text" value="${escAttr(item.desc)}" placeholder="Descripción..."
-        oninput="updateFactItem(${item.id},'desc',this.value)" style="flex:1;min-width:120px">
-      <input type="number" value="${item.cant}" min="0.01" step="0.01" placeholder="Cant."
+      ${item.tipo==='laboratorio' ? _selectorSolicitudFactura(item) : `<input type="text" value="${escAttr(item.desc)}" placeholder="Descripción..."
+        oninput="updateFactItem(${item.id},'desc',this.value)" style="flex:1;min-width:120px">`}
+      <input type="number" value="${item.cant}" min="0.01" step="0.01" placeholder="Cant."${item.tipo==='laboratorio'?' readonly':''}
         oninput="updateFactItem(${item.id},'cant',parseFloat(this.value)||0)" style="width:65px;flex-shrink:0">
       <input type="number" value="${item.precio}" min="0" step="0.01" placeholder="Precio"
         oninput="updateFactItem(${item.id},'precio',parseFloat(this.value)||0)" style="width:100px;flex-shrink:0">
@@ -22445,8 +22618,17 @@ function renderFacturaItemsUI() {
     </div>`).join('');
 }
 
+function subtotalFactura() {
+  if(!facturaItems.some(i=>i.tipo==='laboratorio')) return facturaItems.reduce((s,i)=>s+(i.cant||0)*(i.precio||0),0);
+  // La factura mixta redondea cada línea a centavos, igual que la base de datos.
+  return facturaItems.reduce((centavos,i)=>{
+    const importe = (i.cant||0)*(i.precio||0);
+    return centavos+Math.round((importe+Math.abs(importe)*Number.EPSILON)*100);
+  },0)/100;
+}
+
 function calcFacturaTotals() {
-  const sub = facturaItems.reduce((s,i)=>s+(i.cant||0)*(i.precio||0),0);
+  const sub = subtotalFactura();
   const s=document.getElementById('fact-subtotal'), t=document.getElementById('fact-total');
   if(s) s.textContent=fmtC(sub);
   if(t) t.textContent=fmtC(sub);
@@ -22463,70 +22645,87 @@ function calcFacturaTotals() {
   }
 }
 
+function _filaFactura(item) {
+  const fila = { descripcion:item.desc, tipo:item.tipo, cantidad:item.cant, precio_unitario:item.precio,
+    subtotal:item.cant*item.precio, inventario_id:item.invId||null };
+  if(item.laboratorioSolicitudId) fila.laboratorio_solicitud_id = item.laboratorioSolicitudId;
+  // Una cifra manual tiene prioridad sobre el porcentaje vigente del servicio.
+  const pct = _balanceManual() ? null : _porcentajeClinica(item.tipo);
+  if(pct!=null) fila.porcentaje_clinica = pct;
+  if(_balanceManual() && Number.isFinite(item.ganancia)) fila.monto_clinica = item.ganancia;
+  return fila;
+}
+
+async function _guardarFacturaOrdinaria(cabecera, lineas) {
+  const {data:factura,error} = await sb.from('facturas').insert(cabecera).select().single();
+  if(error) throw error;
+  const filas = lineas.map(f=>({ ...f, factura_id:factura.id }));
+  let {error:itemsErr} = await sb.from('factura_items').insert(filas);
+  if(itemsErr && _faltaColumna(itemsErr, 'monto_clinica')) {
+    ({error:itemsErr} = await sb.from('factura_items').insert(filas.map(({monto_clinica, ...resto})=>resto)));
+    if(!itemsErr) toast('Factura creada, pero falta ejecutar migracion_balance_manual.sql: la ganancia escrita no se guardó','warning');
+  }
+  if(itemsErr && _faltaColumna(itemsErr, 'porcentaje_clinica')) {
+    ({error:itemsErr} = await sb.from('factura_items').insert(filas.map(({porcentaje_clinica, ...resto})=>resto)));
+    if(!itemsErr) toast('Factura creada. Falta ejecutar migracion_balance_reparto.sql: el balance usará el porcentaje actual','warning');
+  }
+  if(itemsErr) toast('Factura creada pero error al guardar ítems: '+escAttr(itemsErr.message), 'warning');
+}
+
 async function guardarFactura() {
   if(!currentClinicaId){ toast('Sin clínica asignada','error'); return; }
   if(!facturaItems.length){ toast('Agrega al menos un servicio o producto','error'); return; }
-  const sub = facturaItems.reduce((s,i)=>s+(i.cant||0)*(i.precio||0),0);
+  const sub = subtotalFactura();
   if(sub <= 0){ toast('El total de la factura debe ser mayor a cero','error'); return; }
-  const btn = document.querySelector('[onclick="guardarFactura()"]');
-  if(!_lockSubmit('factura', btn)) return;
-  const numero  = await reservarNumFactura();
-  document.getElementById('fact-numero').value = numero;
   const fecha   = document.getElementById('fact-fecha').value||hoy();
   const pacId   = parseInt(document.getElementById('fact-paciente').value)||null;
-  const citaId  = parseInt(document.getElementById('fact-cita-id').value)||null;
+  let citaId    = Number(document.getElementById('fact-cita-id').value)||null;
+  const laboratorio = facturaItems.filter(i=>i.tipo==='laboratorio');
+  if(laboratorio.length) {
+    if(!esClinicaLaboratorio() || !hasPermiso('finanzas')) { toast('Se requiere permiso de Finanzas en la clínica.','error'); return; }
+    for(const item of laboratorio) {
+      const solicitud = _opcionesLaboratorioFactura(item).find(s=>s.id===item.laboratorioSolicitudId);
+      if(!solicitud || !pacId || item.cant!==1 || item.precio<=0 || (citaId && citaId!==solicitud.cita_id)) {
+        toast('Selecciona una petición disponible de la misma visita y escribe su precio.','error'); return;
+      }
+      citaId = solicitud.cita_id;
+    }
+  }
   const notas   = document.getElementById('fact-notas').value.trim();
   const tot     = sub;
   const pac     = pacId ? C.p.find(p=>p.id===pacId) : null;
   const pacNom  = pac ? `${pac.nombre} ${pac.apellidos}` : 'Consumidor Final';
+  const btn = document.querySelector('[onclick="guardarFactura()"]');
+  if(!_lockSubmit('factura', btn)) return;
   setLoading(true);
-  const {data:factData, error:factErr} = await sb.from('facturas').insert({
-    clinica_id:currentClinicaId, numero, paciente_id:pacId, paciente_nombre:pacNom,
-    fecha, estado:'pendiente', subtotal:sub, impuesto_pct:0, impuesto:0,
-    total:tot, notas:notas||null, cita_id:citaId
-  }).select().single();
-  if(factErr){ toast('Error al generar factura','error'); setLoading(false); _unlockSubmit('factura', btn); return; }
-  if(facturaItems.length) {
-    const filas = facturaItems.map(i=>{
-      const fila = {
-        factura_id:factData.id, descripcion:i.desc, tipo:i.tipo,
-        cantidad:i.cant, precio_unitario:i.precio,
-        subtotal:(i.cant||0)*(i.precio||0), inventario_id:i.invId||null
-      };
-      // El porcentaje vigente queda fijado en la línea; solo se envía si la
-      // clínica usa el reparto, así las demás no dependen de la columna nueva.
-      // En modo manual la cifra la escribe quien cobra: fijar aquí el
-      // porcentaje haría que una casilla vacía cayera a un reparto que nadie
-      // acordó, y encima sin avisar.
-      const pct = _balanceManual() ? null : _porcentajeClinica(i.tipo);
-      if(pct!=null) fila.porcentaje_clinica = pct;
-      // Lo escrito a mano se guarda tal cual y manda sobre el porcentaje.
-      if(_balanceManual() && Number.isFinite(i.ganancia)) fila.monto_clinica = i.ganancia;
-      return fila;
-    });
-    let {error:itemsErr} = await sb.from('factura_items').insert(filas);
-    if(itemsErr && _faltaColumna(itemsErr, 'monto_clinica')) {
-      ({error:itemsErr} = await sb.from('factura_items').insert(filas.map(({monto_clinica, ...resto})=>resto)));
-      if(!itemsErr) toast('Factura creada, pero falta ejecutar migracion_balance_manual.sql: la ganancia escrita no se guardó','warning');
-    }
-    if(itemsErr && _faltaColumna(itemsErr, 'porcentaje_clinica')) {
-      ({error:itemsErr} = await sb.from('factura_items').insert(filas.map(({porcentaje_clinica, ...resto})=>resto)));
-      if(!itemsErr) toast('Factura creada. Falta ejecutar migracion_balance_reparto.sql: el balance usará el porcentaje actual','warning');
-    }
-    if(itemsErr) toast('Factura creada pero error al guardar ítems: '+itemsErr.message, 'warning');
+  try {
+    const lineas = facturaItems.map(_filaFactura);
+    const numero = await reservarNumFactura();
+    document.getElementById('fact-numero').value = numero;
+    const cabecera = { clinica_id:currentClinicaId, numero, paciente_id:pacId, paciente_nombre:pacNom,
+      fecha, estado:'pendiente', subtotal:sub, impuesto_pct:0, impuesto:0, total:tot, notas:notas||null, cita_id:citaId };
+    if(laboratorio.length) {
+      const {error} = await sb.rpc('facturar_examenes_laboratorio', {p_factura:cabecera,p_lineas:lineas});
+      if(error) throw new Error(_faltaFuncion(error,'facturar_examenes_laboratorio') ? 'Ejecuta migracion_laboratorio.sql en Supabase para facturar los exámenes.' : error.message);
+    } else await _guardarFacturaOrdinaria(cabecera, lineas);
+    toast(`${_docFactura().sing} generad${_docFactura().gen} 🧾`);
+    closeModal('modal-factura');
+    await loadAll(); renderFinanzas();
+    if(laboratorio.length) refrescarLaboratorio();
+  } catch(error) {
+    toast('Error al generar factura: '+escAttr(error.message || error),'error');
+  } finally {
+    _unlockSubmit('factura', btn); setLoading(false);
   }
-  toast(`${_docFactura().sing} generad${_docFactura().gen} 🧾`);
-  _unlockSubmit('factura', btn);
-  closeModal('modal-factura');
-  await loadAll(); renderFinanzas(); setLoading(false);
 }
 
 async function pagarFactura(id) {
   const fact = (C.fact||[]).find(f=>f.id===id);
   if(!fact) return;
+  const conLaboratorio = (C.factItems||[]).some(i=>i.facturaId===id && i.tipo==='laboratorio');
   const metodosOpts = ['efectivo','tarjeta','transferencia','cheque','otro']
     .map(m=>`<option value="${m}">${m.charAt(0).toUpperCase()+m.slice(1)}</option>`).join('');
-  const ok = await customConfirm({icon:'✅',title:'Confirmar pago',
+  const confirmacion = customConfirm({icon:'✅',title:'Confirmar pago',
     msg:`¿Confirmas el pago de la factura <strong>${fact.numero||'#'+id}</strong>?<br>Total: <strong>${fmtC(fact.total)}</strong><br><br>
       <label style="font-size:13px;font-weight:600">Método de pago:<br>
         <select id="pagar-metodo" style="margin-top:6px;width:100%;padding:8px 10px;border:1.5px solid var(--border);border-radius:8px;font-size:13px">
@@ -22534,12 +22733,28 @@ async function pagarFactura(id) {
         </select>
       </label>`,
     okText:'Confirmar pago',danger:false});
+  const desdeExpediente = conLaboratorio && document.querySelector('.modal-overlay.open:not(#modal-confirm)');
+  if(desdeExpediente) openModalOverlay('modal-confirm');
+  const ok = await confirmacion;
+  if(desdeExpediente) document.getElementById('modal-confirm').style.zIndex = '';
   if(!ok) return;
   const metodo = document.getElementById('pagar-metodo')?.value || 'efectivo';
   if(_pagandoFactura) return;
   _pagandoFactura = true;
   setLoading(true);
   try {
+  if(conLaboratorio) {
+    const {data,error} = await sb.rpc('cobrar_examenes_laboratorio', {
+      p_factura:id,p_metodo:metodo,p_fecha:hoy(),p_creado_por:currentUser?.name||null
+    });
+    if(error) {
+      toast('No se pudo confirmar el pago: '+escAttr(error.message),'error');
+    } else {
+      toast(data ? 'Factura pagada · ingreso registrado en Finanzas' : 'Esta factura ya estaba pagada.');
+    }
+    await loadAll(); renderFacturasList(); refrescarLaboratorio();
+    return;
+  }
   // Solo pasa a pagada si seguía pendiente: si otro equipo ya la cobró, o el
   // cambio no se guardó, no se registra un segundo ingreso ni se descuenta el
   // inventario otra vez.
@@ -22599,7 +22814,7 @@ async function pagarFactura(id) {
   const invMsg = itemsFact.length ? ` · ${itemsFact.length} producto(s) descontado(s) del inventario` : '';
   toast('Factura pagada ✅ — ingreso registrado automáticamente' + invMsg);
   await loadAll(); renderFacturasList(); setLoading(false);
-  } finally { _pagandoFactura = false; }
+  } finally { _pagandoFactura = false; setLoading(false); }
 }
 let _pagandoFactura = false;
 
@@ -22611,9 +22826,11 @@ const TIPOS_SERVICIO_FACTURA = [
   { id:'consulta',      label:'Consulta',      icon:'👨‍⚕️' },
   { id:'procedimiento', label:'Procedimiento', icon:'🔬' },
   { id:'examen',        label:'Examen',        icon:'🧪' },
+  { id:'laboratorio',   label:'Exámenes de laboratorio', icon:'⚗️' },
   { id:'servicio',      label:'Servicio',      icon:'🩺' },
   { id:'producto',      label:'Producto',      icon:'📦' },
 ];
+function _tiposParaFacturar() { return TIPOS_SERVICIO_FACTURA.filter(t=>t.id!=='laboratorio' || esClinicaLaboratorio()); }
 let _repartoDisponible = true;
 let _topeDatos = { fin:false, fact:false };
 function _datosTruncados() { return _topeDatos.fin || _topeDatos.fact; }
@@ -22982,7 +23199,7 @@ function renderBalanceFinanzas() {
     bAv.noRepartible ? `ℹ️ ${fmtC(bAv.noRepartible)} cobrados por encima del detalle de las líneas (impuesto u otros conceptos): cuentan para la ${entidad} y no se reparten.` : '',
     bAv.anulados ? `ℹ️ ${fmtC(bAv.anulados)} corresponden a ${_docFactura().plural.toLowerCase()} anuladas: su cobro no cuenta como venta del período.` : '',
     _topeDatos.fin ? '⚠️ No se pudo cargar el historial de Finanzas. Revisa la conexión antes de usar el balance.'
-      : _datosTruncados() ? '⚠️ El historial de documentos alcanzó el límite de carga. Revisa que el período incluya todos sus documentos.' : '',
+      : _datosTruncados() ? '⚠️ No se pudo cargar el historial completo de facturas. Revisa la conexión antes de usar el balance.' : '',
     r.estimados ? `ℹ️ ${r.estimados} línea(s) se facturaron antes de configurar el reparto y usan el porcentaje actual (marcadas con *).` : '',
   ].filter(Boolean).map(t=>`<div class="balance-aviso">${t}</div>`).join('');
 
@@ -23061,7 +23278,7 @@ function renderBalanceFinanzas() {
     ${modos}
     ${manual ? `<p class="balance-nota" style="margin-top:14px">Al generar una factura aparece una casilla <strong>Gana ${entidad}</strong> junto al precio de cada línea: ahí se escribe cuánto de lo cobrado queda a la ${entidad}. Lo ya cobrado no cambia si vuelves al modo por porcentaje.</p>`
     : `<p class="balance-nota" style="margin-top:14px">Por tipo de servicio. Se fija en cada línea al emitir o cobrar la factura, así que cambiarlo no altera lo ya cobrado. Deja vacío el tipo que no aplique.</p>
-    <div class="balance-config-grid">${TIPOS_SERVICIO_FACTURA.map(t=>{
+    <div class="balance-config-grid">${_tiposParaFacturar().map(t=>{
       const pct = _porcentajeClinica(t.id);
       return `<label class="balance-pct" for="reparto-${t.id}">
         <span>${t.icon} ${t.label}</span>
@@ -23151,7 +23368,7 @@ async function guardarRepartoServicios() {
   if(!puedeVerBalance()) { toast('El balance solo está disponible para el médico administrativo o el administrador de la empresa','error'); return; }
   if(!_exigeClinica()) return;
   const valores = [], vacios = [];
-  for(const t of TIPOS_SERVICIO_FACTURA) {
+  for(const t of _tiposParaFacturar()) {
     const input = document.getElementById('reparto-'+t.id);
     const leido = _leerPorcentaje(input?.value);
     if(leido.vacio) { vacios.push(t.id); continue; }
@@ -23252,9 +23469,12 @@ async function anularFactura(id) {
   const ok = await customConfirm({icon:'❌',title:'Anular factura',msg:'¿Seguro que deseas anular esta factura?',okText:'Anular',danger:true});
   if(!ok) return;
   setLoading(true);
-  await sb.from('facturas').update({estado:'anulada'}).eq('id',id);
+  const conLaboratorio = (C.factItems||[]).some(i=>i.facturaId===id && i.laboratorioSolicitudId);
+  const {error} = await sb.from('facturas').update({estado:'anulada'}).eq('id',id).eq('clinica_id',currentClinicaId);
+  if(error) { setLoading(false); toast('No se pudo anular la factura: '+escAttr(error.message),'error'); return; }
   toast('Factura anulada');
   await loadAll(); renderFacturasList(); setLoading(false);
+  if(conLaboratorio) refrescarLaboratorio();
 }
 
 async function eliminarFactura(id) {
@@ -23273,12 +23493,14 @@ async function eliminarFactura(id) {
   setLoading(true);
   // La RPC hace toda la limpieza en una sola transacción. Mientras la migración
   // se aplica, se conserva una ruta compatible para instalaciones anteriores.
+  const conLaboratorio = (C.factItems||[]).some(i=>i.facturaId===id && i.laboratorioSolicitudId);
   let {error} = await sb.rpc('eliminar_factura_completa',{p_factura_id:id});
   if(error && _faltaFuncion(error,'eliminar_factura_completa')) error = await _eliminarFacturaCompat(f);
   setLoading(false);
   if(error) { toast('Error al eliminar: '+error.message,'error'); return; }
   toast('Factura eliminada');
   await loadAll(); renderFinanzas();
+  if(conLaboratorio) refrescarLaboratorio();
 }
 
 async function _eliminarFacturaCompat(f) {

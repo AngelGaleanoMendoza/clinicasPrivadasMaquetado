@@ -22,7 +22,7 @@
 <!-- Lectura local de machotes. El archivo se procesa en el navegador antes de
      guardarlo; Mammoth extrae DOCX y PDF.js se carga al elegir un PDF. -->
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js" defer></script>
-<link rel="stylesheet" href="css/styles.css?v=20261207constancias">
+<link rel="stylesheet" href="css/styles.css?v=20261211laboratorio">
 </head>
 <body>
 <script>
@@ -147,6 +147,7 @@
       <div class="menu-item active" onclick="navigate('dashboard')"><span class="icon">📊</span> Dashboard</div>
       <div class="menu-item" id="menu-expedientes" onclick="navigate('expedientes')"><span class="icon">📋</span> Expedientes</div>
       <div class="menu-item" id="menu-examenes-digitalizados" onclick="navigate('examenes-digitalizados')" style="display:none"><span class="icon">🔬</span> Exámenes digitalizados</div>
+      <div class="menu-item" id="menu-laboratorio" onclick="navigate('laboratorio')" style="display:none"><span class="icon">🧪</span> Exámenes de laboratorio</div>
       <div class="menu-item" id="menu-procedimientos" onclick="navigate('procedimientos')" style="display:none"><span class="icon">🩺</span> Procedimientos clínicos</div>
       <div class="menu-item" id="menu-farmacia" onclick="navigate('farmacia')" style="display:none"><span class="icon">💊</span> Farmacia</div>
       <div class="menu-section" id="menu-clinica-section">Clínica</div>
@@ -304,6 +305,7 @@
 
       <!-- EXÁMENES DIGITALIZADOS -->
       <div id="view-examenes-digitalizados" class="view"></div>
+      <div id="view-laboratorio" class="view"></div>
 
       <!-- CLIENTES (VETERINARIA) -->
       <div id="view-clientes" class="view">
@@ -486,6 +488,7 @@
           <button class="tab" onclick="switchTab('tab-notas-p',this)">📝 Notas</button>
           <button class="tab" onclick="switchTab('tab-expediente',this)">📁 Expediente</button>
           <button class="tab" onclick="switchTab('tab-examenes',this)">🔬 Exámenes digitalizados</button>
+          <button class="tab" id="tab-btn-laboratorio-p" onclick="switchTab('tab-laboratorio-p',this)" style="display:none">🧪 Laboratorio</button>
           <button class="tab" id="tab-btn-historial-dental" onclick="switchTab('tab-historial-dental',this)" style="display:none">🦷 Historia Dental</button>
           <button class="tab" id="tab-btn-odontograma" onclick="switchTab('tab-odontograma',this)" style="display:none">🗺️ Odontograma</button>
           <button class="tab" id="tab-btn-periodontograma" onclick="switchTab('tab-periodontograma',this)" style="display:none">📏 Periodontograma</button>
@@ -497,6 +500,7 @@
         <div id="tab-notas-p" style="display:none"></div>
         <div id="tab-expediente" style="display:none"></div>
         <div id="tab-examenes" style="display:none"></div>
+        <div id="tab-laboratorio-p" style="display:none"></div>
         <div id="tab-historial-dental" style="display:none"></div>
         <div id="tab-odontograma" style="display:none"></div>
         <div id="tab-periodontograma" style="display:none"></div>
@@ -1893,7 +1897,7 @@
       </div>
       <div class="form-group full">
         <label>Paciente / Cliente</label>
-        <select id="fact-paciente">
+        <select id="fact-paciente" onchange="cambiarPacienteFactura()">
           <option value="">Sin paciente específico</option>
         </select>
       </div>
@@ -3440,7 +3444,8 @@
     </div>
   </section>
 </div>
-<script src="js/app.js?v=20261210enteros" defer></script>
+<script src="js/app.js?v=20261211laboratorio" defer></script>
+<script src="js/laboratorio.js?v=20261211" defer></script>
 <script src="js/reportes-zip.js?v=20261207retencionescobros" defer></script>
 <script src="js/importar-excel.js?v=20261202fecha" defer></script>
 <script src="js/libro-diario.js?v=20261119libro" defer></script>

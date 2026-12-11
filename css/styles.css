@@ -2646,6 +2646,32 @@ body.dark .venta-estado-vencida strong{color:#FCA5A5}
 .cobro-monto{display:flex;align-items:center;gap:8px;flex-shrink:0;color:var(--text)!important}
 .cobro-retencion{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:inherit;align-items:end}
 .cobro-retencion .form-group,.cobro-retencion input{min-width:0}
+
+/* Peticiones clínicas y tomas vinculadas a cada visita. */
+.lab-cabecera,.lab-fila,.lab-acciones{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.lab-cabecera h3{font-size:17px;margin:0;color:var(--text)}
+.lab-filtros{margin:20px 0 12px}
+.lab-seccion{margin-top:14px}
+.lab-historial,.lab-muestras{padding:0;list-style:none}
+.lab-historial{margin:16px 0 0;display:grid;gap:12px}
+.lab-peticion{border:1px solid var(--border);border-radius:12px;padding:16px;min-width:0;overflow-wrap:anywhere}
+.lab-fila strong{font-size:15px}
+.lab-estado{font-size:12px;font-weight:600;background:var(--bg);color:var(--text-light);padding:4px 9px;border-radius:6px}
+.lab-con-muestra{background:var(--primary-light);color:var(--primary)}
+.lab-paciente{font-weight:600;margin-top:5px;font-size:13px}
+.lab-datos{display:flex;flex-wrap:wrap;gap:8px 22px;margin:12px 0;font-size:13px}
+.lab-datos dt,.lab-muestras time,.lab-vacio,.lab-contexto{color:var(--text-light)}
+.lab-datos dd{margin:2px 0 0;color:var(--text)}
+.lab-enlace-visita{border:0;background:none;padding:0;font:inherit;text-align:start;color:var(--primary);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+.lab-muestras{margin:10px 0;background:var(--bg);padding:4px 10px;border-radius:8px}
+.lab-muestras li{display:flex;align-items:baseline;justify-content:space-between;gap:6px 16px;flex-wrap:wrap;padding:5px 0;font-size:13px}
+.lab-muestras li+li{border-top:1px solid var(--border)}
+.lab-acciones{justify-content:flex-start}
+.lab-vacio,.lab-aviso,.lab-contexto{margin:12px 0;font-size:13px}
+.lab-aviso{color:var(--text);font-weight:600}
+#modal-laboratorio .modal{max-width:520px}
+.lab-filtros select,#modal-laboratorio select,#modal-laboratorio input{min-width:0;max-width:100%}
+@media(max-width:480px){.lab-peticion{padding:12px}.lab-datos{gap:8px 14px}.lab-cabecera h3{font-size:16px}}
 .cobro-quitar{margin:0!important;padding:4px 8px!important;line-height:1}
 #cobro-venta-monto[readonly]{background:var(--bg);color:var(--text-light);cursor:not-allowed}
 @media(max-width:600px){
