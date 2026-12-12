@@ -20,7 +20,7 @@
 <!-- Lectura local de machotes. El archivo se procesa en el navegador antes de
      guardarlo; Mammoth extrae DOCX y PDF.js se carga al elegir un PDF. -->
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js" defer></script>
-<link rel="stylesheet" href="css/styles.css?v=20261211calendario">
+<link rel="stylesheet" href="css/styles.css?v=20261212historial">
 <link rel="stylesheet" href="css/calendario.css?v=20261211">
 </head>
 <body>
@@ -3090,11 +3090,12 @@
       <div class="form-group" id="n-paciente-wrap"><label>Paciente *</label>
         <div style="position:relative">
           <input type="text" id="n-pac-txt" placeholder="Buscar paciente por nombre..." autocomplete="off"
-            oninput="filterPacSug(this.value,'n')" onfocus="filterPacSug(this.value,'n')" onblur="setTimeout(()=>hidePacSug('n'),200)">
+            oninput="setPacienteSelect('n-paciente', null, this.value); filterPacSug(this.value,'n')" onfocus="filterPacSug(this.value,'n')" onblur="setTimeout(()=>hidePacSug('n'),200)">
           <input type="hidden" id="n-paciente">
           <div id="n-pac-sug" style="display:none;position:absolute;top:100%;left:0;right:0;background:var(--card);border:1.5px solid var(--primary);border-radius:10px;z-index:300;max-height:220px;overflow-y:auto;box-shadow:0 8px 24px rgba(0,0,0,.15);margin-top:4px"></div>
         </div>
       </div>
+      <section id="n-historial" class="nota-historial full" aria-label="Historial del paciente" hidden></section>
       <div class="form-group" id="n-mascota-wrap" style="display:none"><label>Mascota *</label>
         <div style="position:relative">
           <input type="text" id="n-mas-txt" placeholder="Buscar mascota por nombre o dueño..." autocomplete="off"
@@ -3445,7 +3446,7 @@
   </section>
 </div>
 <script src="js/calendario.js?v=20261211" defer></script>
-<script src="js/app.js?v=20261211calendario" defer></script>
+<script src="js/app.js?v=20261212historial" defer></script>
 <script src="js/laboratorio.js?v=20261211" defer></script>
 <script src="js/reportes-zip.js?v=20261207retencionescobros" defer></script>
 <script src="js/importar-excel.js?v=20261202fecha" defer></script>

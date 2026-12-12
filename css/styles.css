@@ -680,6 +680,15 @@ body.dark .excel-modal p.excel-aviso{color:#FCD34D}
 .fila-buscar-accion>.btn{flex:0 1 auto}
 .form-group>*{max-width:100%}
 .form-grid.cols-1{grid-template-columns:1fr}
+#n-pac-txt{width:100%}
+.nota-historial{min-width:0;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--bg);font-size:13px;overflow-wrap:anywhere}
+.nota-historial-cabecera{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.nota-historial summary{padding:8px 0;cursor:pointer;font-weight:600}
+.nota-historial>details{margin-top:6px}
+.nota-historial p{white-space:pre-wrap;margin:6px 0;line-height:1.55}
+.nota-historial small{color:var(--text-light)}
+.nota-historial-lista{max-height:35vh;overflow:auto;padding:0 8px;border-inline-start:2px solid var(--border)}
+.nota-historial-lista details+details{border-top:1px solid var(--border)}
 @media(max-width:500px){.form-grid{grid-template-columns:1fr}}
 .form-group{display:flex;flex-direction:column;gap:6px}
 .form-group[hidden]{display:none}

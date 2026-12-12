@@ -1315,7 +1315,9 @@ async function entrarConPerfil(profile) {
   const esFarmaClinica = currentClinica?.tipo === 'farmacia';
   const defaultView = (currentUser?.key === 'farmaceutico' || esFarmaClinica) ? 'farmacia' : 'dashboard';
   const targetView = lastView && lastView !== 'paciente-detalle' ? lastView : defaultView;
-  navigate(targetView);
+  const expedienteSolicitado = consumirExpedienteDeNota();
+  if(expedienteSolicitado) navigate('paciente-detalle', expedienteSolicitado);
+  else navigate(targetView);
   toast(`Bienvenido, ${currentUser.name} 👋`, 'info');
   logActivity('login');
   iniciarInactividad();
@@ -8451,9 +8453,62 @@ function _dxBotonEditarPlantilla() {
   boton.style.display = _machoteDocNota && p?.formato === 'docx' && C.plantillasNota.some(x => String(x.id) === String(p.id)) ? '' : 'none';
 }
 
+function actualizarHistorialNota() {
+  const panel = document.getElementById('n-historial');
+  const pid = Number(document.getElementById('n-paciente').value);
+  const paciente = pid && !esVeterinaria() && C.p.find(p => p.id === pid);
+  const verNotas = hasPermiso('notas');
+  const verExpediente = hasPermiso('pacientes');
+  panel.hidden = !paciente || (!verNotas && !verExpediente);
+  if(panel.hidden) { panel.replaceChildren(); return; }
+
+  const notas = verNotas ? C.n.filter(n => n.pacienteId === pid && n.id !== editingNotaId &&
+    (n.tipo !== 'examen_visual' || modoAtencionVisual()))
+    .sort((a,b) => (b.fecha||'').localeCompare(a.fecha||'') || b.id - a.id) : [];
+  panel.innerHTML = `<div class="nota-historial-cabecera">
+    <strong>Historial del paciente</strong>
+    ${verExpediente ? '<button type="button" class="btn btn-secondary btn-sm" onclick="abrirExpedienteDeNota()" aria-label="Ver expediente completo en otra pestaña">Ver expediente completo ↗</button>' : ''}
+  </div>
+  ${verExpediente && paciente.alergias ? `<p><strong>Alergias:</strong> ${escAttr(paciente.alergias)}</p>` : ''}
+  ${verNotas ? (notas.length ? `<details open><summary>Notas anteriores (${notas.length})</summary>
+    <div class="nota-historial-lista">${notas.map(n => `<details>
+      <summary>${formatFecha(n.fecha)} · ${escAttr(n.titulo || notaTipoLabel(n.tipo))} ${notaEstadoTag(n)}</summary>
+      <small>${escAttr([notaTipoLabel(n.tipo), n.profesionalNombre].filter(Boolean).join(' · '))}</small>
+      ${_signosChipsHTML(n.signos)}
+      ${n.contenido ? `<p>${escAttr(n.contenido)}</p>` : ''}
+    </details>`).join('')}</div></details>` : '<p>Sin notas anteriores.</p>') : ''}`;
+}
+
+function abrirExpedienteDeNota() {
+  const paciente = Number(document.getElementById('n-paciente').value);
+  if(!hasPermiso('pacientes') || esVeterinaria() || !C.p.some(p => p.id === paciente)) return;
+  const ventana = window.open('about:blank', '_blank');
+  if(!ventana) { toast('Permite abrir otra pestaña para consultar el expediente.', 'warning'); return; }
+  // La pestaña hereda la sesión. Solo la nueva recibe el destino, sin datos clínicos en la URL.
+  ventana.opener = null;
+  ventana.sessionStorage.setItem('lm_expediente_de_nota', JSON.stringify({
+    paciente, clinica:currentClinicaId, usuario:currentUser.id
+  }));
+  ventana.location.replace(location.pathname);
+}
+
+function consumirExpedienteDeNota() {
+  const clave = 'lm_expediente_de_nota';
+  const guardado = sessionStorage.getItem(clave);
+  if(!guardado) return null;
+  sessionStorage.removeItem(clave);
+  let destino;
+  try { destino = JSON.parse(guardado); } catch { return null; }
+  if(destino?.usuario === currentUser.id && destino.clinica === currentClinicaId &&
+    hasPermiso('pacientes') && !esVeterinaria() && C.p.some(p => p.id === destino.paciente)) return destino.paciente;
+  toast('El expediente ya no está disponible en esta sesión.', 'warning');
+  return null;
+}
+
 function _reiniciarFormularioNota(){
   currentNotaCitaId=null;
   fillSelect('n-paciente');
+  actualizarHistorialNota();
   const tipo=document.getElementById('n-tipo');
   tipo.querySelectorAll('.nota-tipo-historico').forEach(option=>option.remove());
   tipo.disabled=false;
@@ -11206,12 +11261,16 @@ function filterPacSug(q, prefix) {
 }
 
 function selectPac(prefix, pid, nombre) {
+  if(prefix === 'n') {
+    setPacienteSelect('n-paciente', pid);
+    hidePacSug(prefix);
+    return;
+  }
   const hiddenEl = document.getElementById(prefix+'-paciente');
   const txtEl = document.getElementById(prefix+'-pac-txt');
   if(hiddenEl) hiddenEl.value = pid;
   if(txtEl) txtEl.value = nombre;
   hidePacSug(prefix);
-  if(prefix === 'n') _dxAutollenarNota();
 }
 
 function hidePacSug(prefix) {
@@ -11219,14 +11278,17 @@ function hidePacSug(prefix) {
   if(sug) sug.style.display = 'none';
 }
 
-function setPacienteSelect(sid, pid) {
+function setPacienteSelect(sid, pid, busqueda = '') {
   const prefix = sid.split('-')[0];
-  const p = C.p.find(x => x.id === pid);
+  const p = C.p.find(x => x.id === Number(pid));
   const hiddenEl = document.getElementById(sid);
   const txtEl = document.getElementById(prefix+'-pac-txt');
-  if(hiddenEl) hiddenEl.value = pid || '';
-  if(txtEl) txtEl.value = p ? p.nombre+' '+p.apellidos : '';
-  if(prefix === 'n') _dxAutollenarNota();
+  if(hiddenEl) hiddenEl.value = p?.id || '';
+  if(txtEl) txtEl.value = p ? p.nombre+' '+p.apellidos : busqueda;
+  if(prefix === 'n') {
+    actualizarHistorialNota();
+    _dxAutollenarNota();
+  }
 }
 function openModalOverlay(id){
   const el = document.getElementById(id);
