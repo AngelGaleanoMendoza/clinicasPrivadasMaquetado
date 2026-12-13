@@ -22,6 +22,7 @@ const preambulo=`
   const renderSelectorClinicaSA=()=>{};
   const closeModal=id=>document.getElementById(id)?.classList.remove('open');
   const hoy=()=>'2026-11-13';
+  const puedeUsarOrdenes=()=>false, puedeUsarLaboratorio=()=>false;
   const _exigeClinica=()=>true; const setLoading=()=>{};
   const _sujetoCita=()=>({titulo:'Paciente Demo'});
   window.__nav=[]; const navigate=v=>__nav.push({vista:v,tab:contTab});

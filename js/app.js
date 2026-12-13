@@ -8,7 +8,7 @@ const sb = supabase.createClient(SURL, SKEY, {
 // ════════════════════ PERMISOS ════════════════════
 const ALL_PERMISOS = [
   { id:'pacientes',    label:'Pacientes',          icon:'👥' },
-  { id:'examenes',     label:'Exámenes digitaliz.',icon:'🔬' },
+  { id:'examenes',     label:'Exámenes y laboratorio',icon:'🔬' },
   { id:'citas',        label:'Citas',               icon:'📅' },
   { id:'agendas',      label:'Agendas',             icon:'🗓️' },
   { id:'medicaciones', label:'Recetas / Medicac.',  icon:'💊' },
@@ -53,10 +53,14 @@ const MODULOS_EMPRESA = ['inventario','finanzas','contabilidad','estadisticas','
 // clientes, cobros, lotes); en una clínica solo lo ve quien lo tenga marcado,
 // en versión reducida: resultados, balance y reportes con Finanzas e Inventario.
 const ROLES_EMPRESA = ['admin_empresa'];
-const VISTAS_CLINICAS = ['pacientes','expedientes','paciente-detalle','examenes-digitalizados','citas','agendas',
+const VISTAS_CLINICAS = ['pacientes','expedientes','paciente-detalle','examenes-digitalizados','laboratorio','citas','agendas',
   'medicaciones','notas','ordenes','atendidos','procedimientos','procedimientos-oftalmo','farmacia','clientes','mascotas',
   'mascota-detalle','hospitalizacion'];
 function esEmpresaMedica(clinica = currentClinica) { return clinica?.tipo === 'empresa_medica'; }
+function esClinicaLaboratorio() {
+  return !!currentClinica && !['empresa_medica','farmacia','veterinaria'].includes(currentClinica.tipo);
+}
+function puedeUsarLaboratorio() { return esClinicaLaboratorio() && hasPermiso('examenes'); }
 
 // Solo presentación: los permisos, filtros de datos y cálculos siguen usando
 // el rol y el establecimiento reales, nunca estas etiquetas.
@@ -243,7 +247,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
 // ════════════════════ CACHE LOCAL ════════════════════
 // cli/mas/expMas/vac/desp/hosp son las tablas veterinarias; quedan vacías en clínicas humanas
-const C = { p:[], c:[], m:[], n:[], catExamenes:[], ordenes:[], plantillasNota:[], e:[], historial:[], prof:[], inv:[], mov:[], fin:[], fact:[], factItems:[], reparto:[], procClin:[], hd:[], odo:[], perio:[], cli:[], mas:[], expMas:[], vac:[], desp:[], hosp:[], prov:[], comp:[], cliCom:[], ventas:[], lotes:[] };
+const C = { p:[], c:[], m:[], n:[], catExamenes:[], ordenes:[], plantillasNota:[], e:[], historial:[], prof:[], inv:[], mov:[], fin:[], fact:[], factItems:[], reparto:[], procClin:[], hd:[], odo:[], perio:[], cli:[], mas:[], expMas:[], vac:[], desp:[], hosp:[], prov:[], comp:[], cliCom:[], ventas:[], lotes:[], labSolicitudes:[], labMuestras:[] };
 let currentClinicaId = null;
 let currentClinica   = null;
 
@@ -326,12 +330,15 @@ function _exigeClinica() {
 // se los mostraría como propios. Son historiales médicos de otra clínica.
 function _vaciarCache() {
   Object.keys(C).forEach(k => { C[k].length = 0; });
+  laboratorioLoadError = null;
+  if(typeof limpiarLaboratorio === 'function') limpiarLaboratorio();
   currentClinica = null;
   // La carga del reporte de productividad que siga en curso ya no es de nadie.
   _pmInvalidar();
   _lumiOlvidar();
 }
 let procClinLoadError = null;
+let laboratorioLoadError = null;
 
 // Columnas de profiles que el cliente puede recibir. La tabla tiene además una
 // columna `password` heredada del login antiguo: NUNCA debe viajar al navegador,
@@ -478,7 +485,7 @@ const fromOdo  = r => ({ id:r.id, pacienteId:r.paciente_id, dientes:r.dientes||{
 const fromPerio= r => ({ id:r.id, pacienteId:r.paciente_id, datos:r.datos||{}, observaciones:r.observaciones||'' });
 
 const fromFact    = r => ({ id:r.id, numero:r.numero, pacienteId:r.paciente_id, pacienteNombre:r.paciente_nombre||'Consumidor Final', fecha:r.fecha, estado:r.estado||'pendiente', subtotal:Number(r.subtotal||0), impuestoPct:Number(r.impuesto_pct||0), impuesto:Number(r.impuesto||0), total:Number(r.total||0), notas:r.notas||null, citaId:r.cita_id||null });
-const fromFactItem= r => ({ id:r.id, facturaId:r.factura_id, descripcion:r.descripcion, tipo:r.tipo||'servicio', cantidad:Number(r.cantidad||1), precioUnitario:Number(r.precio_unitario||0), subtotal:Number(r.subtotal||0), inventarioId:r.inventario_id||null, porcentajeClinica:r.porcentaje_clinica!=null?Number(r.porcentaje_clinica):null, montoClinica:r.monto_clinica!=null?Number(r.monto_clinica):null });
+const fromFactItem= r => ({ id:r.id, facturaId:r.factura_id, descripcion:r.descripcion, tipo:r.tipo||'servicio', cantidad:Number(r.cantidad||1), precioUnitario:Number(r.precio_unitario||0), subtotal:Number(r.subtotal||0), inventarioId:r.inventario_id||null, laboratorioSolicitudId:r.laboratorio_solicitud_id||null, porcentajeClinica:r.porcentaje_clinica!=null?Number(r.porcentaje_clinica):null, montoClinica:r.monto_clinica!=null?Number(r.monto_clinica):null });
 const fromReparto = r => ({ tipo:r.tipo, porcentaje:Number(r.porcentaje_clinica), actualizadoPor:r.actualizado_por||'', actualizadoEn:r.actualizado_en||null });
 // Veterinaria: el cliente es el dueño y la mascota es el paciente
 const fromCli = r => ({ id:r.id, nombre:r.nombre, apellidos:r.apellidos||'', identificacion:r.identificacion, telefono:r.telefono, telefonoAlt:r.telefono_alt, email:r.email, direccion:r.direccion, notas:r.notas, estado:r.estado||'activo', fechaRegistro:r.fecha_registro });
@@ -512,11 +519,15 @@ async function consultarPaginas(consulta) {
 async function loadAll() {
   if(!currentClinicaId) { setDbStatus(true); setLoading(false); return; }
   const clinicaCarga = currentClinicaId;
+  const usuarioCarga = currentUser?.id;
   setLoading(true);
   try {
-    const [rp,rc,rm,rn,re,rhist,rpf,ri,rmov,rfin,rfact,rplantillas,rreparto] = await Promise.all([
-      sb.from('pacientes').select('*').eq('clinica_id', currentClinicaId).order('id'),
-      sb.from('citas').select('*').eq('clinica_id', currentClinicaId).order('id'),
+    const verMuestras = puedeUsarLaboratorio();
+    const verPeticiones = verMuestras || (esClinicaLaboratorio() && hasPermiso('finanzas'));
+    const filasClinica = tabla => consultarPaginas(() => sb.from(tabla).select('*').eq('clinica_id', clinicaCarga).order('id'));
+    const [rp,rc,rm,rn,re,rhist,rpf,ri,rmov,rfin,rfact,rplantillas,rreparto,rsol,rmuestras] = await Promise.all([
+      filasClinica('pacientes'),
+      filasClinica('citas'),
       sb.from('medicaciones').select('*').eq('clinica_id', currentClinicaId).order('id'),
       sb.from('notas').select('*').eq('clinica_id', currentClinicaId).order('id'),
       sb.from('expediente').select('*').eq('clinica_id', currentClinicaId).order('id'),
@@ -525,17 +536,22 @@ async function loadAll() {
       consultarPaginas(() => sb.from('inventario').select('*').eq('clinica_id', clinicaCarga).order('nombre').order('id')),
       consultarPaginas(() => sb.from('inventario_movimientos').select('*').eq('clinica_id', clinicaCarga).order('fecha', {ascending:false}).order('id',{ascending:false})),
       consultarPaginas(() => sb.from('finanzas').select('*').eq('clinica_id', clinicaCarga).order('fecha', {ascending:false}).order('id',{ascending:false})),
-      sb.from('facturas').select('*, factura_items(*)').eq('clinica_id', currentClinicaId).order('fecha', {ascending:false}).limit(500),
+      consultarPaginas(() => sb.from('facturas').select('*, factura_items(*)').eq('clinica_id', clinicaCarga).order('fecha', {ascending:false}).order('id', {ascending:false})),
       sb.from('plantillas_notas').select('id,nombre,tipo_nota,contenido_modelo,campos,archivo_nombre,archivo_url,activa').eq('clinica_id', currentClinicaId).eq('activa',true).order('nombre'),
-      sb.from('reparto_servicios').select('*').eq('clinica_id', currentClinicaId)
+      sb.from('reparto_servicios').select('*').eq('clinica_id', currentClinicaId),
+      verPeticiones ? filasClinica('laboratorio_solicitudes') : null,
+      verMuestras ? filasClinica('laboratorio_muestras') : null
     ]);
-    if(clinicaCarga !== currentClinicaId) return;
+    if(clinicaCarga !== currentClinicaId || usuarioCarga !== currentUser?.id) return;
     if(rp.error) throw rp.error;
     if(rc.error) throw rc.error;
     if(rm.error) throw rm.error;
     if(rn.error) throw rn.error;
     C.p = (rp.data||[]).map(fromP);
     C.c = (rc.data||[]).map(fromC);
+    C.labSolicitudes = rsol?.data || [];
+    C.labMuestras = rmuestras?.data || [];
+    laboratorioLoadError = rsol?.error || rmuestras?.error || null;
     C.m = (rm.data||[]).map(fromM);
     C.n = (rn.data||[]).map(fromN);
     // La app puede desplegarse antes que la migración: las notas libres siguen
@@ -557,7 +573,7 @@ async function loadAll() {
     C.mov = rmov.error ? [] : (rmov.data||[]).map(fromMov);
     C.fin = rfin.error ? [] : (rfin.data||[]).map(fromFin);
     const rawFact = rfact.error ? [] : (rfact.data||[]);
-    _topeDatos = { fin: !!rfin.error, mov: !!rmov.error, fact: rawFact.length >= 500 };
+    _topeDatos = { fin: !!rfin.error, mov: !!rmov.error, fact: !!rfact.error };
     C.fact = rawFact.map(r => fromFact(r));
     C.factItems = rawFact.flatMap(r => (r.factura_items||[]).map(fromFactItem));
     // Sin migracion_balance_reparto.sql la tabla no existe: el balance lo avisa
@@ -1303,7 +1319,9 @@ async function entrarConPerfil(profile) {
   const esFarmaClinica = currentClinica?.tipo === 'farmacia';
   const defaultView = (currentUser?.key === 'farmaceutico' || esFarmaClinica) ? 'farmacia' : 'dashboard';
   const targetView = lastView && lastView !== 'paciente-detalle' ? lastView : defaultView;
-  navigate(targetView);
+  const expedienteSolicitado = consumirExpedienteDeNota();
+  if(expedienteSolicitado) navigate('paciente-detalle', expedienteSolicitado);
+  else navigate(targetView);
   toast(`Bienvenido, ${currentUser.name} 👋`, 'info');
   logActivity('login');
   iniciarInactividad();
@@ -2656,6 +2674,7 @@ async function navigate(view, patientId) {
   const titles={dashboard:'Dashboard',expedientes:'Expedientes Clínicos','examenes-digitalizados':'Exámenes digitalizados',pacientes:'Pacientes',citas:'Citas',agendas:'Agendas',medicaciones:'Medicaciones',notas:'Notas Clínicas',atendidos:'Atendidos por Día',estadisticas:'Estadísticas',configuracion:'Configuración Clínica',exportar:'Exportar / Enviar','paciente-detalle':'Expediente del Paciente',admin:'Administración',inventario:'Inventario',finanzas:'Finanzas',contabilidad:'Contabilidad',procedimientos:'Procedimientos clínicos','procedimientos-oftalmo':'Procedimientos clínicos',farmacia:'Farmacia',clientes:'Clientes',mascotas:'Mascotas','mascota-detalle':'Ficha de la Mascota',hospitalizacion:'Hospitalización'};
   titles['libro-contable']='Libro contable';
   titles.ordenes='Órdenes médicas';
+  titles.laboratorio='Exámenes de laboratorio';
   document.getElementById('page-title').textContent = view==='configuracion'
     ? _textoEstablecimiento(titles[view]) : (titles[view]||view);
   currentView=view;
@@ -2679,6 +2698,7 @@ async function navigate(view, patientId) {
     navigate('dashboard'); return;
   }
   // Guards por permiso
+  if(view==='laboratorio' && !puedeUsarLaboratorio()) { _sinPermiso('Exámenes y laboratorio'); return; }
   if(['contabilidad','libro-contable'].includes(view) && !hasPermiso('contabilidad')) { _sinPermiso('Contabilidad'); return; }
   if(view==='finanzas'     && !hasPermiso('finanzas'))     { _sinPermiso('Finanzas'); return; }
   if(view==='inventario'   && !hasPermiso('inventario'))   { _sinPermiso('Inventario'); return; }
@@ -2744,6 +2764,7 @@ function renderView(v) {
     case 'libro-contable': void LibroContable.abrir(); break;
     case 'expedientes': renderExpedientes(); break;
     case 'examenes-digitalizados': renderModuloExamenes(); break;
+    case 'laboratorio': renderLaboratorio(); break;
     case 'pacientes': renderPacientes(); break;
     case 'citas': renderCitas(); break;
     case 'agendas': renderAgendas(); break;
@@ -2785,34 +2806,49 @@ function updateBadges() {
 // renderAgendaCalendar eran copias casi literales y ya se habían
 // desincronizado (una contaba las citas canceladas y la otra no).
 const CAL_MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
-const CAL_DOW   = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
+const CAL_DOW   = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
+
+function _fechaCitaHTML(fecha) {
+  const [anio,mes,dia] = fecha.split('-');
+  const etiqueta = CAL_MESES[Number(mes)-1]?.slice(0,3) || '';
+  return `<time class="cita-fecha" datetime="${escAttr(fecha)}"><b>${escAttr(dia)}</b><span>${etiqueta} ${escAttr(anio)}</span></time>`;
+}
+
+function _navFechaAgenda(valor, escala, onNav, onFecha) {
+  const mensual = escala === 'mes';
+  const unidad = escala === 'semana' ? 'Semana' : mensual ? 'Mes' : 'Día';
+  const campo = mensual ? 'month' : 'date';
+  const valorCampo = mensual ? valor.slice(0,7) : valor;
+  return `<div class="cal-nav agenda-nav-fecha">
+    <input type="${campo}" required aria-label="${mensual ? 'Mes' : 'Fecha'} de la agenda" value="${valorCampo}" onchange="if(this.value) ${onFecha}">
+    <div class="cal-nav-btns">
+      <button type="button" class="btn-ghost" aria-label="${unidad} anterior" onclick="${onNav(-1)}">‹</button>
+      <button type="button" class="btn-ghost" onclick="${onNav(0)}">Hoy</button>
+      <button type="button" class="btn-ghost" aria-label="${unidad} siguiente" onclick="${onNav(1)}">›</button>
+    </div>
+  </div>`;
+}
 
 // Devuelve string y no toca el DOM, para poder componerlo desde cualquier vista.
-function _calMesHTML({ ancla, seleccionada, conteo, onNav, onDay }) {
+function _calMesHTML({ ancla, seleccionada, conteo, onNav, onMes, onDay }) {
   const d = new Date(ancla+'T12:00:00'), year = d.getFullYear(), month = d.getMonth();
   const today2 = hoy();
-  const first = new Date(year,month,1).getDay(), days = new Date(year,month+1,0).getDate();
-  let html = `<div class="cal-nav">
-    <div class="cal-nav-btns">
-      <button class="btn-ghost" onclick="${onNav(-1)}">‹</button>
-      <button class="btn-ghost" onclick="${onNav(0)}" style="font-size:11px;padding:5px 8px">Hoy</button>
-      <button class="btn-ghost" onclick="${onNav(1)}">›</button>
-    </div>
-    <h4>${CAL_MESES[month]} <span style="color:var(--text-light);font-weight:500">${year}</span></h4>
-  </div>
-  <div class="cal-grid">`;
-  CAL_DOW.forEach((dw,i) => html += `<div class="cal-dow${i===0||i===6?' weekend-dow':''}">${dw}</div>`);
-  for(let i=0;i<first;i++) html += `<div class="cal-day empty"></div>`;
-  for(let i=1;i<=days;i++){
-    const ds = `${year}-${String(month+1).padStart(2,'0')}-${String(i).padStart(2,'0')}`;
-    const dow2 = new Date(ds+'T12:00:00').getDay();
-    const isToday = ds===today2, isSel = ds===seleccionada && !isToday;
+  const {dias,desfase} = CalendarioLumea.mes(year,month);
+  let html = _navFechaAgenda(ancla, 'mes', onNav, onMes) + '<div class="cal-grid">';
+  CAL_DOW.forEach((dw,i) => html += `<div class="cal-dow${i>=5?' weekend-dow':''}">${dw}</div>`);
+  for(let i=0;i<desfase;i++) html += '<div class="cal-day empty" aria-hidden="true"></div>';
+  for(let i=1;i<=dias;i++){
+    const ds = `${ancla.slice(0,7)}-${String(i).padStart(2,'0')}`;
+    const isToday = ds===today2, isSel = ds===seleccionada;
     const cnt = conteo[ds]||0;
-    const isWeekend = dow2===0||dow2===6;
-    const cls = ['cal-day',isToday?'today':isSel?'selected':'',cnt?'has-event':'',isWeekend&&!isToday&&!isSel?'weekend':''].filter(Boolean).join(' ');
-    const click = onDay ? `onclick="${onDay(ds)}"` : '';
-    const dots = cnt ? `<div class="cal-dots">${Array.from({length:Math.min(cnt,3)},()=>`<div class="cal-dot-pip"></div>`).join('')}</div>` : `<div style="height:5px"></div>`;
-    html += `<div class="${cls}" ${click} title="${cnt?cnt+' cita'+(cnt>1?'s':''):''}"><span>${i}</span>${dots}</div>`;
+    const isWeekend = (desfase+i-1)%7>=5;
+    const cls = ['cal-day',isToday?'today':'',isSel?'selected':'',cnt?'has-event':'',isWeekend&&!isToday&&!isSel?'weekend':''].filter(Boolean).join(' ');
+    const etiqueta = `${i} de ${CAL_MESES[month]} de ${year}${cnt ? ', '+cnt+(cnt===1?' cita':' citas') : ''}`;
+    const dots = `<span class="cal-dots" aria-hidden="true">${'<i class="cal-dot-pip"></i>'.repeat(Math.min(cnt,3))}</span>`;
+    const dia = `<span>${i}</span>${dots}`;
+    html += onDay
+      ? `<button type="button" class="${cls}" data-fecha="${ds}" aria-label="${etiqueta}" aria-pressed="${ds===seleccionada}" ${isToday?'aria-current="date"':''} onclick="${onDay(ds)}">${dia}</button>`
+      : `<span class="${cls}" title="${etiqueta}">${dia}</span>`;
   }
   return html + '</div>';
 }
@@ -2832,7 +2868,8 @@ function renderCalendar(containerId, interactive) {
     seleccionada: selCalDate,
     conteo: _conteoCitas(),
     onNav: dir => `calNav(${dir},'${containerId}',${interactive?1:0})`,
-    onDay: interactive ? (ds => `selectCalDay('${ds}','${containerId}')`) : null
+    onMes: `calNav(0,'${containerId}',${interactive?1:0},this.value)`,
+    onDay: interactive || hasPermiso('citas') ? (ds => `selectCalDay('${ds}','${containerId}')`) : null
   });
 }
 
@@ -2851,18 +2888,32 @@ function _mismoDiaOtroMes(fecha, dir) {
   const d = new Date(fecha+'T12:00:00'), dia = d.getDate();
   d.setDate(1);
   d.setMonth(d.getMonth()+dir);
-  d.setDate(Math.min(dia, new Date(d.getFullYear(), d.getMonth()+1, 0).getDate()));
-  return fechaLocal(d);
+  if(d.getFullYear()<1 || d.getFullYear()>9999) return fecha;
+  const ultimo = new Date(d);
+  ultimo.setMonth(ultimo.getMonth()+1,0);
+  d.setDate(Math.min(dia, ultimo.getDate()));
+  return fechaLocal(d).padStart(10,'0');
 }
-function calNav(dir,c,inter){
-  if(dir===0) selCalDate=hoy();
-  else selCalDate=_mismoDiaOtroMes(selCalDate, dir);
+function _navegarMes(fecha, dir, mes) {
+  if(!mes) return dir===0 ? hoy() : _mismoDiaOtroMes(fecha,dir);
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) return fecha;
+  const [anio,numeroMes] = mes.split('-').map(Number);
+  const [anioActual,mesActual] = fecha.split('-').map(Number);
+  return _mismoDiaOtroMes(fecha,(anio-anioActual)*12+numeroMes-mesActual);
+}
+function calNav(dir,c,inter,mes){
+  selCalDate=_navegarMes(selCalDate,dir,mes);
   renderCalendar(c,inter);
   if(inter) renderCalDayCitas(selCalDate);
 }
 
 function selectCalDay(date,container){
   selCalDate=date;
+  if(container==='dashboard-cal') {
+    citasTab='calendario';
+    navigate('citas');
+    return;
+  }
   renderCalendar(container,true);
   if(container==='citas-cal') renderCalDayCitas(date);
 }
@@ -2903,6 +2954,7 @@ function renderNavQuickGrid(cv) {
     { view:'hospitalizacion', icon:'🏥', label:'Hospital.',  show: esVet && hasPermiso('pacientes') },
     { view:'pacientes',    icon:'👥', label:'Pacientes',    show: !esVet && hasPermiso('pacientes') },
     { view:'examenes-digitalizados', icon:'🔬', label:'Exámenes', show: !esVet && hasPermiso('examenes') },
+    { view:'laboratorio', icon:'🧪', label:'Laboratorio', show: puedeUsarLaboratorio() },
     { view:'citas',        icon:'📅', label:'Citas',        show: hasPermiso('citas') },
     { view:'agendas',      icon:'🗓️', label:'Agendas',      show: hasPermiso('agendas') },
     { view:'medicaciones', icon:'💊', label:'Recetas',      show: hasPermiso('medicaciones') },
@@ -3746,19 +3798,13 @@ function openModalPaciente(id){
     }
   }
   openModalOverlay('modal-paciente');
-  setTimeout(initDatePickers, 50);
 }
 
-// Escribe la fecha de nacimiento en el input y mantiene sincronizado flatpickr,
-// que ignora los cambios hechos directamente sobre .value una vez inicializado.
 function _setFechaNacInput(val) {
   const el = document.getElementById('p-fechanac');
   if(!el) return;
   el.value = val || '';
-  if(el._flatpickr) {
-    if(val) el._flatpickr.setDate(val, false);
-    else    el._flatpickr.clear();
-  }
+  el.max = hoy();
   actualizarEdadCalculada();
 }
 
@@ -3945,13 +3991,8 @@ function renderDetalleP(pid){
     <div class="card-header"><h3>📅 Citas</h3><button class="btn btn-primary btn-sm" onclick="openModalCitaP(${p.id})">+ Nueva</button></div>
     ${citas.length?`<div>${citas.sort((a,b)=>b.fecha.localeCompare(a.fecha)).map(c=>{
       const esComp=c.estado==='completada', esCanc=c.estado==='cancelada';
-      const MESES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
-      const [,mm,dd]=c.fecha.split('-');
       return `<div class="cita-item ${escAttr(c.estado)}" style="gap:10px;flex-wrap:wrap">
-        <div style="width:38px;flex-shrink:0;text-align:center;background:var(--primary-light);border-radius:8px;padding:5px 2px">
-          <div style="font-size:13px;font-weight:800;color:var(--primary);line-height:1">${dd}</div>
-          <div style="font-size:10px;color:var(--primary);text-transform:uppercase;font-weight:600">${MESES[parseInt(mm)-1]}</div>
-        </div>
+        ${_fechaCitaHTML(c.fecha)}
         <div style="flex:1;min-width:0">
           <div class="cita-paciente">${c.hora} · ${escAttr(c.motivo)}</div>
           ${c.tipo?`<div class="cita-motivo"><span class="tag tag-cyan" style="font-size:10px">${escAttr(c.tipo)}</span></div>`:''}
@@ -3977,6 +4018,7 @@ function renderDetalleP(pid){
   // Las áreas especializadas dependen de la especialidad activa. Un
   // superadministrador no debe convertir un expediente general en dental.
   const esOdonto = modoOdontologia();
+  document.getElementById('tab-btn-laboratorio-p').style.display = puedeUsarLaboratorio() ? '' : 'none';
   ['tab-btn-historial-dental','tab-btn-odontograma','tab-btn-periodontograma']
     .forEach(id => { const el=document.getElementById(id); if(el) el.style.display = esOdonto ? '' : 'none'; });
   if(esOdonto) {
@@ -4277,7 +4319,20 @@ function imprimirExpedienteCompleto(pid) {
       Lumea Med — Sistema de Gestión Privada | lumeamed.net · ${new Date().toLocaleDateString('es-ES',{day:'2-digit',month:'long',year:'numeric'})}
     </div>`;
 
-  const body = cabecera + secPaciente + secExp + secExamen + secProcClin + secCitas + secMeds + secNotas + pie;
+  let secLab = '';
+  if(puedeUsarLaboratorio()) {
+    const solicitudes = C.labSolicitudes.filter(s=>s.paciente_id===pid);
+    if(laboratorioLoadError) {
+      secLab = sec('🧪','Exámenes de laboratorio','#0f766e') + '<p>No se pudo cargar el historial completo de laboratorio.</p>';
+    } else if(solicitudes.length) {
+      const registros = _resumenLaboratorioPDF(_agruparMuestrasLaboratorio(solicitudes,C.labMuestras),citas);
+      secLab = sec('🧪','Exámenes de laboratorio','#0f766e') + registros.map(r=>tbl(
+        row('Visita',escAttr(r.visita)) + row('Petición',formatFecha(r.fecha_solicitud)) +
+        row('Examen',escAttr(r.examen)) + row('Muestras',escAttr(r.muestras).replaceAll('\n','<br>'))
+      )).join('<br>');
+    }
+  }
+  const body = cabecera + secPaciente + secExp + secExamen + secLab + secProcClin + secCitas + secMeds + secNotas + pie;
   pdfAbrir(`Expediente — ${p.nombre} ${p.apellidos}`, body, {orientation:'portrait'});
 }
 
@@ -4293,8 +4348,12 @@ function _verPestanaActiva(tab){
 }
 
 function switchTab(tabId, btn){
+  if(tabId==='tab-laboratorio-p') {
+    if(!puedeUsarLaboratorio() || !currentPatientId) return;
+    document.getElementById(tabId).innerHTML = htmlLaboratorioPaciente(currentPatientId);
+  }
   if(tabId==='tab-examenes' && currentPatientId) renderExamenes(currentPatientId);
-  ['tab-info','tab-citas-p','tab-meds-p','tab-notas-p','tab-expediente','tab-examenes','tab-historial-dental','tab-odontograma','tab-periodontograma','tab-proc-oft-p'].forEach(id=>{ const e=document.getElementById(id); if(e) e.style.display='none'; });
+  ['tab-info','tab-citas-p','tab-meds-p','tab-notas-p','tab-expediente','tab-examenes','tab-laboratorio-p','tab-historial-dental','tab-odontograma','tab-periodontograma','tab-proc-oft-p'].forEach(id=>{ const e=document.getElementById(id); if(e) e.style.display='none'; });
   document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
   document.getElementById(tabId).style.display='block';
   if(btn){ btn.classList.add('active'); _verPestanaActiva(btn); }
@@ -4353,7 +4412,6 @@ function filtrarTablaCitas(q) {
 
 // ── CITAS TABS ──
 let citasTab = 'calendario';
-let citasTabFecha = '';
 
 function switchCitasTab(tab) {
   citasTab = tab;
@@ -4368,7 +4426,10 @@ function switchCitasTab(tab) {
   vis('citas-tab-semana',       tab==='semana');
   vis('citas-tab-dia',          tab==='dia');
 
-  if(tab==='fecha'){ if(citasTabFecha) renderCitasParaFecha(citasTabFecha); }
+  if(tab==='fecha'){
+    document.getElementById('citas-fecha-personalizada').value = selCalDate;
+    renderCitasFechaPersonalizada(selCalDate);
+  }
   else if(tab==='calendario'){ renderCalendar('citas-cal',true); renderCalDayCitas(selCalDate); }
   else if(tab==='semana'){ renderVistaSemana(); }
   else if(tab==='dia'){ renderVistaDia(); }
@@ -4406,9 +4467,14 @@ function renderCitasParaFecha(fecha) {
 }
 
 function renderCitasFechaPersonalizada(fecha) {
-  citasTabFecha = fecha;
   const cnt = document.getElementById('citas-fecha-count');
-  if(cnt) cnt.textContent = '';
+  if(!fecha) {
+    document.getElementById('lista-citas-tab').replaceChildren();
+    document.getElementById('citas-tab-empty').style.display='none';
+    if(cnt) cnt.textContent='';
+    return;
+  }
+  selCalDate = fecha;
   renderCitasParaFecha(fecha);
   const n = C.c.filter(c=>c.fecha===fecha).length;
   if(cnt) cnt.textContent = n ? `${n} cita${n>1?'s':''}` : 'Sin citas';
@@ -4423,17 +4489,12 @@ function renderCitas(){
   const empty  = document.getElementById('citas-empty');
   if(!C.c.length){ if(listaH) listaH.innerHTML=''; if(empty) empty.style.display='block'; return; }
   if(empty) empty.style.display='none';
-  const MESES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
   if(listaH) listaH.innerHTML = [...C.c].sort((a,b)=>b.fecha.localeCompare(a.fecha)||a.hora.localeCompare(b.hora)).map(c=>{
     const p = _sujetoCita(c);
     const esComp = c.estado==='completada';
-    const [,mm,dd] = c.fecha.split('-');
     const search = ((p?p.titulo:'')+' '+c.motivo+' '+c.fecha).toLowerCase();
     return `<div class="cita-historial-item" data-search="${escAttr(search)}" style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border)">
-      <div style="width:36px;flex-shrink:0;text-align:center;background:var(--primary-light);border-radius:8px;padding:5px 2px">
-        <div style="font-size:13px;font-weight:800;color:var(--primary);line-height:1">${dd}</div>
-        <div style="font-size:10px;color:var(--primary);text-transform:uppercase;font-weight:600">${MESES[parseInt(mm)-1]}</div>
-      </div>
+      ${_fechaCitaHTML(c.fecha)}
       <div class="patient-avatar" style="background:${colAvatar(c.pacienteId||0)};width:32px;height:32px;font-size:11px;flex-shrink:0">${p?p.iniciales:'?'}</div>
       <div style="flex:1;min-width:0">
         <div style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p?escAttr(p.titulo):'Desconocido'}</div>
@@ -4653,11 +4714,7 @@ const _esEmergencia = tipo => tipo === 'emergencia' || tipo === 'urgencia';
 
 function _getMinHoraHoy() {
   const now = new Date();
-  let h = now.getHours(), m = now.getMinutes();
-  if(m === 0) { /* exact hour */ }
-  else if(m <= 30) { m = 30; }
-  else { m = 0; h += 1; }
-  return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
+  return _hhmm(now.getHours()*60+now.getMinutes());
 }
 
 function fillHoraSelect(selectedValue, minHora = null, opts = {}) {
@@ -4666,6 +4723,13 @@ function fillHoraSelect(selectedValue, minHora = null, opts = {}) {
   const { medicoId = null, fecha = null, duracion = 30, excluirId = null } = opts;
   const dia = fecha || document.getElementById('c-fecha')?.value || hoy();
   const slots = _slotsDelDia(medicoId, dia);
+  // Una cita histórica conserva su hora original aunque después cambiara la jornada.
+  const cita = excluirId && C.c.find(c=>c.id===excluirId);
+  if(cita && cita.fecha===dia && (cita.medicoId||null)===(medicoId||null) &&
+     cita.hora===selectedValue && !slots.includes(cita.hora)) {
+    slots.push(cita.hora);
+    slots.sort();
+  }
   sel.innerHTML = '<option value="">Seleccionar hora...</option>';
   if(!slots.length) {
     sel.innerHTML = '<option value="">No atiende este día</option>';
@@ -4720,7 +4784,7 @@ function formatHora12(h24) {
   return `${h12}:${m} ${period}`;
 }
 
-function openModalCita(id){
+function openModalCita(id, fechaInicial){
   const isMedico = ['medico','optometrista','oftalmologo','dermatologo'].includes(currentUser?.key);
   const esVet = esVeterinaria();
   editingCitaId=id||null;
@@ -4731,9 +4795,11 @@ function openModalCita(id){
   // igual, en vez de quedar «Sin asignar» y perderse al guardar.
   fillMedicoSelect('c-medico', id ? C.c.find(x => x.id === id)?.medicoId : undefined);
   const fechaEl = document.getElementById('c-fecha');
-  fechaEl.value = hoy();
-  fechaEl.min   = hoy();
-  if(fechaEl._flatpickr) { fechaEl._flatpickr.set('minDate', 'today'); fechaEl._flatpickr.setDate(hoy(), false); }
+  const fechaHoy = hoy();
+  const preferida = fechaInicial || (currentView==='citas' || currentView==='dashboard' ? selCalDate : fechaHoy);
+  fechaEl.min = id ? '' : fechaHoy;
+  fechaEl.value = preferida >= fechaHoy ? preferida : fechaHoy;
+  document.getElementById('c-hora').value = '';
   ['motivo','notas'].forEach(f=>document.getElementById('c-'+f).value='');
   dxElegidos=[]; renderDxElegidos(); ocultarSugerenciasDx();
   document.getElementById('c-estado').value='pendiente';
@@ -4793,10 +4859,8 @@ function openModalCita(id){
         toast('Solo puedes editar citas asignadas a ti','error');
         return;
       }
-      if(fechaEl._flatpickr) fechaEl._flatpickr.set('minDate', null);
       if(esVet) setMascotaSelect(c.mascotaId); else setPacienteSelect('c-paciente', c.pacienteId);
       fechaEl.value=c.fecha;
-      if(fechaEl._flatpickr) fechaEl._flatpickr.setDate(c.fecha, false);
       document.getElementById('c-duracion').value=c.duracionMin||30;
       if(c.medicoId) medicoSel.value=c.medicoId;
       fillHoraSelect(c.hora, null, { medicoId:c.medicoId, fecha:c.fecha, duracion:c.duracionMin||30, excluirId:id });
@@ -4806,7 +4870,7 @@ function openModalCita(id){
       document.getElementById('c-notas').value=c.notas||'';
     }
   } else {
-    // Alta: las horas dependen del médico preseleccionado y del día de hoy
+    // La disponibilidad corresponde al profesional y al día seleccionado en la agenda.
     onCitaHorarioChange();
   }
   openModalOverlay('modal-cita');
@@ -4889,6 +4953,8 @@ async function guardarCita(){
   toast(editingCitaId?'Cita actualizada':'Cita registrada ✅');
   if(faltantes.length) toast('Cita guardada, pero faltan columnas en Supabase: '+faltantes.join(', '), 'warning');
   if(!editingCitaId) logActivity('cita');
+  if(currentView==='citas' || currentView==='dashboard') selCalDate = fecha;
+  if(currentView==='agendas') selAgendasDate = fecha;
   closeModal('modal-cita');
   await loadAll();
   renderView(currentView);
@@ -4896,7 +4962,9 @@ async function guardarCita(){
 }
 
 async function eliminarCita(id){
-  const ok=await customConfirm({icon:'📅',title:'Eliminar cita',msg:'¿Eliminar esta cita? Esta acción no se puede deshacer.',okText:'Eliminar'});
+  let mensaje = '¿Eliminar esta cita? Esta acción no se puede deshacer.';
+  if(esClinicaLaboratorio()) mensaje += ' Si tiene peticiones de laboratorio, también se eliminarán esas peticiones y sus muestras.';
+  const ok=await customConfirm({icon:'📅',title:'Eliminar cita',msg:mensaje,okText:'Eliminar'});
   if(!ok) return;
   setLoading(true);
   const {error}=await sb.from('citas').delete().eq('id',id);
@@ -8397,9 +8465,62 @@ function _dxBotonEditarPlantilla() {
   boton.style.display = _machoteDocNota && p?.formato === 'docx' && C.plantillasNota.some(x => String(x.id) === String(p.id)) ? '' : 'none';
 }
 
+function actualizarHistorialNota() {
+  const panel = document.getElementById('n-historial');
+  const pid = Number(document.getElementById('n-paciente').value);
+  const paciente = pid && !esVeterinaria() && C.p.find(p => p.id === pid);
+  const verNotas = hasPermiso('notas');
+  const verExpediente = hasPermiso('pacientes');
+  panel.hidden = !paciente || (!verNotas && !verExpediente);
+  if(panel.hidden) { panel.replaceChildren(); return; }
+
+  const notas = verNotas ? C.n.filter(n => n.pacienteId === pid && n.id !== editingNotaId &&
+    (n.tipo !== 'examen_visual' || modoAtencionVisual()))
+    .sort((a,b) => (b.fecha||'').localeCompare(a.fecha||'') || b.id - a.id) : [];
+  panel.innerHTML = `<div class="nota-historial-cabecera">
+    <strong>Historial del paciente</strong>
+    ${verExpediente ? '<button type="button" class="btn btn-secondary btn-sm" onclick="abrirExpedienteDeNota()" aria-label="Ver expediente completo en otra pestaña">Ver expediente completo ↗</button>' : ''}
+  </div>
+  ${verExpediente && paciente.alergias ? `<p><strong>Alergias:</strong> ${escAttr(paciente.alergias)}</p>` : ''}
+  ${verNotas ? (notas.length ? `<details open><summary>Notas anteriores (${notas.length})</summary>
+    <div class="nota-historial-lista">${notas.map(n => `<details>
+      <summary>${formatFecha(n.fecha)} · ${escAttr(n.titulo || notaTipoLabel(n.tipo))} ${notaEstadoTag(n)}</summary>
+      <small>${escAttr([notaTipoLabel(n.tipo), n.profesionalNombre].filter(Boolean).join(' · '))}</small>
+      ${_signosChipsHTML(n.signos)}
+      ${n.contenido ? `<p>${escAttr(n.contenido)}</p>` : ''}
+    </details>`).join('')}</div></details>` : '<p>Sin notas anteriores.</p>') : ''}`;
+}
+
+function abrirExpedienteDeNota() {
+  const paciente = Number(document.getElementById('n-paciente').value);
+  if(!hasPermiso('pacientes') || esVeterinaria() || !C.p.some(p => p.id === paciente)) return;
+  const ventana = window.open('about:blank', '_blank');
+  if(!ventana) { toast('Permite abrir otra pestaña para consultar el expediente.', 'warning'); return; }
+  // La pestaña hereda la sesión. Solo la nueva recibe el destino, sin datos clínicos en la URL.
+  ventana.opener = null;
+  ventana.sessionStorage.setItem('lm_expediente_de_nota', JSON.stringify({
+    paciente, clinica:currentClinicaId, usuario:currentUser.id
+  }));
+  ventana.location.replace(location.pathname);
+}
+
+function consumirExpedienteDeNota() {
+  const clave = 'lm_expediente_de_nota';
+  const guardado = sessionStorage.getItem(clave);
+  if(!guardado) return null;
+  sessionStorage.removeItem(clave);
+  let destino;
+  try { destino = JSON.parse(guardado); } catch { return null; }
+  if(destino?.usuario === currentUser.id && destino.clinica === currentClinicaId &&
+    hasPermiso('pacientes') && !esVeterinaria() && C.p.some(p => p.id === destino.paciente)) return destino.paciente;
+  toast('El expediente ya no está disponible en esta sesión.', 'warning');
+  return null;
+}
+
 function _reiniciarFormularioNota(){
   currentNotaCitaId=null;
   fillSelect('n-paciente');
+  actualizarHistorialNota();
   const tipo=document.getElementById('n-tipo');
   tipo.querySelectorAll('.nota-tipo-historico').forEach(option=>option.remove());
   tipo.disabled=false;
@@ -9371,14 +9492,23 @@ function abrirExamen(id) {
   if(x?.url) window.open(x.url, '_blank');
 }
 
-function openModalExamen(pid) {
+function openModalExamen(pid, visitaLaboratorio=null, tipoSolicitado='') {
   if(!puedeGestionarExamenes()) { toast('Solo el personal médico puede subir exámenes','error'); return; }
   _examenPacId = pid || _examenPacId;
   _examenArchivo = null;
+  const modal = document.getElementById('modal-examen');
+  modal.dataset.paciente = _examenPacId;
+  modal.dataset.clinica = currentClinicaId;
+  modal.dataset.visitaLaboratorio = visitaLaboratorio?.id || '';
+  const paciente = C.p.find(p => p.id === _examenPacId);
+  document.getElementById('modal-examen-title').textContent = visitaLaboratorio
+    ? 'Adjuntar resultado a la visita · ' + [paciente?.nombre,paciente?.apellidos].filter(Boolean).join(' ')
+    : '🔬 Nuevo examen digitalizado';
   const categoria = document.getElementById('ex-categoria');
   categoria.innerHTML = Object.entries(EXAMEN_CATEGORIAS)
     .map(([key,c])=>`<option value="${key}">${c.icon} ${c.lbl}</option>`).join('');
   categoria.value = 'laboratorio';
+  categoria.disabled = Boolean(visitaLaboratorio);
   document.getElementById('ex-fecha').value = hoy();
   document.getElementById('ex-origen').value = 'externo';
   document.getElementById('ex-centro').value = '';
@@ -9387,15 +9517,28 @@ function openModalExamen(pid) {
   document.getElementById('ex-titulo').dataset.auto = '1';
   document.getElementById('ex-hallazgos').value = '';
   document.getElementById('ex-conclusion').value = '';
-  document.getElementById('ex-relacion-tipo').value = '';
+  const relacion = document.getElementById('ex-relacion-tipo');
+  relacion.value = visitaLaboratorio ? 'consulta' : '';
+  relacion.disabled = Boolean(visitaLaboratorio);
   document.getElementById('ex-archivo').value = '';
   document.getElementById('ex-drop-vacio').style.display = '';
   document.getElementById('ex-drop-lleno').style.display = 'none';
   actualizarTiposExamen();
   actualizarOrigenExamen();
   poblarRelacionesExamen();
+  if(visitaLaboratorio) {
+    const registro = document.getElementById('ex-relacion-id');
+    registro.value = 'cita:' + visitaLaboratorio.id;
+    registro.disabled = true;
+    if(registro.selectedOptions.length) registro.selectedOptions[0].textContent = _labTextoVisita(visitaLaboratorio);
+    const tipos = EXAMEN_CATEGORIAS.laboratorio.tipos;
+    const opcion = Object.keys(tipos).find(k => tipos[k].lbl.localeCompare(tipoSolicitado,'es',{sensitivity:'base'}) === 0);
+    document.getElementById('ex-tipo').value = opcion || 'otro_laboratorio';
+    actualizarDefinicionExamen();
+    document.getElementById('ex-titulo').value = tipoSolicitado;
+    document.getElementById('ex-titulo').dataset.auto = '0';
+  }
   openModalOverlay('modal-examen');
-  setTimeout(initDatePickers, 50);
 }
 
 function actualizarTiposExamen() {
@@ -9517,7 +9660,11 @@ async function _borrarArchivoExamen(path) {
 async function guardarExamen() {
   if(!puedeGestionarExamenes()) { toast('Solo el personal médico puede subir exámenes','error'); return; }
   if(!currentClinicaId) { toast('Sin clínica asignada','error'); return; }
-  if(!_examenPacId) { toast('No se encontró el paciente del expediente','error'); return; }
+  const modal = document.getElementById('modal-examen');
+  const pacienteId = Number(modal.dataset.paciente), clinicaId = currentClinicaId;
+  const visita = Number(modal.dataset.visitaLaboratorio);
+  if(!pacienteId || modal.dataset.clinica !== String(clinicaId)) { toast('Vuelve a abrir el examen desde el expediente de la clínica activa.','error'); return; }
+  if(visita && (!puedeUsarLaboratorio() || !C.c.some(c => c.id === visita && c.pacienteId === pacienteId))) { toast('No se encontró la visita del paciente.','error'); return; }
   const categoria = document.getElementById('ex-categoria').value;
   const tipo = document.getElementById('ex-tipo').value;
   const fecha = document.getElementById('ex-fecha').value;
@@ -9531,6 +9678,9 @@ async function guardarExamen() {
   if(!_examenArchivo) { toast('Elige el archivo del examen','error'); return; }
   const relacionSelect = document.getElementById('ex-relacion-id');
   const relacionId = relacionSelect.value || '';
+  if(visita && (categoria !== 'laboratorio' || relacionId !== 'cita:' + visita || document.getElementById('ex-relacion-tipo').value !== 'consulta')) {
+    toast('Vuelve a abrir el formulario desde la visita del paciente.','error'); return;
+  }
   const relacionDescripcion = relacionId ? relacionSelect.selectedOptions[0]?.textContent.trim()||'' : '';
   const examen = {
     categoria, tipo, fecha, origen, centro, titulo,
@@ -9545,7 +9695,8 @@ async function guardarExamen() {
   setLoading(true);
 
   let subido;
-  try { subido = await subirArchivoExamen(_examenArchivo, _examenPacId); }
+  const archivo = _examenArchivo;
+  try { subido = await subirArchivoExamen(archivo, pacienteId); }
   catch(e) {
     setLoading(false); _unlockSubmit('examen', btn);
     toast('No se pudo subir el archivo: '+(e.message||e),'error');
@@ -9553,7 +9704,7 @@ async function guardarExamen() {
   }
 
   const fila = {
-    paciente_id:_examenPacId, clinica_id:currentClinicaId,
+    paciente_id:pacienteId, clinica_id:clinicaId,
     categoria:examen.categoria, tipo:examen.tipo, titulo:examen.titulo,
     fecha:examen.fecha, origen:examen.origen,
     centro_laboratorio:examen.centro||null,
@@ -9562,21 +9713,21 @@ async function guardarExamen() {
     relacion_tipo:examen.relacionTipo||null, relacion_id:examen.relacionId||null,
     relacion_descripcion:examen.relacionDescripcion||null,
     notas:examen.hallazgos||examen.conclusion||null,
-    archivo_url:subido.url, archivo_tipo:_examenArchivo.type,
-    archivo_nombre:_examenArchivo.name, tamano:_examenArchivo.size,
+    archivo_url:subido.url, archivo_tipo:archivo.type,
+    archivo_nombre:archivo.name, tamano:archivo.size,
     subido_por:currentUser?.name || null
   };
   let { error } = await sb.from('examenes').insert(fila);
   let guardadoCompatible = false;
   // Una clínica que aún no ejecutó la migración sigue pudiendo trabajar: la
   // clasificación completa queda conservada en notas y se recupera al leerla.
-  if(error && _errorColumnasExamen(error)) {
+  if(error && !visita && _errorColumnasExamen(error)) {
     const legado = {
-      paciente_id:_examenPacId, clinica_id:currentClinicaId,
+      paciente_id:pacienteId, clinica_id:clinicaId,
       tipo:examen.tipo, titulo:examen.titulo, fecha:examen.fecha,
       notas:_resumenCompatibilidadExamen(examen),
-      archivo_url:subido.url, archivo_tipo:_examenArchivo.type,
-      archivo_nombre:_examenArchivo.name, tamano:_examenArchivo.size,
+      archivo_url:subido.url, archivo_tipo:archivo.type,
+      archivo_nombre:archivo.name, tamano:archivo.size,
       subido_por:currentUser?.name || null
     };
     const reintento = await sb.from('examenes').insert(legado);
@@ -9586,13 +9737,14 @@ async function guardarExamen() {
   setLoading(false); _unlockSubmit('examen', btn);
   if(error) {
     await _borrarArchivoExamen(subido.path);
-    toast('Error al guardar: '+error.message,'error');
+    toast(visita && _errorColumnasExamen(error) ? 'Actualiza los campos clínicos de Exámenes digitalizados para guardar el resultado asociado a la visita.' : 'Error al guardar: '+error.message,'error');
     return;
   }
   toast(guardadoCompatible?'Examen guardado; falta aplicar la migración de campos clínicos':'Examen guardado en el expediente 🔬', guardadoCompatible?'warning':undefined);
   logActivity('examen');
   closeModal('modal-examen');
-  renderExamenes(_examenPacId,_examenRenderTarget);
+  if(currentView==='paciente-detalle' && currentPatientId === pacienteId) renderExamenes(pacienteId, 'tab-examenes');
+  else if(currentView==='examenes-digitalizados' && _examenModuloPacId === pacienteId) renderExamenes(pacienteId,'exmod-contenido');
 }
 
 async function eliminarExamen(id) {
@@ -10300,6 +10452,7 @@ function verResumenCita(citaId) {
       </div>
     </div>
 
+    ${p && puedeUsarLaboratorio() ? htmlLaboratorioPaciente(p.id, c.id) : ''}
     ${meds.length?`<div class="rc-section">
       <div class="rc-section-title">💊 Medicaciones Activas del Paciente</div>
       ${meds.map(m=>`<div class="rc-med-item">
@@ -10437,6 +10590,8 @@ const BACKUP_TABLAS = [
   {tabla:'medicaciones', obligatoria:true},
   {tabla:'notas', obligatoria:true},
   {tabla:'examenes', opcional:true},
+  {tabla:'laboratorio_solicitudes', opcional:true},
+  {tabla:'laboratorio_muestras', opcional:true},
   {tabla:'historial_expediente', opcional:true},
   {tabla:'procedimientos_odontologicos', opcional:true},
   {tabla:'historial_dental', opcional:true},
@@ -10517,6 +10672,29 @@ function _facturasConItems(facturas, items) {
   return (facturas||[]).map(f=>({...f, items:_filasPor(items,'factura_id',f.id)}));
 }
 
+function _agruparMuestrasLaboratorio(solicitudes, muestras) {
+  const porSolicitud = new Map();
+  for(const muestra of muestras || []) {
+    if(!porSolicitud.has(muestra.solicitud_id)) porSolicitud.set(muestra.solicitud_id, []);
+    porSolicitud.get(muestra.solicitud_id).push(muestra);
+  }
+  return (solicitudes || []).map(s=>({...s, muestras:porSolicitud.get(s.id) || []}));
+}
+
+function _resumenLaboratorioPDF(solicitudes, citas) {
+  const visitas = new Map((citas || []).map(c=>[c.id,c]));
+  const ordenadas = [...(solicitudes || [])].sort((a,b)=>b.fecha_solicitud.localeCompare(a.fecha_solicitud) || b.id-a.id);
+  return ordenadas.map(s=>{
+    const fecha = visitas.get(s.cita_id)?.fecha;
+    const tomas = [...(s.muestras || [])].sort((a,b)=>a.fecha_muestra.localeCompare(b.fecha_muestra) || a.id-b.id);
+    return {
+      visita: [`#${s.cita_id}`,fecha].filter(Boolean).join(' · '),
+      examen:s.tipo_examen, fecha_solicitud:s.fecha_solicitud,
+      muestras: tomas.map(m=>[m.fecha_muestra,m.tipo_muestra].join(' · ')).join('\n') || 'Sin muestra registrada',
+    };
+  });
+}
+
 async function _construirBackupClinica() {
   const clinica = currentClinicaId;
   const [resultados, perfiles, clinicaResp] = await Promise.all([
@@ -10537,6 +10715,7 @@ async function _construirBackupClinica() {
   const facturaItems = (t.facturas||[]).flatMap(f=>f.factura_items||[]);
   const idsPacientes = new Set((t.pacientes||[]).map(p=>String(p.id)));
   const idsMascotas = new Set((t.mascotas||[]).map(m=>String(m.id)));
+  const laboratorio = _agruparMuestrasLaboratorio(t.laboratorio_solicitudes,t.laboratorio_muestras);
 
   const pacientes = (t.pacientes||[]).map(p=>({
     paciente:p,
@@ -10545,6 +10724,7 @@ async function _construirBackupClinica() {
     medicaciones:_filasPor(t.medicaciones,'paciente_id',p.id),
     notas:_filasPor(t.notas,'paciente_id',p.id),
     examenes:_filasPor(t.examenes,'paciente_id',p.id),
+    laboratorio:_filasPor(laboratorio,'paciente_id',p.id),
     historial:_filasPor(t.historial_expediente,'paciente_id',p.id),
     historiaDental:_filasPor(t.historial_dental,'paciente_id',p.id),
     odontograma:_filasPor(t.odontograma,'paciente_id',p.id),
@@ -10692,6 +10872,7 @@ function _sujetoBackupPDF(grupo, indice, veterinario=false) {
   ] : [
     ['Expediente médico',grupo.expediente],['Citas',grupo.citas],['Medicaciones y recetas',grupo.medicaciones],
     ['Notas clínicas',grupo.notas],['Exámenes digitalizados',grupo.examenes],['Historia dental',grupo.historiaDental],
+    ['Exámenes de laboratorio',_resumenLaboratorioPDF(grupo.laboratorio,grupo.citas)],
     ['Odontograma',grupo.odontograma],['Periodontograma',grupo.periodontograma],
     ['Procedimientos clínicos',grupo.procedimientosClinicos],['Procedimientos odontológicos (legado)',grupo.procedimientosOdontologicos],['Procedimientos oftalmológicos (legado)',grupo.procedimientosOftalmologicos],
     ['Finanzas asociadas',grupo.finanzas],['Facturas',grupo.facturas],['Historial de auditoría',grupo.historial],
@@ -10812,6 +10993,10 @@ function _tablasDesdeBackupV2(b) {
   (b.pacientes||[]).forEach(g=>{
     _agregarFilasBackup(t,'pacientes',[g.paciente]);
     Object.entries(mapaPaciente).forEach(([origen,tabla])=>_agregarFilasBackup(t,tabla,g[origen]));
+    for(const {muestras,...solicitud} of g.laboratorio || []) {
+      _agregarFilasBackup(t,'laboratorio_solicitudes',[solicitud]);
+      _agregarFilasBackup(t,'laboratorio_muestras',muestras);
+    }
     (g.facturas||[]).forEach(f=>{
       const copia={...f}; const items=copia.items; delete copia.items;
       _agregarFilasBackup(t,'facturas',[copia]); _agregarFilasBackup(t,'factura_items',items);
@@ -10880,7 +11065,7 @@ async function _restaurarBackupV2(b) {
   const tablas=_tablasDesdeBackupV2(b);
   const orden=['profiles','pacientes','clientes','mascotas','expediente','citas','medicaciones','notas','examenes','historial_dental','odontograma','periodontograma','procedimientos_odontologicos','procedimientos_oftalmologicos','procedimientos_clinicos','expediente_mascota','vacunas_mascota','desparasitaciones','hospitalizaciones','hospitalizacion_seguimiento','inventario',
     // Los catálogos antes que los documentos que los usan, y cada documento antes que sus líneas.
-    'proveedores','clientes_comerciales','compras','compra_items','compra_pagos','inventario_lotes','ventas','venta_items','venta_cobros',
+    'laboratorio_solicitudes','laboratorio_muestras','proveedores','clientes_comerciales','compras','compra_items','compra_pagos','inventario_lotes','ventas','venta_items','venta_cobros',
     'inventario_movimientos','finanzas','facturas','factura_items','reparto_servicios'];
   const conClinica=new Set(orden.filter(x=>x!=='factura_items'));
   const restaurados=[],fallos=[],omitidos=[];
@@ -11128,12 +11313,16 @@ function filterPacSug(q, prefix) {
 }
 
 function selectPac(prefix, pid, nombre) {
+  if(prefix === 'n') {
+    setPacienteSelect('n-paciente', pid);
+    hidePacSug(prefix);
+    return;
+  }
   const hiddenEl = document.getElementById(prefix+'-paciente');
   const txtEl = document.getElementById(prefix+'-pac-txt');
   if(hiddenEl) hiddenEl.value = pid;
   if(txtEl) txtEl.value = nombre;
   hidePacSug(prefix);
-  if(prefix === 'n') { _dxAutollenarNota(); _actualizarBotoneraNota(); }
 }
 
 function hidePacSug(prefix) {
@@ -11141,14 +11330,18 @@ function hidePacSug(prefix) {
   if(sug) sug.style.display = 'none';
 }
 
-function setPacienteSelect(sid, pid) {
+function setPacienteSelect(sid, pid, busqueda = '') {
   const prefix = sid.split('-')[0];
-  const p = C.p.find(x => x.id === pid);
+  const p = C.p.find(x => x.id === Number(pid));
   const hiddenEl = document.getElementById(sid);
   const txtEl = document.getElementById(prefix+'-pac-txt');
-  if(hiddenEl) hiddenEl.value = pid || '';
-  if(txtEl) txtEl.value = p ? p.nombre+' '+p.apellidos : '';
-  if(prefix === 'n') { _dxAutollenarNota(); _actualizarBotoneraNota(); }
+  if(hiddenEl) hiddenEl.value = p?.id || '';
+  if(txtEl) txtEl.value = p ? p.nombre+' '+p.apellidos : busqueda;
+  if(prefix === 'n') {
+    actualizarHistorialNota();
+    _dxAutollenarNota();
+    _actualizarBotoneraNota();
+  }
 }
 function openModalOverlay(id){
   const el = document.getElementById(id);
@@ -11506,7 +11699,6 @@ let selAgendasDate = hoy();
 const rolLabel2 = r => _etiquetaRol(r);
 
 function renderAgendas() {
-  selAgendasDate = hoy();
   renderAgendasDoctors();
   if(selAgendasDoc) renderAgendasRight();
 }
@@ -11555,7 +11747,6 @@ function renderAgendasDoctors() {
 
 function selectDoctorAgenda(profileId) {
   selAgendasDoc = profileId;
-  selAgendasDate = hoy();
   renderAgendasDoctors();
   renderAgendasRight();
 }
@@ -11625,29 +11816,28 @@ function renderAgendasRight() {
     </div>`;
 
   // Renderizar calendario de este doctor
-  renderAgendaCalendar(`agenda-cal-${prof.id}`, citaCount, prof.id);
+  renderAgendaCalendar(`agenda-cal-${prof.id}`, citaCount);
   renderAgendaDayCitas(`agenda-day-${prof.id}`, citasDelDia, prof.id);
 }
 
-function renderAgendaCalendar(containerId, citaCount, profId) {
+function renderAgendaCalendar(containerId, citaCount) {
   const el = document.getElementById(containerId);
   if(!el) return;
   el.innerHTML = _calMesHTML({
     ancla: selAgendasDate,
     seleccionada: selAgendasDate,
     conteo: citaCount,
-    onNav: dir => `agendaCalNav(${dir},'${profId}')`,
-    onDay: ds => `selectAgendaDay('${ds}','${profId}')`
+    onNav: dir => `agendaCalNav(${dir})`,
+    onMes: 'agendaCalNav(0,this.value)',
+    onDay: ds => `selectAgendaDay('${ds}')`
   });
 }
 
-function agendaCalNav(dir, profId) {
-  if(dir===0) selAgendasDate=hoy();
-  else selAgendasDate=_mismoDiaOtroMes(selAgendasDate, dir);
-  renderAgendasRight();
+function agendaCalNav(dir, mes) {
+  selectAgendaDay(_navegarMes(selAgendasDate,dir,mes));
 }
 
-function selectAgendaDay(date, profId) {
+function selectAgendaDay(date) {
   selAgendasDate = date;
   renderAgendasRight();
 }
@@ -11687,15 +11877,9 @@ function renderAgendaDayCitas(containerId, citas, profId) {
 }
 
 function nuevaCitaParaDoctor(profId) {
-  openModalCita();
+  openModalCita(null, selAgendasDate);
   const sel = document.getElementById('c-medico');
-  if(sel) sel.value = profId;
-  const safeDate = selAgendasDate >= hoy() ? selAgendasDate : hoy();
-  const fechaEl = document.getElementById('c-fecha');
-  fechaEl.value = safeDate;
-  fechaEl.min   = hoy();
-  if(fechaEl._flatpickr) fechaEl._flatpickr.setDate(safeDate, false);
-  // Las horas ocupadas se marcan y deshabilitan solas al recalcular
+  if(sel && !sel.disabled) sel.value = profId;
   onCitaHorarioChange();
 }
 
@@ -11963,16 +12147,22 @@ function abrirCalendarioProducto(id, anio = null) {
   openModalOverlay('modal-cal-prod');
 }
 function cambiarAnioCalendario(delta) {
+  elegirAnioCalendario(_calProd.anio + delta);
+}
+function elegirAnioCalendario(valor) {
   const { min, max } = _rangoAniosCalendario();
-  const anio = _calProd.anio + delta;
-  if(anio < min || anio > max) return;
+  const anio = Number(valor);
+  if(!Number.isInteger(anio) || anio < min || anio > max) {
+    document.getElementById('cal-prod-anio').value = _calProd.anio;
+    return;
+  }
   _calProd.anio = anio; _calProd.dia = null;
   _pintarCalendarioProducto();
 }
 function _rangoAniosCalendario() {
   const actual = Number(hoy().slice(0, 4));
   const anios = C.mov.filter(m => m.invId === _calProd.id).map(m => Number(String(m.fecha).slice(0, 4))).filter(Number.isFinite);
-  return { min:Math.min(actual, ...anios), max:actual };
+  return { min:Math.min(actual, ...anios), max:9999 };
 }
 const _netoMovimientos = lista => lista.reduce((s, m) => s + (m.tipo === 'entrada' ? m.cantidad : -m.cantidad), 0);
 function _datosCalendarioProducto(p, anio) {
@@ -12006,7 +12196,9 @@ function _pintarCalendarioProducto() {
   const d = _datosCalendarioProducto(p, anio);
   const { min, max } = _rangoAniosCalendario();
   document.getElementById('cal-prod-titulo').textContent = `📅 ${p.nombre}`;
-  document.getElementById('cal-prod-anio').textContent = anio;
+  const campoAnio = document.getElementById('cal-prod-anio');
+  campoAnio.min = min;
+  campoAnio.value = anio;
   document.getElementById('cal-prod-anterior').disabled = anio <= min;
   document.getElementById('cal-prod-siguiente').disabled = anio >= max;
   const u = escAttr(p.unidad);
@@ -12015,11 +12207,10 @@ function _pintarCalendarioProducto() {
     tarjeta(`Saldo al 1 ene`, `${_cant(d.inicial)} <small>${u}</small>`) +
     tarjeta('Entradas del año', `<b class="cal-txt-ent">+${_cant(d.entradas)}</b>`) +
     tarjeta('Salidas del año', `<b class="cal-txt-sal">−${_cant(d.salidas)}</b>`) +
-    tarjeta(actual ? 'Saldo hoy' : 'Saldo al 31 dic', `${_cant(actual ? p.stock : d.final)} <small>${u}</small>`) +
+    tarjeta(actual ? 'Saldo hoy' : anio > Number(hoyStr.slice(0,4)) ? 'Saldo según registros' : 'Saldo al 31 dic', `${_cant(actual ? p.stock : d.final)} <small>${u}</small>`) +
     (esEmpresaMedica() ? tarjeta('Vendido sin IVA', fmtC(d.vendido), `<small>${_cant(d.unidadesVendidas)} ${u}</small>`) : '');
   document.getElementById('cal-prod-meses').innerHTML = _MESES_LARGOS.map((nombre, mi) => {
-    const primero = new Date(anio, mi, 1), diasMes = new Date(anio, mi + 1, 0).getDate();
-    const blancos = (primero.getDay() + 6) % 7;   // la semana empieza el lunes
+    const {dias:diasMes, desfase:blancos} = CalendarioLumea.mes(anio, mi);
     const m = d.meses[mi];
     const celdas = Array.from({ length:diasMes }, (_, k) => {
       const fecha = `${anio}-${String(mi + 1).padStart(2, '0')}-${String(k + 1).padStart(2, '0')}`;
@@ -12052,7 +12243,7 @@ function _htmlDiaCalendario(p, d) {
   const ventas = d.ventas.filter(({ v }) => v.fecha === fecha);
   return `<div id="cal-prod-dia" class="cal-prod-dia" role="region" aria-label="Movimientos del día">
     <div class="cal-dia-cab"><strong>${escAttr(titulo.charAt(0).toUpperCase() + titulo.slice(1))}</strong>
-      <span>Saldo al cierre: <b>${_cant(saldo)} ${escAttr(p.unidad)}</b></span>
+      <span>${fecha > hoy() ? 'Saldo según registros' : 'Saldo al cierre'}: <b>${_cant(saldo)} ${escAttr(p.unidad)}</b></span>
       <button type="button" class="btn btn-secondary btn-sm cal-dia-cerrar" onclick="verDiaCalendario('${fecha}')" aria-label="Cerrar el detalle del día">✕</button></div>
     ${x ? `<ul class="cal-dia-movs">${x.movs.sort((a, b) => (a.id ?? 0) - (b.id ?? 0)).map(m => `<li>
         <span class="inv-badge-${m.tipo}">${m.tipo === 'entrada' ? '📥 Entrada' : '📤 Salida'}</span>
@@ -19415,6 +19606,7 @@ function applyRoleMenu() {
   // mostraba a todos, incluso a usuarios «sin permisos»).
   vis('menu-expedientes', !modoFarmacia && !esVet && !esEmpresa && hasPermiso('pacientes'));
   vis('menu-examenes-digitalizados', !modoFarmacia && !esVet && !esEmpresa && (sa || hasPermiso('examenes')));
+  vis('menu-laboratorio', puedeUsarLaboratorio());
 
   // ─ Módulo Farmacia
   vis('menu-farmacia', puedeAbrirFarmacia());
@@ -20211,7 +20403,7 @@ async function eliminarClinica(id) {
   // y un fallo a mitad dejaba la clínica borrada a medias sin avisar.
   const TABLAS = ['venta_cobros','venta_items','ventas','compra_pagos','compra_items','inventario_lotes','compras',
     'clientes_comerciales','proveedores','importaciones_excel_filas','importaciones_excel','reparto_servicios',
-    'factura_items','facturas','finanzas','inventario_movimientos','inventario',
+    'factura_items','laboratorio_muestras','laboratorio_solicitudes','facturas','finanzas','inventario_movimientos','inventario',
     'hospitalizacion_seguimiento','hospitalizaciones','desparasitaciones','vacunas_mascota','expediente_mascota',
     'procedimientos_clinicos','procedimientos_odontologicos','procedimientos_oftalmologicos',
     'periodontograma','odontograma','historial_dental','examenes','notas','plantillas_notas','medicaciones',
@@ -21509,47 +21701,6 @@ async function migrarUsuariosAAuth() {
   await verificarEstadoAuth();
 }
 
-// ════════════════════ DATE PICKERS ════════════════════
-const fpEs = {
-  firstDayOfWeek: 1,
-  weekdays: {
-    shorthand: ['Do','Lu','Ma','Mi','Ju','Vi','Sa'],
-    longhand:  ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado']
-  },
-  months: {
-    shorthand: ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'],
-    longhand:  ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre']
-  }
-};
-
-function initDatePickers() {
-  if(typeof flatpickr === 'undefined') return;
-  document.querySelectorAll('input[type="date"]').forEach(el => {
-    if(el._flatpickr) return;
-    const isBirthDate = el.id === 'p-fechanac';
-    const isCitaDate  = el.id === 'c-fecha';
-    flatpickr(el, {
-      locale:        fpEs,
-      dateFormat:    'Y-m-d',
-      allowInput:    true,
-      disableMobile: true,
-      maxDate:       isBirthDate ? 'today' : null,
-      minDate:       isBirthDate ? '1900-01-01' : isCitaDate ? 'today' : null,
-      defaultDate:   el.value || null,
-      prevArrow:     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M15 18l-6-6 6-6"/></svg>',
-      nextArrow:     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M9 18l6-6-6-6"/></svg>',
-      onReady(_, __, fp) {
-        fp.calendarContainer.style.fontFamily = "'Inter', sans-serif";
-      },
-      onChange: isCitaDate ? function() {
-        // Un solo camino para recalcular horas: médico + fecha + duración
-        onCitaHorarioChange();
-      } : undefined
-    });
-  });
-}
-
-document.addEventListener('DOMContentLoaded', initDatePickers);
 
 // ════════════════════ FINANZAS ════════════════════
 let finTab = 'resumen';
@@ -22094,7 +22245,6 @@ function openModalTransaccion(tipo='ingreso') {
   const resumen = document.getElementById('trans-inv-seleccionados-resumen');
   if(resumen) resumen.style.display = 'none';
   document.getElementById('modal-transaccion').classList.add('open');
-  setTimeout(initDatePickers, 50);
 }
 
 // Almacena la selección del modal de inventario: { id, nombre, cantidad, unidad }
@@ -22430,17 +22580,17 @@ function openModalFactura(citaId=null, pacienteId=null) {
   document.getElementById('fact-cita-id').value = citaId||'';
   document.getElementById('fact-notas').value = '';
   const sel = document.getElementById('fact-paciente');
+  sel.disabled = Boolean(citaId && pacienteId);
   sel.innerHTML = '<option value="">Consumidor Final</option>' +
     C.p.map(p=>`<option value="${p.id}"${p.id==pacienteId?' selected':''}>${escAttr(p.nombre+' '+p.apellidos)}</option>`).join('');
   renderFacturaItemsUI();
   calcFacturaTotals();
-  document.getElementById('modal-factura').classList.add('open');
-  setTimeout(initDatePickers, 50);
+  openModalOverlay('modal-factura');
 }
 
-function addFacturaItem(desc='', tipo='servicio', cant=1, precio=0, invId=null) {
+function addFacturaItem(desc='', tipo='servicio', cant=1, precio=0, invId=null, laboratorioSolicitudId=null) {
   const id = ++_factItemCounter;
-  facturaItems.push({id, desc, tipo, cant:Number(cant)||1, precio:Number(precio)||0, invId, ganancia:null});
+  facturaItems.push({id, desc, tipo, cant:Number(cant)||1, precio:Number(precio)||0, invId, laboratorioSolicitudId, ganancia:null});
   renderFacturaItemsUI();
   calcFacturaTotals();
 }
@@ -22468,7 +22618,73 @@ function removeFacturaItem(id) {
 
 function updateFactItem(id, field, value) {
   const item = facturaItems.find(i=>i.id===id);
-  if(item){ item[field]=value; calcFacturaTotals(); }
+  if(!item) return;
+  if(field==='tipo' && (value==='laboratorio' || item.tipo==='laboratorio')) {
+    Object.assign(item, { tipo:value, laboratorioSolicitudId:null, desc:'', invId:null, precio:0, cant:1, ganancia:null });
+    renderFacturaItemsUI();
+  } else item[field]=value;
+  calcFacturaTotals();
+}
+
+function indiceFacturasLaboratorio() {
+  const vigentes = new Map(C.fact.filter(f=>!_FACT_ANULADA.includes(f.estado)).map(f=>[f.id,f]));
+  const porSolicitud = new Map();
+  for(const item of C.factItems) {
+    if(item.laboratorioSolicitudId && vigentes.has(item.facturaId)) porSolicitud.set(item.laboratorioSolicitudId,vigentes.get(item.facturaId));
+  }
+  return porSolicitud;
+}
+
+function facturaDeLaboratorio(solicitud) {
+  return indiceFacturasLaboratorio().get(solicitud.id) || null;
+}
+
+function abrirFacturaLaboratorio(solicitud) {
+  if(!esClinicaLaboratorio() || !hasPermiso('finanzas') || !solicitud || solicitud.clinica_id!==currentClinicaId) return;
+  const anterior = facturaDeLaboratorio(solicitud);
+  if(anterior) return anterior.estado==='pendiente' ? pagarFactura(anterior.id) : verFacturaPDF(anterior.id);
+  openModalFactura(solicitud.cita_id, solicitud.paciente_id);
+  addFacturaItem(solicitud.tipo_examen, 'laboratorio', 1, 0, null, solicitud.id);
+}
+
+function cambiarPacienteFactura() {
+  for(const i of facturaItems.filter(i=>i.tipo==='laboratorio')) {
+    Object.assign(i, { laboratorioSolicitudId:null, desc:'', precio:0, ganancia:null });
+  }
+  renderFacturaItemsUI();
+  calcFacturaTotals();
+}
+
+function _opcionesLaboratorioFactura(item) {
+  const pacienteId = Number(document.getElementById('fact-paciente').value);
+  const otros = new Set(facturaItems.filter(i=>i.id!==item.id && i.laboratorioSolicitudId).map(i=>i.laboratorioSolicitudId));
+  const solicitudes = C.labSolicitudes || [];
+  const visita = Number(document.getElementById('fact-cita-id').value) || solicitudes.find(s=>otros.has(s.id))?.cita_id;
+  const facturadas = indiceFacturasLaboratorio();
+  return solicitudes.filter(s=>s.clinica_id===currentClinicaId && s.paciente_id===pacienteId && (!visita || s.cita_id===visita) && !otros.has(s.id) && !facturadas.has(s.id));
+}
+
+function _selectorSolicitudFactura(item) {
+  if(laboratorioLoadError) return '<span role="alert" style="flex:1">No se pudieron cargar las peticiones. Actualiza la página para reintentar.</span>';
+  const solicitudes = _opcionesLaboratorioFactura(item);
+  const pacienteId = document.getElementById('fact-paciente').value;
+  const etiqueta = !pacienteId ? 'Elige un paciente' : solicitudes.length ? 'Selecciona una petición' : 'Sin peticiones disponibles para esta visita';
+  return `<div style="flex:1;min-width:150px">
+    <select aria-label="Petición de laboratorio" style="width:100%" onchange="seleccionarSolicitudFactura(${item.id},this.value)">
+      <option value="">${etiqueta}</option>
+      ${solicitudes.map(s=>`<option value="${s.id}"${s.id===item.laboratorioSolicitudId?' selected':''}>${escAttr(s.tipo_examen)} · ${formatFecha(s.fecha_solicitud)} · visita #${s.cita_id}</option>`).join('')}
+    </select>
+    ${pacienteId && !solicitudes.length ? '<small>Registra una petición en Exámenes de laboratorio para facturarla.</small>' : ''}
+  </div>`;
+}
+
+function seleccionarSolicitudFactura(id, valor) {
+  const item = facturaItems.find(i=>i.id===id);
+  if(!item || item.tipo!=='laboratorio') return;
+  const solicitud = _opcionesLaboratorioFactura(item).find(s=>s.id===Number(valor));
+  Object.assign(item, { laboratorioSolicitudId:solicitud?.id || null, desc:solicitud?.tipo_examen || '', precio:0, ganancia:null });
+  renderFacturaItemsUI();
+  calcFacturaTotals();
 }
 
 function renderFacturaItemsUI() {
@@ -22482,11 +22698,11 @@ function renderFacturaItemsUI() {
   el.innerHTML = facturaItems.map(item=>`
     <div class="fact-item-row">
       <select style="width:140px;flex-shrink:0" onchange="updateFactItem(${item.id},'tipo',this.value)">
-        ${TIPOS_SERVICIO_FACTURA.map(t=>`<option value="${t.id}"${item.tipo===t.id?' selected':''}>${t.icon} ${t.label}</option>`).join('')}
+        ${_tiposParaFacturar().map(t=>`<option value="${t.id}"${item.tipo===t.id?' selected':''}>${t.icon} ${t.label}</option>`).join('')}
       </select>
-      <input type="text" value="${escAttr(item.desc)}" placeholder="Descripción..."
-        oninput="updateFactItem(${item.id},'desc',this.value)" style="flex:1;min-width:120px">
-      <input type="number" value="${item.cant}" min="0.01" step="0.01" placeholder="Cant."
+      ${item.tipo==='laboratorio' ? _selectorSolicitudFactura(item) : `<input type="text" value="${escAttr(item.desc)}" placeholder="Descripción..."
+        oninput="updateFactItem(${item.id},'desc',this.value)" style="flex:1;min-width:120px">`}
+      <input type="number" value="${item.cant}" min="0.01" step="0.01" placeholder="Cant."${item.tipo==='laboratorio'?' readonly':''}
         oninput="updateFactItem(${item.id},'cant',parseFloat(this.value)||0)" style="width:65px;flex-shrink:0">
       <input type="number" value="${item.precio}" min="0" step="0.01" placeholder="Precio"
         oninput="updateFactItem(${item.id},'precio',parseFloat(this.value)||0)" style="width:100px;flex-shrink:0">
@@ -22498,8 +22714,17 @@ function renderFacturaItemsUI() {
     </div>`).join('');
 }
 
+function subtotalFactura() {
+  if(!facturaItems.some(i=>i.tipo==='laboratorio')) return facturaItems.reduce((s,i)=>s+(i.cant||0)*(i.precio||0),0);
+  // La factura mixta redondea cada línea a centavos, igual que la base de datos.
+  return facturaItems.reduce((centavos,i)=>{
+    const importe = (i.cant||0)*(i.precio||0);
+    return centavos+Math.round((importe+Math.abs(importe)*Number.EPSILON)*100);
+  },0)/100;
+}
+
 function calcFacturaTotals() {
-  const sub = facturaItems.reduce((s,i)=>s+(i.cant||0)*(i.precio||0),0);
+  const sub = subtotalFactura();
   const s=document.getElementById('fact-subtotal'), t=document.getElementById('fact-total');
   if(s) s.textContent=fmtC(sub);
   if(t) t.textContent=fmtC(sub);
@@ -22516,70 +22741,87 @@ function calcFacturaTotals() {
   }
 }
 
+function _filaFactura(item) {
+  const fila = { descripcion:item.desc, tipo:item.tipo, cantidad:item.cant, precio_unitario:item.precio,
+    subtotal:item.cant*item.precio, inventario_id:item.invId||null };
+  if(item.laboratorioSolicitudId) fila.laboratorio_solicitud_id = item.laboratorioSolicitudId;
+  // Una cifra manual tiene prioridad sobre el porcentaje vigente del servicio.
+  const pct = _balanceManual() ? null : _porcentajeClinica(item.tipo);
+  if(pct!=null) fila.porcentaje_clinica = pct;
+  if(_balanceManual() && Number.isFinite(item.ganancia)) fila.monto_clinica = item.ganancia;
+  return fila;
+}
+
+async function _guardarFacturaOrdinaria(cabecera, lineas) {
+  const {data:factura,error} = await sb.from('facturas').insert(cabecera).select().single();
+  if(error) throw error;
+  const filas = lineas.map(f=>({ ...f, factura_id:factura.id }));
+  let {error:itemsErr} = await sb.from('factura_items').insert(filas);
+  if(itemsErr && _faltaColumna(itemsErr, 'monto_clinica')) {
+    ({error:itemsErr} = await sb.from('factura_items').insert(filas.map(({monto_clinica, ...resto})=>resto)));
+    if(!itemsErr) toast('Factura creada, pero falta ejecutar migracion_balance_manual.sql: la ganancia escrita no se guardó','warning');
+  }
+  if(itemsErr && _faltaColumna(itemsErr, 'porcentaje_clinica')) {
+    ({error:itemsErr} = await sb.from('factura_items').insert(filas.map(({porcentaje_clinica, ...resto})=>resto)));
+    if(!itemsErr) toast('Factura creada. Falta ejecutar migracion_balance_reparto.sql: el balance usará el porcentaje actual','warning');
+  }
+  if(itemsErr) toast('Factura creada pero error al guardar ítems: '+escAttr(itemsErr.message), 'warning');
+}
+
 async function guardarFactura() {
   if(!currentClinicaId){ toast('Sin clínica asignada','error'); return; }
   if(!facturaItems.length){ toast('Agrega al menos un servicio o producto','error'); return; }
-  const sub = facturaItems.reduce((s,i)=>s+(i.cant||0)*(i.precio||0),0);
+  const sub = subtotalFactura();
   if(sub <= 0){ toast('El total de la factura debe ser mayor a cero','error'); return; }
-  const btn = document.querySelector('[onclick="guardarFactura()"]');
-  if(!_lockSubmit('factura', btn)) return;
-  const numero  = await reservarNumFactura();
-  document.getElementById('fact-numero').value = numero;
   const fecha   = document.getElementById('fact-fecha').value||hoy();
   const pacId   = parseInt(document.getElementById('fact-paciente').value)||null;
-  const citaId  = parseInt(document.getElementById('fact-cita-id').value)||null;
+  let citaId    = Number(document.getElementById('fact-cita-id').value)||null;
+  const laboratorio = facturaItems.filter(i=>i.tipo==='laboratorio');
+  if(laboratorio.length) {
+    if(!esClinicaLaboratorio() || !hasPermiso('finanzas')) { toast('Se requiere permiso de Finanzas en la clínica.','error'); return; }
+    for(const item of laboratorio) {
+      const solicitud = _opcionesLaboratorioFactura(item).find(s=>s.id===item.laboratorioSolicitudId);
+      if(!solicitud || !pacId || item.cant!==1 || item.precio<=0 || (citaId && citaId!==solicitud.cita_id)) {
+        toast('Selecciona una petición disponible de la misma visita y escribe su precio.','error'); return;
+      }
+      citaId = solicitud.cita_id;
+    }
+  }
   const notas   = document.getElementById('fact-notas').value.trim();
   const tot     = sub;
   const pac     = pacId ? C.p.find(p=>p.id===pacId) : null;
   const pacNom  = pac ? `${pac.nombre} ${pac.apellidos}` : 'Consumidor Final';
+  const btn = document.querySelector('[onclick="guardarFactura()"]');
+  if(!_lockSubmit('factura', btn)) return;
   setLoading(true);
-  const {data:factData, error:factErr} = await sb.from('facturas').insert({
-    clinica_id:currentClinicaId, numero, paciente_id:pacId, paciente_nombre:pacNom,
-    fecha, estado:'pendiente', subtotal:sub, impuesto_pct:0, impuesto:0,
-    total:tot, notas:notas||null, cita_id:citaId
-  }).select().single();
-  if(factErr){ toast('Error al generar factura','error'); setLoading(false); _unlockSubmit('factura', btn); return; }
-  if(facturaItems.length) {
-    const filas = facturaItems.map(i=>{
-      const fila = {
-        factura_id:factData.id, descripcion:i.desc, tipo:i.tipo,
-        cantidad:i.cant, precio_unitario:i.precio,
-        subtotal:(i.cant||0)*(i.precio||0), inventario_id:i.invId||null
-      };
-      // El porcentaje vigente queda fijado en la línea; solo se envía si la
-      // clínica usa el reparto, así las demás no dependen de la columna nueva.
-      // En modo manual la cifra la escribe quien cobra: fijar aquí el
-      // porcentaje haría que una casilla vacía cayera a un reparto que nadie
-      // acordó, y encima sin avisar.
-      const pct = _balanceManual() ? null : _porcentajeClinica(i.tipo);
-      if(pct!=null) fila.porcentaje_clinica = pct;
-      // Lo escrito a mano se guarda tal cual y manda sobre el porcentaje.
-      if(_balanceManual() && Number.isFinite(i.ganancia)) fila.monto_clinica = i.ganancia;
-      return fila;
-    });
-    let {error:itemsErr} = await sb.from('factura_items').insert(filas);
-    if(itemsErr && _faltaColumna(itemsErr, 'monto_clinica')) {
-      ({error:itemsErr} = await sb.from('factura_items').insert(filas.map(({monto_clinica, ...resto})=>resto)));
-      if(!itemsErr) toast('Factura creada, pero falta ejecutar migracion_balance_manual.sql: la ganancia escrita no se guardó','warning');
-    }
-    if(itemsErr && _faltaColumna(itemsErr, 'porcentaje_clinica')) {
-      ({error:itemsErr} = await sb.from('factura_items').insert(filas.map(({porcentaje_clinica, ...resto})=>resto)));
-      if(!itemsErr) toast('Factura creada. Falta ejecutar migracion_balance_reparto.sql: el balance usará el porcentaje actual','warning');
-    }
-    if(itemsErr) toast('Factura creada pero error al guardar ítems: '+itemsErr.message, 'warning');
+  try {
+    const lineas = facturaItems.map(_filaFactura);
+    const numero = await reservarNumFactura();
+    document.getElementById('fact-numero').value = numero;
+    const cabecera = { clinica_id:currentClinicaId, numero, paciente_id:pacId, paciente_nombre:pacNom,
+      fecha, estado:'pendiente', subtotal:sub, impuesto_pct:0, impuesto:0, total:tot, notas:notas||null, cita_id:citaId };
+    if(laboratorio.length) {
+      const {error} = await sb.rpc('facturar_examenes_laboratorio', {p_factura:cabecera,p_lineas:lineas});
+      if(error) throw new Error(_faltaFuncion(error,'facturar_examenes_laboratorio') ? 'Ejecuta migracion_laboratorio.sql en Supabase para facturar los exámenes.' : error.message);
+    } else await _guardarFacturaOrdinaria(cabecera, lineas);
+    toast(`${_docFactura().sing} generad${_docFactura().gen} 🧾`);
+    closeModal('modal-factura');
+    await loadAll(); renderFinanzas();
+    if(laboratorio.length) refrescarLaboratorio();
+  } catch(error) {
+    toast('Error al generar factura: '+escAttr(error.message || error),'error');
+  } finally {
+    _unlockSubmit('factura', btn); setLoading(false);
   }
-  toast(`${_docFactura().sing} generad${_docFactura().gen} 🧾`);
-  _unlockSubmit('factura', btn);
-  closeModal('modal-factura');
-  await loadAll(); renderFinanzas(); setLoading(false);
 }
 
 async function pagarFactura(id) {
   const fact = (C.fact||[]).find(f=>f.id===id);
   if(!fact) return;
+  const conLaboratorio = (C.factItems||[]).some(i=>i.facturaId===id && i.tipo==='laboratorio');
   const metodosOpts = ['efectivo','tarjeta','transferencia','cheque','otro']
     .map(m=>`<option value="${m}">${m.charAt(0).toUpperCase()+m.slice(1)}</option>`).join('');
-  const ok = await customConfirm({icon:'✅',title:'Confirmar pago',
+  const confirmacion = customConfirm({icon:'✅',title:'Confirmar pago',
     msg:`¿Confirmas el pago de la factura <strong>${fact.numero||'#'+id}</strong>?<br>Total: <strong>${fmtC(fact.total)}</strong><br><br>
       <label style="font-size:13px;font-weight:600">Método de pago:<br>
         <select id="pagar-metodo" style="margin-top:6px;width:100%;padding:8px 10px;border:1.5px solid var(--border);border-radius:8px;font-size:13px">
@@ -22587,12 +22829,28 @@ async function pagarFactura(id) {
         </select>
       </label>`,
     okText:'Confirmar pago',danger:false});
+  const desdeExpediente = conLaboratorio && document.querySelector('.modal-overlay.open:not(#modal-confirm)');
+  if(desdeExpediente) openModalOverlay('modal-confirm');
+  const ok = await confirmacion;
+  if(desdeExpediente) document.getElementById('modal-confirm').style.zIndex = '';
   if(!ok) return;
   const metodo = document.getElementById('pagar-metodo')?.value || 'efectivo';
   if(_pagandoFactura) return;
   _pagandoFactura = true;
   setLoading(true);
   try {
+  if(conLaboratorio) {
+    const {data,error} = await sb.rpc('cobrar_examenes_laboratorio', {
+      p_factura:id,p_metodo:metodo,p_fecha:hoy(),p_creado_por:currentUser?.name||null
+    });
+    if(error) {
+      toast('No se pudo confirmar el pago: '+escAttr(error.message),'error');
+    } else {
+      toast(data ? 'Factura pagada · ingreso registrado en Finanzas' : 'Esta factura ya estaba pagada.');
+    }
+    await loadAll(); renderFacturasList(); refrescarLaboratorio();
+    return;
+  }
   // Solo pasa a pagada si seguía pendiente: si otro equipo ya la cobró, o el
   // cambio no se guardó, no se registra un segundo ingreso ni se descuenta el
   // inventario otra vez.
@@ -22652,7 +22910,7 @@ async function pagarFactura(id) {
   const invMsg = itemsFact.length ? ` · ${itemsFact.length} producto(s) descontado(s) del inventario` : '';
   toast('Factura pagada ✅ — ingreso registrado automáticamente' + invMsg);
   await loadAll(); renderFacturasList(); setLoading(false);
-  } finally { _pagandoFactura = false; }
+  } finally { _pagandoFactura = false; setLoading(false); }
 }
 let _pagandoFactura = false;
 
@@ -22664,9 +22922,11 @@ const TIPOS_SERVICIO_FACTURA = [
   { id:'consulta',      label:'Consulta',      icon:'👨‍⚕️' },
   { id:'procedimiento', label:'Procedimiento', icon:'🔬' },
   { id:'examen',        label:'Examen',        icon:'🧪' },
+  { id:'laboratorio',   label:'Exámenes de laboratorio', icon:'⚗️' },
   { id:'servicio',      label:'Servicio',      icon:'🩺' },
   { id:'producto',      label:'Producto',      icon:'📦' },
 ];
+function _tiposParaFacturar() { return TIPOS_SERVICIO_FACTURA.filter(t=>t.id!=='laboratorio' || esClinicaLaboratorio()); }
 let _repartoDisponible = true;
 let _topeDatos = { fin:false, fact:false };
 function _datosTruncados() { return _topeDatos.fin || _topeDatos.fact; }
@@ -23035,7 +23295,7 @@ function renderBalanceFinanzas() {
     bAv.noRepartible ? `ℹ️ ${fmtC(bAv.noRepartible)} cobrados por encima del detalle de las líneas (impuesto u otros conceptos): cuentan para la ${entidad} y no se reparten.` : '',
     bAv.anulados ? `ℹ️ ${fmtC(bAv.anulados)} corresponden a ${_docFactura().plural.toLowerCase()} anuladas: su cobro no cuenta como venta del período.` : '',
     _topeDatos.fin ? '⚠️ No se pudo cargar el historial de Finanzas. Revisa la conexión antes de usar el balance.'
-      : _datosTruncados() ? '⚠️ El historial de documentos alcanzó el límite de carga. Revisa que el período incluya todos sus documentos.' : '',
+      : _datosTruncados() ? '⚠️ No se pudo cargar el historial completo de facturas. Revisa la conexión antes de usar el balance.' : '',
     r.estimados ? `ℹ️ ${r.estimados} línea(s) se facturaron antes de configurar el reparto y usan el porcentaje actual (marcadas con *).` : '',
   ].filter(Boolean).map(t=>`<div class="balance-aviso">${t}</div>`).join('');
 
@@ -23114,7 +23374,7 @@ function renderBalanceFinanzas() {
     ${modos}
     ${manual ? `<p class="balance-nota" style="margin-top:14px">Al generar una factura aparece una casilla <strong>Gana ${entidad}</strong> junto al precio de cada línea: ahí se escribe cuánto de lo cobrado queda a la ${entidad}. Lo ya cobrado no cambia si vuelves al modo por porcentaje.</p>`
     : `<p class="balance-nota" style="margin-top:14px">Por tipo de servicio. Se fija en cada línea al emitir o cobrar la factura, así que cambiarlo no altera lo ya cobrado. Deja vacío el tipo que no aplique.</p>
-    <div class="balance-config-grid">${TIPOS_SERVICIO_FACTURA.map(t=>{
+    <div class="balance-config-grid">${_tiposParaFacturar().map(t=>{
       const pct = _porcentajeClinica(t.id);
       return `<label class="balance-pct" for="reparto-${t.id}">
         <span>${t.icon} ${t.label}</span>
@@ -23204,7 +23464,7 @@ async function guardarRepartoServicios() {
   if(!puedeVerBalance()) { toast('El balance solo está disponible para el médico administrativo o el administrador de la empresa','error'); return; }
   if(!_exigeClinica()) return;
   const valores = [], vacios = [];
-  for(const t of TIPOS_SERVICIO_FACTURA) {
+  for(const t of _tiposParaFacturar()) {
     const input = document.getElementById('reparto-'+t.id);
     const leido = _leerPorcentaje(input?.value);
     if(leido.vacio) { vacios.push(t.id); continue; }
@@ -23305,9 +23565,12 @@ async function anularFactura(id) {
   const ok = await customConfirm({icon:'❌',title:'Anular factura',msg:'¿Seguro que deseas anular esta factura?',okText:'Anular',danger:true});
   if(!ok) return;
   setLoading(true);
-  await sb.from('facturas').update({estado:'anulada'}).eq('id',id);
+  const conLaboratorio = (C.factItems||[]).some(i=>i.facturaId===id && i.laboratorioSolicitudId);
+  const {error} = await sb.from('facturas').update({estado:'anulada'}).eq('id',id).eq('clinica_id',currentClinicaId);
+  if(error) { setLoading(false); toast('No se pudo anular la factura: '+escAttr(error.message),'error'); return; }
   toast('Factura anulada');
   await loadAll(); renderFacturasList(); setLoading(false);
+  if(conLaboratorio) refrescarLaboratorio();
 }
 
 async function eliminarFactura(id) {
@@ -23326,12 +23589,14 @@ async function eliminarFactura(id) {
   setLoading(true);
   // La RPC hace toda la limpieza en una sola transacción. Mientras la migración
   // se aplica, se conserva una ruta compatible para instalaciones anteriores.
+  const conLaboratorio = (C.factItems||[]).some(i=>i.facturaId===id && i.laboratorioSolicitudId);
   let {error} = await sb.rpc('eliminar_factura_completa',{p_factura_id:id});
   if(error && _faltaFuncion(error,'eliminar_factura_completa')) error = await _eliminarFacturaCompat(f);
   setLoading(false);
   if(error) { toast('Error al eliminar: '+error.message,'error'); return; }
   toast('Factura eliminada');
   await loadAll(); renderFinanzas();
+  if(conLaboratorio) refrescarLaboratorio();
 }
 
 async function _eliminarFacturaCompat(f) {
@@ -24782,6 +25047,7 @@ function openModalMascota(id, clienteId) {
   document.getElementById('mas-raza').value          = m?.raza || '';
   document.getElementById('mas-sexo').value          = m?.sexo || '';
   document.getElementById('mas-fechanac').value      = m?.fechaNac || '';
+  document.getElementById('mas-fechanac').max = hoy();
   document.getElementById('mas-esterilizado').value  = m?.esterilizado || 'no';
   document.getElementById('mas-color').value         = m?.color || '';
   document.getElementById('mas-microchip').value     = m?.microchip || '';
@@ -24949,14 +25215,9 @@ function renderDetalleMascota(mid) {
     <div class="card-header"><h3>📅 Citas</h3><button class="btn btn-primary btn-sm" onclick="openModalCitaMascota(${mid})">+ Nueva</button></div>
     ${citasMascota.length ? citasMascota.map(c => {
       const abierta = _citaAbierta(c);
-      const [,mm,dd] = c.fecha.split('-');
-      const MESES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
       const veterinario = C.prof.find(pr => pr.id === c.medicoId);
       return `<div class="cita-item ${escAttr(c.estado)}" style="gap:10px;flex-wrap:wrap">
-        <div style="width:38px;flex-shrink:0;text-align:center;background:var(--primary-light);border-radius:8px;padding:5px 2px">
-          <div style="font-size:13px;font-weight:800;color:var(--primary);line-height:1">${dd}</div>
-          <div style="font-size:10px;color:var(--primary);text-transform:uppercase;font-weight:600">${MESES[parseInt(mm)-1]}</div>
-        </div>
+        ${_fechaCitaHTML(c.fecha)}
         <div style="flex:1;min-width:0">
           <div class="cita-paciente">${c.hora} · ${escAttr(c.motivo||'')}</div>
           <div class="cita-motivo">
@@ -25241,11 +25502,13 @@ function _calFranjasHTML({ columnas, rango, paso, citasPorColumna, fechaPorColum
 }
 
 function _nuevaCitaEnSlot(fecha, hora, medicoId) {
-  openModalCita();
-  const fechaEl = document.getElementById('c-fecha');
-  fechaEl.value = fecha;
-  if(fechaEl._flatpickr) fechaEl._flatpickr.setDate(fecha, false);
-  if(medicoId) { const sel = document.getElementById('c-medico'); if(sel) sel.value = medicoId; }
+  if(fecha<hoy() || (fecha===hoy() && hora<_getMinHoraHoy())) {
+    toast('Selecciona un horario futuro para la nueva cita.','warning');
+    return;
+  }
+  openModalCita(null,fecha);
+  const medico = document.getElementById('c-medico');
+  if(medicoId && !medico.disabled) medico.value = medicoId;
   onCitaHorarioChange();
   const horaSel = document.getElementById('c-hora');
   if(horaSel) horaSel.value = hora;
@@ -25273,14 +25536,7 @@ function renderVistaDia() {
   const paso = 30;
 
   el.innerHTML = `
-    <div class="cal-nav">
-      <div class="cal-nav-btns">
-        <button class="btn-ghost" onclick="navDia(-1)">‹</button>
-        <button class="btn-ghost" onclick="navDia(0)" style="font-size:11px;padding:5px 8px">Hoy</button>
-        <button class="btn-ghost" onclick="navDia(1)">›</button>
-      </div>
-      <h4>${formatFecha(fecha)}${fecha===hoy()?' <span class="tag tag-blue" style="font-size:10px">Hoy</span>':''}</h4>
-    </div>
+    ${_navFechaAgenda(fecha,'día',dir=>`navFechaCitas(${dir})`,'navFechaCitas(0,this.value)')}
     ${citasDia.length ? '' : '<p class="text-light" style="font-size:12px;margin-bottom:8px">Sin citas este día. Toca una franja para agendar.</p>'}
     <div class="cal-tl-scroll">
       ${_calFranjasHTML({
@@ -25291,10 +25547,14 @@ function renderVistaDia() {
     </div>`;
 }
 
-function navDia(dir) {
-  if(dir === 0) selCalDate = hoy();
-  else { const d = new Date(selCalDate+'T12:00:00'); d.setDate(d.getDate()+dir); selCalDate = fechaLocal(d); }
-  renderVistaDia();
+function navFechaCitas(dias, fecha) {
+  if(fecha || dias===0) selCalDate = fecha || hoy();
+  else {
+    const dia = new Date(selCalDate+'T12:00:00');
+    dia.setDate(dia.getDate()+dias);
+    selCalDate = fechaLocal(dia);
+  }
+  switchCitasTab(citasTab);
 }
 
 // ── VISTA SEMANA: una columna por día, para un profesional ──
@@ -25341,13 +25601,9 @@ function renderVistaSemana() {
 
   const lunes = dias[0], domingo = dias[6];
   el.innerHTML = `
-    <div class="cal-nav" style="flex-wrap:wrap;gap:8px">
-      <div class="cal-nav-btns">
-        <button class="btn-ghost" onclick="navSemana(-1)">‹</button>
-        <button class="btn-ghost" onclick="navSemana(0)" style="font-size:11px;padding:5px 8px">Hoy</button>
-        <button class="btn-ghost" onclick="navSemana(1)">›</button>
-      </div>
-      <h4 style="font-size:13px">${formatFecha(lunes)} — ${formatFecha(domingo)}</h4>
+    ${_navFechaAgenda(selCalDate,'semana',dir=>`navFechaCitas(${dir*7})`,'navFechaCitas(0,this.value)')}
+    <div class="agenda-semana-filtros">
+      <strong>${formatFecha(lunes)} — ${formatFecha(domingo)}</strong>
       ${selMedico}
     </div>
     <div class="cal-tl-scroll semana-grid">
@@ -25366,8 +25622,8 @@ function _semanaListaHTML(dias, citas) {
   const DOW = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
   const chips = dias.map((f,i) => {
     const n = citas.filter(c => c.fecha === f).length;
-    return `<span class="wk-chip${f===hoy()?' hoy':''}${f===selCalDate?' sel':''}" onclick="selCalDate='${f}';renderVistaSemana()">
-      <b>${DOW[i]}</b><span>${f.slice(8)}</span>${n?`<i>${n}</i>`:''}</span>`;
+    return `<button type="button" class="wk-chip${f===hoy()?' hoy':''}${f===selCalDate?' sel':''}" aria-label="${formatFecha(f)}" aria-pressed="${f===selCalDate}" onclick="navFechaCitas(0,'${f}')">
+      <b>${DOW[i]}</b><span>${f.slice(8)}</span>${n?`<i>${n}</i>`:''}</button>`;
   }).join('');
 
   const porDia = dias.map((f,i) => {
@@ -25391,13 +25647,6 @@ function _semanaListaHTML(dias, citas) {
 
   return `<div class="wk-strip">${chips}</div>${porDia || '<div class="empty-state" style="padding:26px"><div class="empty-icon">📅</div><p>Sin citas esta semana</p></div>'}`;
 }
-
-function navSemana(dir) {
-  if(dir === 0) selCalDate = hoy();
-  else { const d = new Date(selCalDate+'T12:00:00'); d.setDate(d.getDate() + dir*7); selCalDate = fechaLocal(d); }
-  renderVistaSemana();
-}
-
 
 // Acciones de una cita en las listas. Cancelar sustituye a eliminar: borrar la
 // fila destruía el historial y hacía inútil cualquier estadística de asistencia.

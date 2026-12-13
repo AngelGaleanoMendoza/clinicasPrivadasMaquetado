@@ -46,7 +46,8 @@
     const anterior = datos?.clinica === clinica ? el('anio').value : '';
     if (datos?.clinica !== clinica) el('periodo').value = 'mes';
     datos = null;
-    el('anio').replaceChildren();
+    el('anio').value = anterior || hoy().slice(0,4);
+    el('anios').replaceChildren();
     el('datos').replaceChildren();
     el('estado').textContent = 'Consultando caja y expediente fiscal…';
     const contable = hasPermiso('contabilidad');
@@ -81,8 +82,7 @@
       for (const mes of conflictos) { fiscal.delete(mes); avisos.push('Versiones con ingresos diferentes para '+mes); }
       datos = {clinica,fiscal,movimientos:movimientos.data,avisos,contable};
       const years = new Set([hoy().slice(0,4),...Array.from(fiscal.keys(),m=>m.slice(0,4)),...movimientos.data.map(r=>r.fecha.slice(0,4))]);
-      for (const year of Array.from(years).sort().reverse()) el('anio').add(new Option(year,year));
-      if (years.has(anterior)) el('anio').value = anterior;
+      for (const year of Array.from(years).sort().reverse()) el('anios').append(new Option(year,year));
       mostrar();
     } catch (error) {
       if (vigente()) el('estado').textContent = 'No se pudo consultar Caja. '+error.message;
@@ -91,7 +91,14 @@
 
   function mostrar() {
     if (!datos || datos.clinica !== currentClinicaId) return;
-    const year = el('anio').value, tipo = el('periodo').value;
+    const campo = el('anio');
+    if (!campo.validity.valid) {
+      el('datos').replaceChildren();
+      el('estado').textContent = 'Elige un año válido para consultar la caja.';
+      return;
+    }
+    const year = String(campo.valueAsNumber).padStart(4,'0'), tipo = el('periodo').value;
+    campo.value = year;
     const fiscal = new Map([...datos.fiscal].filter(([mes]) => mes.startsWith(year+'-')));
     const cobros = new Map();
     for (const r of datos.movimientos.filter(r=>r.fecha.startsWith(year+'-'))) {

@@ -20,7 +20,7 @@ function extraer(name) {
 const code=['_contextoEstablecimiento','_textoEstablecimiento','_tipoServicio','_porcentajeClinica','_balanceManual',
   '_facturaDeIngreso','_indiceFacturasPorNumero',
   '_facturasConRastroDeCobro','_tieneRastroDeCobro','_facturaVale','_pctDeLinea','_baseFactura','_repartoFactura','_factorCobro','_facturasDelBalance','_lineasBalance',
-  '_resumenBalance','_pctGrupoBalance','calcFacturaTotals','renderFacturaItemsUI',
+  '_resumenBalance','_pctGrupoBalance','_tiposParaFacturar','subtotalFactura','calcFacturaTotals','renderFacturaItemsUI',
   'eliminarFactura'].map(extraer).join('\n');
 
 const preambulo=`

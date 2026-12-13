@@ -49,7 +49,7 @@ const preambulo=`
   // La revisión del día de Lumi tiene su propia prueba (tests/lumi-dia.cjs).
   const _lumiDiaAplica=()=>false, _pintarLumiDia=()=>{};
   // Las órdenes médicas viven en js/ordenes-medicas.js (tests/ordenes-medicas.cjs).
-  const puedeUsarOrdenes=()=>false;
+  const puedeUsarOrdenes=()=>false, puedeUsarLaboratorio=()=>false;
   ${permisos}
   ${empresa}
   ${['_etiquetaRol','_contextoEstablecimiento','_textoEstablecimiento','actualizarIdentidadEstablecimiento','permisosEfectivos','hasPermiso','puedeVerBalance','puedeAbrirFarmacia','puedeGestionarProcedimientosClinicos','applyRoleMenu','_syncBuscadorGlobal',

@@ -20,7 +20,7 @@ const ctx = {DOSIS_UNIDADES:['tableta(s)','cápsula(s)','mg','ml'], C:{ventas:[]
 vm.createContext(ctx);
 const lineaConst = name => { const m = new RegExp('^const ' + name + ' = .*$', 'm').exec(source); assert(m, 'No se encontró ' + name); return m[0]; };
 vm.runInContext(['fechaLocal','escAttr','_jsArg','_getEdadNum','calcEdad','_mismoDiaOtroMes','_lunesSemanaISO','_fechaAlertaVenc',
-  'parseDosisStr','_siguienteNumeroVenta','_agregarFilasBackup','_tablasDesdeBackupV2'].map(extraer).join('\n')
+  'parseDosisStr','_siguienteNumeroVenta','_agregarFilasBackup','_tablasDesdeBackupV2','_agruparMuestrasLaboratorio','_resumenLaboratorioPDF'].map(extraer).join('\n')
   + '\n' + lineaConst('_partesNumeroVenta') + '\nconst _sanitizarUsuarioBackup = u => u;', ctx);
 const f = ctx;
 
@@ -90,5 +90,20 @@ const orden = /const orden=\[([^\]]+)\]/.exec(source)[1];
 const pos = n => orden.indexOf(`'${n}'`);
 for (const [antes, despues] of [['proveedores','compras'],['compras','compra_items'],['compras','inventario_lotes'],['inventario_lotes','venta_items'],['clientes_comerciales','ventas'],['ventas','venta_cobros']])
   assert(pos(antes) >= 0 && pos(antes) < pos(despues), `${antes} se restaura antes que ${despues}`);
+
+const visitas = [{id:7,fecha:'2026-12-01'}, {id:8,fecha:'2026-12-01'}];
+const peticiones = [7,8].map(id=>({id,cita_id:id,paciente_id:3,fecha_solicitud:'2026-12-01',tipo_examen:'Hemograma'}));
+const muestra = {id:5,solicitud_id:8,fecha_muestra:'2026-12-02',tipo_muestra:'Sangre'};
+const laboratorio = f._agruparMuestrasLaboratorio(peticiones,[muestra]);
+const resumen = f._resumenLaboratorioPDF(laboratorio,visitas);
+assert.match(resumen[0].visita,/#8/);
+assert.match(resumen[0].muestras,/2026-12-02 · Sangre/);
+assert.match(resumen[1].visita,/#7/);
+assert.match(resumen[1].muestras,/Sin muestra/);
+const restaurado = f._tablasDesdeBackupV2({pacientes:[{paciente:{id:3},citas:visitas,laboratorio}]});
+assert.deepEqual(JSON.parse(JSON.stringify(restaurado.laboratorio_solicitudes)),peticiones);
+assert.deepEqual(JSON.parse(JSON.stringify(restaurado.laboratorio_muestras)),[muestra]);
+for (const [antes, despues] of [['citas','laboratorio_solicitudes'],['laboratorio_solicitudes','laboratorio_muestras'],['laboratorio_solicitudes','factura_items']])
+  assert(pos(antes) >= 0 && pos(antes) < pos(despues));
 
 console.log('OK: semana ISO, meses del calendario, alerta de vencimiento, edad, dosis por peso, escape de textos, numeración de ventas y restauración del respaldo.');

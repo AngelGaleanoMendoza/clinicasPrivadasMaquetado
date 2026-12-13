@@ -155,7 +155,16 @@ WITH requisitos(orden, migracion, clase, objeto) AS (VALUES
   (20, 'contabilidad',               'politica',    'venta_items_clinica'),
   (20, 'contabilidad',               'politica',    'venta_cobros_clinica'),
   (20, 'contabilidad',               'columna',     'compra_items.lote'),
-  (20, 'contabilidad',               'indice',      'idx_ventas_numero')
+  (20, 'contabilidad',               'indice',      'idx_ventas_numero'),
+
+  (21, 'laboratorio',                'tabla',       'laboratorio_solicitudes'),
+  (21, 'laboratorio',                'tabla',       'laboratorio_muestras'),
+  (21, 'laboratorio',                'columna',     'factura_items.laboratorio_solicitud_id'),
+  (21, 'laboratorio',                'indice',      'lab_una_factura_vigente'),
+  (21, 'laboratorio',                'disparador',  'validar_solicitud_laboratorio'),
+  (21, 'laboratorio',                'disparador',  'validar_muestra_laboratorio'),
+  (21, 'laboratorio',                'funcion',     'facturar_examenes_laboratorio'),
+  (21, 'laboratorio',                'funcion',     'cobrar_examenes_laboratorio')
 
 ),
 

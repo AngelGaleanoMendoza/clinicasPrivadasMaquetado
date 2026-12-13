@@ -1,0 +1,101 @@
+/* Campos reales del formulario y panel compartido por fechas, períodos y horarios. */
+.lm-cal-activo :is(input[type=date],input[type=month],input[type=week],input[type=time],input[type=datetime-local],input[data-anio],select[data-horario]){
+  min-width:0;max-width:100%;min-height:38px;border:1px solid var(--border);
+  border-radius:10px;background-color:var(--card);color:var(--text);
+  font:inherit;font-variant-numeric:tabular-nums;cursor:pointer;
+}
+.lm-cal-activo :is(input[type=date],input[type=month],input[type=week],input[type=time],input[type=datetime-local],input[data-anio],select[data-horario]):focus-visible{
+  outline:2px solid var(--primary);outline-offset:2px;
+}
+.lm-cal-activo :is(input[type=date],input[type=month],input[type=week],input[type=time],input[type=datetime-local])::-webkit-calendar-picker-indicator{
+  pointer-events:none;opacity:.68;
+}
+.lm-cal-activo body.dark :is(input[type=date],input[type=month],input[type=week],input[type=time],input[type=datetime-local],input[data-anio],select[data-horario]){color-scheme:dark}
+
+/* Algunos equipos muestran el mes primero incluso con la página en español.
+   Se ordenan las partes editables del control, sin duplicar ni ocultar su valor. */
+@supports selector(input::-webkit-datetime-edit-day-field){
+  .lm-cal-activo input[type=date]::-webkit-datetime-edit-fields-wrapper{display:inline-flex;align-items:baseline}
+  .lm-cal-activo input[type=date]::-webkit-datetime-edit-text{display:none}
+  .lm-cal-activo input[type=date]::-webkit-datetime-edit-day-field,
+  .lm-cal-activo input[type=date]::-webkit-datetime-edit-month-field{
+    padding-right:9px;
+    background-image:linear-gradient(111deg,transparent 43%,currentColor 45%,currentColor 56%,transparent 58%);
+    background-repeat:no-repeat;background-position:right 2px center;background-size:5px .85em;
+  }
+  .lm-cal-activo input[type=date]::-webkit-datetime-edit-day-field{order:1}
+  .lm-cal-activo input[type=date]::-webkit-datetime-edit-month-field{order:2}
+  .lm-cal-activo input[type=date]::-webkit-datetime-edit-year-field{order:3}
+}
+
+#calendario-lumea{
+  position:fixed;inset:auto;margin:0;padding:16px;width:min(338px,calc(100vw - 16px));
+  max-width:none;max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);overflow:auto;
+  background:var(--card);color:var(--text);font:inherit;text-align:left;
+  border:1px solid var(--border);border-radius:17px;
+  box-shadow:0 20px 60px rgba(15,23,42,.22),0 3px 12px rgba(15,23,42,.08);
+  overscroll-behavior:contain;font-variant-numeric:tabular-nums;
+}
+#calendario-lumea::backdrop{background:rgba(15,23,42,.08)}
+body.dark #calendario-lumea{color-scheme:dark;box-shadow:0 18px 60px rgba(0,0,0,.45)}
+#calendario-lumea [hidden]{display:none!important}
+#calendario-lumea button,#calendario-lumea select,#calendario-lumea input{
+  max-width:100%;min-width:0;font:inherit;color:inherit;
+}
+#calendario-lumea button{
+  display:inline-flex;justify-content:center;align-items:center;
+  border:1px solid transparent;border-radius:9px;background:transparent;cursor:pointer;
+}
+#calendario-lumea button:enabled:hover{background:var(--primary-light);color:var(--primary-dark)}
+#calendario-lumea :is(button,select,input):focus-visible{outline:2px solid var(--primary);outline-offset:1px}
+#calendario-lumea button:disabled{opacity:.32;cursor:default}
+.lm-cal-cab,.lm-cal-nav,.lm-cal-pie,.lm-cal-periodo,.lm-cal-horas{display:flex;align-items:center;gap:8px}
+.lm-cal-cab{justify-content:space-between;margin-bottom:12px}
+.lm-cal-cab h2{font-size:16px;font-weight:700;line-height:1.35;letter-spacing:-.02em;margin:0}
+.lm-cal-lectura{font-size:12px;line-height:1.4;color:var(--text-light);margin:3px 0 0}
+.lm-cal-anuncio{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#calendario-lumea [data-cal-cerrar]{width:30px;height:30px;font-size:22px;line-height:1;color:var(--text-light)}
+.lm-cal-nav{justify-content:space-between;margin-bottom:10px}
+.lm-cal-periodo{justify-content:center;flex:1}
+#calendario-lumea :is(.lm-cal-periodo,.lm-cal-horas) :is(input,select){
+  border:1px solid var(--border);border-radius:8px;background:var(--bg);
+  height:36px;padding:0 7px;font-size:14px;font-weight:600;
+}
+#calendario-lumea [data-cal-anio]{width:75px}
+#calendario-lumea [data-cal-mes]{width:114px}
+#calendario-lumea .lm-cal-flecha{width:32px;height:36px;border-color:var(--border);color:var(--text-light)}
+.lm-cal-flecha::before{content:"";width:8px;height:8px;border:solid currentColor;border-width:0 1.8px 1.8px 0;transform:rotate(135deg);margin-left:3px}
+.lm-cal-flecha[data-cal-salto="1"]::before{transform:rotate(-45deg);margin-left:0;margin-right:3px}
+.lm-cal-semana,.lm-cal-dias{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;text-align:center}
+.lm-cal-semana{font-size:11px;font-weight:650;color:var(--text-light);padding:6px 0}
+#calendario-lumea [data-cal-dia]{height:35px;font-size:14px;font-weight:500}
+#calendario-lumea [aria-current=date]{border-color:var(--primary);color:var(--primary-dark);font-weight:700}
+#calendario-lumea button[aria-pressed=true],#calendario-lumea button[data-cal-aplicar]{background:var(--primary-dark);color:white}
+body.dark #calendario-lumea button[aria-pressed=true],body.dark #calendario-lumea button[data-cal-aplicar]{background:var(--primary);color:#08243a}
+.lm-cal-periodos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.lm-cal-sugeridos{padding-top:12px}
+.lm-cal-sugeridos h3{font-size:12px;color:var(--text-light);margin:0 0 6px}
+.lm-cal-sugeridos .lm-cal-periodos{max-height:124px;overflow:auto;padding:2px}
+#calendario-lumea .lm-cal-periodos button{min-height:38px;padding:4px;font-size:13px;border-color:var(--border);overflow-wrap:anywhere}
+#calendario-lumea[data-tipo=horario] .lm-cal-periodos{max-height:min(45vh,280px);overflow:auto;padding:2px}
+.lm-cal-horas{align-items:flex-end}
+.lm-cal-dias+.lm-cal-horas{border-top:1px solid var(--border);margin-top:10px;padding-top:10px}
+.lm-cal-horas label{display:grid;flex:1;min-width:0;gap:5px;font-size:12px;font-weight:600;color:var(--text-light)}
+#calendario-lumea .lm-cal-horas :is(select,input){width:100%;color:var(--text)}
+.lm-cal-pie{justify-content:flex-end;border-top:1px solid var(--border);margin-top:12px;padding-top:10px}
+.lm-cal-pie:not(:has(button:not([hidden]))){display:none}
+#calendario-lumea .lm-cal-pie button{min-height:32px;padding:3px 11px;font-size:13px;font-weight:650}
+#calendario-lumea [data-cal-hoy]{background:var(--primary-light);color:var(--primary-dark)}
+#calendario-lumea [data-cal-borrar]{margin-right:auto;color:var(--text-light)}
+.lm-cal-vacio{padding:8px 0;font-size:13px;color:var(--text-light)}
+@media(max-width:540px){
+  #calendario-lumea{
+    top:auto!important;left:50%!important;bottom:8px;transform:translateX(-50%);
+    width:min(400px,calc(100vw - 16px));padding:16px 16px max(16px,env(safe-area-inset-bottom));
+    border-radius:20px;max-height:calc(100dvh - 16px);
+  }
+  #calendario-lumea::backdrop{background:rgba(15,23,42,.36)}
+  #calendario-lumea [data-cal-dia]{height:40px}
+  #calendario-lumea :is(.lm-cal-periodo,.lm-cal-horas) :is(input,select){font-size:16px;height:40px}
+  #calendario-lumea .lm-cal-pie button,#calendario-lumea .lm-cal-flecha{min-height:40px}
+}
