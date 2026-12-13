@@ -325,7 +325,33 @@ const FILAS = [
     const medidas = await p.evaluate(() => ({ancho:document.querySelector('#modal-nota .modal').getBoundingClientRect().width, alto:document.getElementById('n-contenido').getBoundingClientRect().height}));
     assert.ok(medidas.ancho >= 1100, 'La nota ocupa casi toda la pantalla en escritorio (' + Math.round(medidas.ancho) + ' px)');
     assert.ok(medidas.alto >= 280, 'El cuadro de la nota es alto (' + Math.round(medidas.alto) + ' px)');
+    // Con historial previo del paciente: ocupa todo el ancho bajo Paciente | Tipo | Fecha.
+    await p.evaluate(() => { C.n.push({id:70, pacienteId:1, tipo:'evolucion', titulo:'Control previo', contenido:'Paciente estable', fecha:'2026-12-01', estado:'finalizada'}); setPacienteSelect('n-paciente', 1); });
+    const rej = await p.evaluate(() => {
+      const r = id => document.getElementById(id).getBoundingClientRect();
+      const grid = document.querySelector('#modal-nota .form-grid').getBoundingClientRect();
+      const fecha = document.getElementById('n-fecha').closest('.form-group').getBoundingClientRect();
+      return {visible:!document.getElementById('n-historial').hidden, hist:r('n-historial'), grid, pac:r('n-paciente-wrap'), fecha,
+        tipo:document.getElementById('n-tipo').closest('.form-group').getBoundingClientRect()};
+    });
+    assert.ok(rej.visible, 'El historial del paciente se muestra en la nota');
+    assert.ok(rej.hist.width >= rej.grid.width * 0.95, `El historial ocupa todo el ancho (${Math.round(rej.hist.width)} de ${Math.round(rej.grid.width)} px)`);
+    assert.ok(Math.abs(rej.pac.top - rej.tipo.top) < 2 && Math.abs(rej.pac.top - rej.fecha.top) < 2, 'Paciente, Tipo y Fecha van en la misma fila');
+    assert.ok(rej.hist.top > rej.pac.bottom - 1, 'El historial va debajo de esa fila');
+    assert.ok(rej.fecha.width >= 165, 'La fecha cabe completa (' + Math.round(rej.fecha.width) + ' px)');
     await foto(p, '07-nota-grande', '#modal-nota .modal');
+    // Al cerrar sesión no queda abierta ninguna ventana de órdenes de la clínica anterior.
+    await p.evaluate(() => OM.abrirResultados(C.ordenes[0].id));
+    await p.evaluate(() => _vaciarCache());
+    assert.equal(await p.$eval('#modal-orden-resultados', e => e.classList.contains('open')), false, 'Cerrar sesión cierra los resultados abiertos');
+    assert.equal(await p.$eval('#view-ordenes', e => e.innerHTML), '');
+    // El respaldo de la clínica incluye el listado de pruebas y las órdenes.
+    assert.deepEqual(await p.evaluate(() => ['catalogo_examenes', 'ordenes_medicas'].filter(t => BACKUP_TABLAS.some(d => d.tabla === t))), ['catalogo_examenes', 'ordenes_medicas']);
+    const rest = await p.evaluate(() => {
+      const t = _tablasDesdeBackupV2({pacientes:[{paciente:{id:1}, ordenesMedicas:[{id:5, paciente_id:1}]}], datosClinica:{catalogoExamenes:[{id:9}]}});
+      return [t.ordenes_medicas?.length, t.catalogo_examenes?.length];
+    });
+    assert.deepEqual(rest, [1, 1], 'Restaurar un respaldo repone órdenes y listado');
     await ctx.close();
     // Sin permiso de recetas ni de órdenes, la botonera no aparece.
     ({ctx, p} = await abrir({usuario:{id:'u5', name:'Ana', role:'Enfermería', key:'enfermeria', permisos:['pacientes', 'notas']}}));

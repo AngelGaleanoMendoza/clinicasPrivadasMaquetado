@@ -681,7 +681,7 @@ body.dark .excel-modal p.excel-aviso{color:#FCD34D}
 .form-group>*{max-width:100%}
 .form-grid.cols-1{grid-template-columns:1fr}
 #n-pac-txt{width:100%}
-.nota-historial{min-width:0;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--bg);font-size:13px;overflow-wrap:anywhere}
+.nota-historial{grid-column:1/-1;min-width:0;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--bg);font-size:13px;overflow-wrap:anywhere}
 .nota-historial-cabecera{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
 .nota-historial summary{padding:8px 0;cursor:pointer;font-weight:600}
 .nota-historial>details{margin-top:6px}
@@ -2877,13 +2877,13 @@ body.dark .bg-cuadre{color:#6EE7B7}
 .nota-botonera-estado{margin-left:auto;font-size:12px;font-weight:700;color:#15803D}
 body.dark .nota-botonera-estado{color:#6EE7B7}
 @media(min-width:900px){
-  .modal-nota-grande>.form-grid{grid-template-columns:repeat(6,minmax(0,1fr))}
-  .modal-nota-grande>.form-grid>#n-paciente-wrap,.modal-nota-grande>.form-grid>#n-mascota-wrap{grid-column:span 3}
-  .modal-nota-grande>.form-grid>.nc-2{grid-column:span 2}
-  .modal-nota-grande>.form-grid>.nc-1{grid-column:span 1}
+  /* Paciente | Tipo | Fecha en una fila (dense sube Tipo y Fecha por encima del
+     historial, que ocupa todo el ancho debajo). La fecha nunca baja de 170 px. */
+  .modal-nota-grande>.form-grid{grid-template-columns:minmax(0,3fr) minmax(0,2fr) minmax(170px,1fr);grid-auto-flow:row dense}
 }
 @media(max-width:768px){
-  .modal-nota-grande{padding:16px 14px 14px;width:100vw;max-width:100vw!important;border-radius:20px 20px 0 0}
+  .modal-nota-grande{padding:16px 14px 0;width:100vw;max-width:100vw!important;border-radius:20px 20px 0 0}
+  .modal-nota-grande .modal-footer{padding-bottom:14px}
   .modal-nota-grande #n-contenido{min-height:clamp(220px,38vh,420px)}
   .nota-botonera{margin:-4px 0 12px;padding:8px}
   .nota-botonera .btn{flex:1 1 auto;justify-content:center;min-height:40px}

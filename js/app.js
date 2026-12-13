@@ -332,6 +332,7 @@ function _vaciarCache() {
   Object.keys(C).forEach(k => { C[k].length = 0; });
   laboratorioLoadError = null;
   if(typeof limpiarLaboratorio === 'function') limpiarLaboratorio();
+  if(typeof OM !== 'undefined' && OM.limpiar) OM.limpiar();
   currentClinica = null;
   // La carga del reporte de productividad que siga en curso ya no es de nadie.
   _pmInvalidar();
@@ -2955,6 +2956,7 @@ function renderNavQuickGrid(cv) {
     { view:'pacientes',    icon:'👥', label:'Pacientes',    show: !esVet && hasPermiso('pacientes') },
     { view:'examenes-digitalizados', icon:'🔬', label:'Exámenes', show: !esVet && hasPermiso('examenes') },
     { view:'laboratorio', icon:'🧪', label:'Laboratorio', show: puedeUsarLaboratorio() },
+    { view:'ordenes',     icon:'📋', label:'Órdenes',     show: puedeUsarOrdenes() },
     { view:'citas',        icon:'📅', label:'Citas',        show: hasPermiso('citas') },
     { view:'agendas',      icon:'🗓️', label:'Agendas',      show: hasPermiso('agendas') },
     { view:'medicaciones', icon:'💊', label:'Recetas',      show: hasPermiso('medicaciones') },
@@ -4593,11 +4595,13 @@ function selectMasNota(mid, nombre) {
   document.getElementById('n-mascota').value = mid;
   document.getElementById('n-mas-txt').value = nombre;
   hideMasSugNota();
+  _actualizarBotoneraNota();
 }
 function setMascotaSelectNota(mid) {
   const m = C.mas.find(x => x.id === mid);
   document.getElementById('n-mascota').value = mid || '';
   document.getElementById('n-mas-txt').value = m ? m.nombre : '';
+  _actualizarBotoneraNota();
 }
 
 function _filterMasSugEn(sugId, q, onPick) {
@@ -10592,6 +10596,9 @@ const BACKUP_TABLAS = [
   {tabla:'examenes', opcional:true},
   {tabla:'laboratorio_solicitudes', opcional:true},
   {tabla:'laboratorio_muestras', opcional:true},
+  // Órdenes médicas: el listado de pruebas de la clínica y las órdenes con sus resultados.
+  {tabla:'catalogo_examenes', opcional:true},
+  {tabla:'ordenes_medicas', opcional:true},
   {tabla:'historial_expediente', opcional:true},
   {tabla:'procedimientos_odontologicos', opcional:true},
   {tabla:'historial_dental', opcional:true},
@@ -10725,6 +10732,7 @@ async function _construirBackupClinica() {
     notas:_filasPor(t.notas,'paciente_id',p.id),
     examenes:_filasPor(t.examenes,'paciente_id',p.id),
     laboratorio:_filasPor(laboratorio,'paciente_id',p.id),
+    ordenesMedicas:_filasPor(t.ordenes_medicas,'paciente_id',p.id),
     historial:_filasPor(t.historial_expediente,'paciente_id',p.id),
     historiaDental:_filasPor(t.historial_dental,'paciente_id',p.id),
     odontograma:_filasPor(t.odontograma,'paciente_id',p.id),
@@ -10762,6 +10770,7 @@ async function _construirBackupClinica() {
     generadoPor:{id:currentUser?.id||null,nombre:currentUser?.name||null,email:currentUser?.email||null,rol:currentUser?.key||null},
     alcance:{archivos:'Se conservan las URL y los metadatos; los binarios de Storage no se incrustan en este archivo.'},
     resumen:{pacientes:pacientes.length,mascotas:mascotas.length,usuarios:usuarios.length,citas:(t.citas||[]).length,medicaciones:(t.medicaciones||[]).length,notas:(t.notas||[]).length,examenes:(t.examenes||[]).length,
+      ordenesMedicas:(t.ordenes_medicas||[]).length,
       proveedores:(t.proveedores||[]).length,compras:(t.compras||[]).length,
       clientesComerciales:(t.clientes_comerciales||[]).length,ventas:(t.ventas||[]).length},
     usuarios, pacientes, mascotas,
@@ -10773,6 +10782,7 @@ async function _construirBackupClinica() {
       lotesInventario:t.inventario_lotes||[], clientesComerciales:t.clientes_comerciales||[], ventas:t.ventas||[],
       repartoServicios:t.reparto_servicios||[],
       actividadUsuarios:t.actividad_usuarios||[],
+      catalogoExamenes:t.catalogo_examenes||[],
       registrosSinPaciente:{
         citas:sinSujeto(t.citas), medicaciones:sinSujeto(t.medicaciones), notas:sinSujeto(t.notas),
         expediente:sinSujeto(t.expediente), examenes:sinSujeto(t.examenes),
@@ -10989,6 +10999,7 @@ function _tablasDesdeBackupV2(b) {
     historial:'historial_expediente',historiaDental:'historial_dental',odontograma:'odontograma',
     periodontograma:'periodontograma',procedimientosOdontologicos:'procedimientos_odontologicos',
     procedimientosOftalmologicos:'procedimientos_oftalmologicos',procedimientosClinicos:'procedimientos_clinicos',finanzas:'finanzas',
+    ordenesMedicas:'ordenes_medicas',
   };
   (b.pacientes||[]).forEach(g=>{
     _agregarFilasBackup(t,'pacientes',[g.paciente]);
@@ -11019,6 +11030,7 @@ function _tablasDesdeBackupV2(b) {
   _agregarFilasBackup(t,'inventario',dc.inventario);
   _agregarFilasBackup(t,'inventario_movimientos',dc.movimientosInventario);
   _agregarFilasBackup(t,'reparto_servicios',dc.repartoServicios);
+  _agregarFilasBackup(t,'catalogo_examenes',dc.catalogoExamenes);
   // Compras y Contabilidad: el respaldo las guardaba pero la restauración las
   // ignoraba, y una empresa recuperaba su inventario sin compras, ventas ni
   // cuentas por cobrar y pagar. Cada documento trae sus líneas y sus pagos.
@@ -11065,7 +11077,7 @@ async function _restaurarBackupV2(b) {
   const tablas=_tablasDesdeBackupV2(b);
   const orden=['profiles','pacientes','clientes','mascotas','expediente','citas','medicaciones','notas','examenes','historial_dental','odontograma','periodontograma','procedimientos_odontologicos','procedimientos_oftalmologicos','procedimientos_clinicos','expediente_mascota','vacunas_mascota','desparasitaciones','hospitalizaciones','hospitalizacion_seguimiento','inventario',
     // Los catálogos antes que los documentos que los usan, y cada documento antes que sus líneas.
-    'laboratorio_solicitudes','laboratorio_muestras','proveedores','clientes_comerciales','compras','compra_items','compra_pagos','inventario_lotes','ventas','venta_items','venta_cobros',
+    'laboratorio_solicitudes','laboratorio_muestras','catalogo_examenes','ordenes_medicas','proveedores','clientes_comerciales','compras','compra_items','compra_pagos','inventario_lotes','ventas','venta_items','venta_cobros',
     'inventario_movimientos','finanzas','facturas','factura_items','reparto_servicios'];
   const conClinica=new Set(orden.filter(x=>x!=='factura_items'));
   const restaurados=[],fallos=[],omitidos=[];
@@ -20403,7 +20415,7 @@ async function eliminarClinica(id) {
   // y un fallo a mitad dejaba la clínica borrada a medias sin avisar.
   const TABLAS = ['venta_cobros','venta_items','ventas','compra_pagos','compra_items','inventario_lotes','compras',
     'clientes_comerciales','proveedores','importaciones_excel_filas','importaciones_excel','reparto_servicios',
-    'factura_items','laboratorio_muestras','laboratorio_solicitudes','facturas','finanzas','inventario_movimientos','inventario',
+    'factura_items','laboratorio_muestras','laboratorio_solicitudes','ordenes_medicas','catalogo_examenes','facturas','finanzas','inventario_movimientos','inventario',
     'hospitalizacion_seguimiento','hospitalizaciones','desparasitaciones','vacunas_mascota','expediente_mascota',
     'procedimientos_clinicos','procedimientos_odontologicos','procedimientos_oftalmologicos',
     'periodontograma','odontograma','historial_dental','examenes','notas','plantillas_notas','medicaciones',

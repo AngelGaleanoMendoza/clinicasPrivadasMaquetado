@@ -164,7 +164,13 @@ WITH requisitos(orden, migracion, clase, objeto) AS (VALUES
   (21, 'laboratorio',                'disparador',  'validar_solicitud_laboratorio'),
   (21, 'laboratorio',                'disparador',  'validar_muestra_laboratorio'),
   (21, 'laboratorio',                'funcion',     'facturar_examenes_laboratorio'),
-  (21, 'laboratorio',                'funcion',     'cobrar_examenes_laboratorio')
+  (21, 'laboratorio',                'funcion',     'cobrar_examenes_laboratorio'),
+
+  (22, 'ordenes_medicas',            'tabla',       'catalogo_examenes'),
+  (22, 'ordenes_medicas',            'tabla',       'ordenes_medicas'),
+  (22, 'ordenes_medicas',            'politica',    'catalogo_examenes_clinica'),
+  (22, 'ordenes_medicas',            'politica',    'ordenes_medicas_clinica'),
+  (22, 'ordenes_medicas',            'indice',      'idx_ordenes_medicas_clinica')
 
 ),
 

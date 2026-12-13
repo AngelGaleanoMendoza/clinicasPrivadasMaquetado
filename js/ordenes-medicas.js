@@ -796,7 +796,19 @@ const OM = (() => {
     await cargarOrdenesMedicas(); pintarCatalogo();
   }
 
-  return { render, filtro, buscar, nueva, editar, guardar, anular, quitar, filtrarExamenes, alternarExamen, agregarLibre,
+  // Al cerrar sesión o cambiar de clínica: que no quede abierta una orden ni sus
+  // resultados de la clínica anterior (guardar por id sobre otra clínica no daría error).
+  function limpiar() {
+    ['modal-orden', 'modal-orden-resultados', 'modal-catalogo-examenes', 'modal-examen-edit']
+      .forEach(id => document.getElementById(id)?.classList.remove('open'));
+    ord = null; resultados = null;
+    cat.edita = null; cat.importacion = null; cat.q = '';
+    st.q = '';
+    const vista = document.getElementById('view-ordenes');
+    if(vista) vista.innerHTML = '';
+  }
+
+  return { render, filtro, buscar, limpiar, nueva, editar, guardar, anular, quitar, filtrarExamenes, alternarExamen, agregarLibre,
     abrirResultados, marcar, guardarResultados, imprimirOrden, imprimirResultados,
     abrirCatalogo, catTipo, catBuscar, editarExamen, guardarExamen, eliminarExamen, importar, cancelarImportacion, confirmarImportacion };
 })();
