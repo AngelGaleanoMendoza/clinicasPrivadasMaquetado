@@ -22,7 +22,7 @@
 <!-- Lectura local de machotes. El archivo se procesa en el navegador antes de
      guardarlo; Mammoth extrae DOCX y PDF.js se carga al elegir un PDF. -->
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js" defer></script>
-<link rel="stylesheet" href="css/styles.css?v=20261207constancias">
+<link rel="stylesheet" href="css/styles.css?v=20261213ordenes">
 </head>
 <body>
 <script>
@@ -158,6 +158,7 @@
       <div class="menu-item" id="menu-agendas" onclick="navigate('agendas')"><span class="icon">🗓️</span> Agendas</div>
       <div class="menu-item" id="menu-medicaciones" onclick="navigate('medicaciones')"><span class="icon">💊</span> Medicaciones</div>
       <div class="menu-item" id="menu-notas" onclick="navigate('notas')"><span class="icon">📝</span> Notas Clínicas</div>
+      <div class="menu-item" id="menu-ordenes" onclick="navigate('ordenes')" style="display:none"><span class="icon">🧪</span> Órdenes médicas</div>
       <div class="menu-item" id="menu-atendidos" onclick="navigate('atendidos')"><span class="icon">📊</span> Atendidos por Día</div>
       <div class="menu-section" id="menu-gestion-section" style="display:none">Gestión</div>
       <div class="menu-item" id="menu-inventario" onclick="navigate('inventario')" style="display:none"><span class="icon">📦</span> Inventario</div>
@@ -304,6 +305,7 @@
 
       <!-- EXÁMENES DIGITALIZADOS -->
       <div id="view-examenes-digitalizados" class="view"></div>
+      <div id="view-ordenes" class="view"></div>
 
       <!-- CLIENTES (VETERINARIA) -->
       <div id="view-clientes" class="view">
@@ -3079,9 +3081,17 @@
 
 <!-- MODAL NOTA -->
 <div class="modal-overlay" id="modal-nota">
-  <div class="modal">
+  <div class="modal modal-fit-screen modal-nota-grande">
     <button class="modal-close-btn" onclick="closeModal('modal-nota')" title="Cerrar">✕</button>
     <h2 id="modal-nota-title">📝 Nueva Nota Clínica</h2>
+    <!-- Botonera de la consulta: receta y órdenes sin salir de la nota -->
+    <div class="nota-botonera" id="nota-botonera" role="group" aria-label="Durante la consulta" style="display:none">
+      <span class="nota-botonera-t">Durante la consulta</span>
+      <button type="button" class="btn btn-secondary btn-sm" id="nbt-receta" onclick="notaAbrirReceta()">💊 Receta</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="nbt-lab" onclick="notaAbrirOrden('laboratorio')">🧪 Laboratorio</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="nbt-rad" onclick="notaAbrirOrden('radiologia')">🩻 Rayos X</button>
+      <span class="nota-botonera-estado" id="nota-botonera-estado" aria-live="polite"></span>
+    </div>
     <div class="form-grid cols-1">
       <div class="form-group" id="n-paciente-wrap"><label>Paciente *</label>
         <div style="position:relative">
@@ -3099,7 +3109,7 @@
           <div id="n-mas-sug" style="display:none;position:absolute;top:100%;left:0;right:0;background:var(--card);border:1.5px solid var(--primary);border-radius:10px;z-index:300;max-height:220px;overflow-y:auto;box-shadow:0 8px 24px rgba(0,0,0,.15);margin-top:4px"></div>
         </div>
       </div>
-      <div class="form-group"><label>Tipo de Nota</label><select id="n-tipo" onchange="onTipoNotaChange(true)">
+      <div class="form-group nc-2"><label>Tipo de Nota</label><select id="n-tipo" onchange="onTipoNotaChange(true)">
         <optgroup label="Seguimiento clínico">
           <option value="evolucion">📋 Evolución</option>
           <option value="resumen_clinico">🩺 Resumen Clínico</option>
@@ -3118,8 +3128,8 @@
           <option value="otro">📌 Otro</option>
         </optgroup>
       </select></div>
-      <div class="form-group"><label>Fecha</label><input type="date" id="n-fecha"></div>
-      <div class="form-group"><label>Título</label><input type="text" id="n-titulo" placeholder="Breve título de la nota"></div>
+      <div class="form-group nc-1"><label>Fecha</label><input type="date" id="n-fecha"></div>
+      <div class="form-group full"><label>Título</label><input type="text" id="n-titulo" placeholder="Breve título de la nota"></div>
       <div class="form-group full nota-plantilla-panel">
         <label>📄 Machote / plantilla de esta nota</label>
         <div class="nota-plantilla-bar">
@@ -3155,7 +3165,7 @@
           <div id="n-documento-lista" class="nota-documento-lista" style="display:none"></div>
         </div>
       </div>
-      <div class="form-group" id="n-contenido-wrap"><label><span id="n-contenido-label">Nota de evolución</span> <span id="n-contenido-req">*</span></label><textarea id="n-contenido" placeholder="Evolución del paciente, cambios y conducta médica..." style="min-height:130px"></textarea></div>
+      <div class="form-group full" id="n-contenido-wrap"><label><span id="n-contenido-label">Nota de evolución</span> <span id="n-contenido-req">*</span></label><textarea id="n-contenido" rows="14" placeholder="Evolución del paciente, cambios y conducta médica..."></textarea></div>
       <div class="form-group full nota-firma-panel">
         <label>🩺 Médico que atendió</label>
         <div class="nota-medico-grid">
@@ -3440,9 +3450,10 @@
     </div>
   </section>
 </div>
-<script src="js/app.js?v=20261210enteros" defer></script>
+<script src="js/app.js?v=20261213ordenes" defer></script>
 <script src="js/reportes-zip.js?v=20261207retencionescobros" defer></script>
 <script src="js/importar-excel.js?v=20261202fecha" defer></script>
+<script src="js/ordenes-medicas.js?v=20261213ordenes" defer></script>
 <script src="js/libro-diario.js?v=20261119libro" defer></script>
 <script src="js/caja-empresa.js?v=20261118borrador" defer></script>
 <script src="js/borrador-diario.js?v=20261118inventario" defer></script>

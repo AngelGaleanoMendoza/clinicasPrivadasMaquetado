@@ -13,6 +13,7 @@ const ALL_PERMISOS = [
   { id:'agendas',      label:'Agendas',             icon:'🗓️' },
   { id:'medicaciones', label:'Recetas / Medicac.',  icon:'💊' },
   { id:'notas',        label:'Notas Clínicas',      icon:'📝' },
+  { id:'ordenes',      label:'Órdenes médicas',     icon:'🧪' },
   { id:'atendidos',    label:'Atendidos por Día',   icon:'📊' },
   { id:'inventario',   label:'Inventario',          icon:'📦' },
   { id:'finanzas',     label:'Finanzas',            icon:'💰' },
@@ -25,16 +26,17 @@ const ALL_PERMISOS = [
 // Inventario, Finanzas y Contabilidad NUNCA se otorgan por rol: el administrador debe marcarlos
 // explícitamente al crear o editar el usuario.
 const PERMISOS_DEFECTO = {
-  medico:       ['pacientes','examenes','citas','agendas','medicaciones','notas','procedimientos'],
-  medico_admin: ['pacientes','examenes','citas','agendas','medicaciones','notas','atendidos','estadisticas','exportar','procedimientos'],
-  admin:        ['pacientes','examenes','citas','agendas','medicaciones','notas','atendidos','estadisticas','exportar','procedimientos'],
-  recepcion:    ['pacientes','citas'],
-  enfermeria:   ['pacientes','medicaciones','notas'],
+  medico:       ['pacientes','examenes','citas','agendas','medicaciones','notas','ordenes','procedimientos'],
+  medico_admin: ['pacientes','examenes','citas','agendas','medicaciones','notas','ordenes','atendidos','estadisticas','exportar','procedimientos'],
+  admin:        ['pacientes','examenes','citas','agendas','medicaciones','notas','ordenes','atendidos','estadisticas','exportar','procedimientos'],
+  // Recepción agenda las citas y registra las órdenes médicas (laboratorio y radiología).
+  recepcion:    ['pacientes','citas','ordenes'],
+  enfermeria:   ['pacientes','medicaciones','notas','ordenes'],
   farmaceutico: ['inventario','finanzas','farmacia'],
-  odontologo:   ['pacientes','examenes','citas','medicaciones','notas','procedimientos'],
+  odontologo:   ['pacientes','examenes','citas','medicaciones','notas','ordenes','procedimientos'],
   optometrista: ['pacientes','examenes','citas','agendas','notas','procedimientos'],
-  oftalmologo:  ['pacientes','examenes','citas','agendas','medicaciones','notas','atendidos','procedimientos'],
-  dermatologo:  ['pacientes','examenes','citas','agendas','medicaciones','notas','atendidos','procedimientos'],
+  oftalmologo:  ['pacientes','examenes','citas','agendas','medicaciones','notas','ordenes','atendidos','procedimientos'],
+  dermatologo:  ['pacientes','examenes','citas','agendas','medicaciones','notas','ordenes','atendidos','procedimientos'],
   // Excepción a la regla de arriba: en una empresa médica (distribuidora)
   // Inventario, Finanzas y Contabilidad son justamente su trabajo.
   admin_empresa: ['inventario','finanzas','contabilidad','estadisticas','exportar'],
@@ -52,7 +54,7 @@ const MODULOS_EMPRESA = ['inventario','finanzas','contabilidad','estadisticas','
 // en versión reducida: resultados, balance y reportes con Finanzas e Inventario.
 const ROLES_EMPRESA = ['admin_empresa'];
 const VISTAS_CLINICAS = ['pacientes','expedientes','paciente-detalle','examenes-digitalizados','citas','agendas',
-  'medicaciones','notas','atendidos','procedimientos','procedimientos-oftalmo','farmacia','clientes','mascotas',
+  'medicaciones','notas','ordenes','atendidos','procedimientos','procedimientos-oftalmo','farmacia','clientes','mascotas',
   'mascota-detalle','hospitalizacion'];
 function esEmpresaMedica(clinica = currentClinica) { return clinica?.tipo === 'empresa_medica'; }
 
@@ -241,7 +243,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
 // ════════════════════ CACHE LOCAL ════════════════════
 // cli/mas/expMas/vac/desp/hosp son las tablas veterinarias; quedan vacías en clínicas humanas
-const C = { p:[], c:[], m:[], n:[], plantillasNota:[], e:[], historial:[], prof:[], inv:[], mov:[], fin:[], fact:[], factItems:[], reparto:[], procClin:[], hd:[], odo:[], perio:[], cli:[], mas:[], expMas:[], vac:[], desp:[], hosp:[], prov:[], comp:[], cliCom:[], ventas:[], lotes:[] };
+const C = { p:[], c:[], m:[], n:[], catExamenes:[], ordenes:[], plantillasNota:[], e:[], historial:[], prof:[], inv:[], mov:[], fin:[], fact:[], factItems:[], reparto:[], procClin:[], hd:[], odo:[], perio:[], cli:[], mas:[], expMas:[], vac:[], desp:[], hosp:[], prov:[], comp:[], cliCom:[], ventas:[], lotes:[] };
 let currentClinicaId = null;
 let currentClinica   = null;
 
@@ -618,6 +620,8 @@ async function loadAll() {
       procClinLoadError = null;
       C.procClin = [];
     }
+    // Órdenes médicas: tablas opcionales hasta ejecutar migracion_ordenes_medicas.sql.
+    await cargarOrdenesMedicas();
     // Tablas veterinarias (opcionales, igual que las odontológicas): solo se
     // piden en clínicas veterinarias y se toleran si aún no existen en Supabase.
     if(esVeterinaria() || isSuperAdmin()) {
@@ -2651,6 +2655,7 @@ async function navigate(view, patientId) {
   if(mi) mi.classList.add('active');
   const titles={dashboard:'Dashboard',expedientes:'Expedientes Clínicos','examenes-digitalizados':'Exámenes digitalizados',pacientes:'Pacientes',citas:'Citas',agendas:'Agendas',medicaciones:'Medicaciones',notas:'Notas Clínicas',atendidos:'Atendidos por Día',estadisticas:'Estadísticas',configuracion:'Configuración Clínica',exportar:'Exportar / Enviar','paciente-detalle':'Expediente del Paciente',admin:'Administración',inventario:'Inventario',finanzas:'Finanzas',contabilidad:'Contabilidad',procedimientos:'Procedimientos clínicos','procedimientos-oftalmo':'Procedimientos clínicos',farmacia:'Farmacia',clientes:'Clientes',mascotas:'Mascotas','mascota-detalle':'Ficha de la Mascota',hospitalizacion:'Hospitalización'};
   titles['libro-contable']='Libro contable';
+  titles.ordenes='Órdenes médicas';
   document.getElementById('page-title').textContent = view==='configuracion'
     ? _textoEstablecimiento(titles[view]) : (titles[view]||view);
   currentView=view;
@@ -2686,6 +2691,11 @@ async function navigate(view, patientId) {
   if(view==='agendas'      && !hasPermiso('agendas'))      { _sinPermiso('Agendas'); return; }
   if(view==='medicaciones' && !hasPermiso('medicaciones')) { _sinPermiso('Recetas / Medicaciones'); return; }
   if(view==='notas'        && !hasPermiso('notas'))        { _sinPermiso('Notas Clínicas'); return; }
+  if(view==='ordenes'      && !puedeUsarOrdenes()) {
+    if(!hasPermiso('ordenes')) { _sinPermiso('Órdenes médicas'); return; }
+    toast('Las órdenes médicas son de las clínicas con pacientes; este establecimiento no las usa.','info');
+    navigate('dashboard'); return;
+  }
   if(view==='atendidos'    && !hasPermiso('atendidos'))    { _sinPermiso('Atendidos por Día'); return; }
   // Tres motivos distintos para no entrar aquí; decir cuál es el que aplica.
   if(view==='examenes-digitalizados') {
@@ -2739,6 +2749,7 @@ function renderView(v) {
     case 'agendas': renderAgendas(); break;
     case 'medicaciones': renderMedicaciones(); break;
     case 'notas': renderNotas(); break;
+    case 'ordenes': OM.render(); break;
     case 'atendidos': renderAtendidos(); break;
     case 'estadisticas': renderEstadisticas(); break;
     case 'configuracion': renderConfiguracion(); break;
@@ -5376,6 +5387,7 @@ async function guardarMedicacion() {
   }
   closeModal('modal-medicacion');
   await loadAll(); renderMedicaciones();
+  _actualizarBotoneraNota();   // si se recetó desde una nota abierta, el contador de la botonera sube
   if(currentView==='paciente-detalle') renderDetalleP(currentPatientId);
   if(currentView==='mascota-detalle') renderDetalleMascota(currentMascotaId);
 }
@@ -8446,7 +8458,47 @@ function openModalNota(id){
   _llenarSelectorPlantillas(document.getElementById('n-tipo').value,notaEditada?.plantillaId||'');
   if(notaEditada?.plantillaId && notaEditada.plantillaValores) _abrirMachoteDeNota(notaEditada);
   _configurarAccionesNota(notaEditada);
+  _configurarBotoneraNota();
   openModalOverlay('modal-nota');
+}
+// ── Botonera de la consulta ──
+// Desde la nota se puede recetar o pedir laboratorio y rayos X sin salir de ella:
+// cada ventana se abre encima, con el paciente ya elegido, y al guardar se vuelve
+// a la nota tal como estaba.
+function _sujetoNotaId() {
+  const campo = document.getElementById(esVeterinaria() ? 'n-mascota' : 'n-paciente');
+  return parseInt(campo?.value) || null;
+}
+function _configurarBotoneraNota() {
+  const caja = document.getElementById('nota-botonera');
+  if(!caja) return;
+  const receta = hasPermiso('medicaciones'), ordenes = !esVeterinaria() && puedeUsarOrdenes();
+  document.getElementById('nbt-receta').style.display = receta ? '' : 'none';
+  document.getElementById('nbt-lab').style.display = ordenes ? '' : 'none';
+  document.getElementById('nbt-rad').style.display = ordenes ? '' : 'none';
+  caja.style.display = receta || ordenes ? '' : 'none';
+  _actualizarBotoneraNota();
+}
+// «Hoy en esta consulta: 1 receta · 2 órdenes»: lo emitido hoy para ese paciente.
+function _actualizarBotoneraNota() {
+  const estado = document.getElementById('nota-botonera-estado');
+  if(!estado) return;
+  const id = _sujetoNotaId(), vet = esVeterinaria();
+  if(!id) { estado.textContent = ''; return; }
+  const recetas = new Set(C.m.filter(m => (vet ? m.mascotaId === id : m.pacienteId === id) && (m.fechaEmision || m.inicio) === hoy()).map(m => m.recetaId || 'l' + m.id)).size;
+  const ordenes = vet ? 0 : C.ordenes.filter(o => o.pacienteId === id && o.fecha === hoy() && o.estado !== 'anulada').length;
+  const partes = [recetas ? `${recetas} receta${recetas === 1 ? '' : 's'}` : '', ordenes ? `${ordenes} orden${ordenes === 1 ? '' : 'es'}` : ''].filter(Boolean);
+  estado.textContent = partes.length ? `✓ Hoy: ${partes.join(' · ')}` : '';
+}
+function notaAbrirReceta() {
+  const id = _sujetoNotaId();
+  if(!id) { toast(esVeterinaria() ? 'Selecciona primero la mascota' : 'Selecciona primero el paciente', 'warning'); return; }
+  if(esVeterinaria()) openModalMedMascota(id); else openModalMedP(id);
+}
+function notaAbrirOrden(tipo) {
+  const id = _sujetoNotaId();
+  if(!id) { toast('Selecciona primero el paciente', 'warning'); return; }
+  OM.nueva(tipo, id, currentNotaCitaId);
 }
 function openModalNotaP(pid){ openModalNota(); setPacienteSelect('n-paciente', pid); }
 function openModalNotaMascota(mid){ openModalNota(); setMascotaSelectNota(mid); }
@@ -11081,7 +11133,7 @@ function selectPac(prefix, pid, nombre) {
   if(hiddenEl) hiddenEl.value = pid;
   if(txtEl) txtEl.value = nombre;
   hidePacSug(prefix);
-  if(prefix === 'n') _dxAutollenarNota();
+  if(prefix === 'n') { _dxAutollenarNota(); _actualizarBotoneraNota(); }
 }
 
 function hidePacSug(prefix) {
@@ -11096,7 +11148,7 @@ function setPacienteSelect(sid, pid) {
   const txtEl = document.getElementById(prefix+'-pac-txt');
   if(hiddenEl) hiddenEl.value = pid || '';
   if(txtEl) txtEl.value = p ? p.nombre+' '+p.apellidos : '';
-  if(prefix === 'n') _dxAutollenarNota();
+  if(prefix === 'n') { _dxAutollenarNota(); _actualizarBotoneraNota(); }
 }
 function openModalOverlay(id){
   const el = document.getElementById(id);
@@ -19379,6 +19431,7 @@ function applyRoleMenu() {
   vis('menu-agendas',          hasClinica && hasPermiso('agendas') && !isOdonto);
   vis('menu-medicaciones',     hasClinica && hasPermiso('medicaciones'));
   vis('menu-notas',            hasClinica && hasPermiso('notas'));
+  vis('menu-ordenes',          hasClinica && puedeUsarOrdenes());
   vis('menu-atendidos',        hasClinica && hasPermiso('atendidos') && !isOdonto);
   vis('menu-procedimientos', hasClinica && puedeGestionarProcedimientosClinicos());
 

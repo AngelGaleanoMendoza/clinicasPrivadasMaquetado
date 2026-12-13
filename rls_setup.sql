@@ -1115,3 +1115,24 @@ BEGIN
     GRANT SELECT ON public.cierres_maestro TO authenticated;
   END IF;
 END $$;
+
+
+-- ============================================================
+-- Órdenes médicas (migracion_ordenes_medicas.sql): catálogo de pruebas de
+-- laboratorio y estudios radiológicos de cada clínica, y las órdenes con sus
+-- resultados. Cada clínica ve y escribe solo lo suyo. Se protege aquí también
+-- por si las tablas ya existen.
+-- ============================================================
+DO $$
+DECLARE t TEXT;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['catalogo_examenes','ordenes_medicas'] LOOP
+    IF to_regclass('public.' || t) IS NOT NULL THEN
+      EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
+      EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', t || '_clinica', t);
+      EXECUTE format('CREATE POLICY %I ON public.%I FOR ALL TO authenticated
+                        USING (public.is_superadmin() OR clinica_id = public.get_my_clinica_id())
+                        WITH CHECK (public.is_superadmin() OR clinica_id = public.get_my_clinica_id())', t || '_clinica', t);
+    END IF;
+  END LOOP;
+END $$;

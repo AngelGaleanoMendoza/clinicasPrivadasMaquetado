@@ -48,6 +48,8 @@ const preambulo=`
   const _saldoVenta=v=>v.estado==='anulada'?0:v.total-v.cobrado;
   // La revisión del día de Lumi tiene su propia prueba (tests/lumi-dia.cjs).
   const _lumiDiaAplica=()=>false, _pintarLumiDia=()=>{};
+  // Las órdenes médicas viven en js/ordenes-medicas.js (tests/ordenes-medicas.cjs).
+  const puedeUsarOrdenes=()=>false;
   ${permisos}
   ${empresa}
   ${['_etiquetaRol','_contextoEstablecimiento','_textoEstablecimiento','actualizarIdentidadEstablecimiento','permisosEfectivos','hasPermiso','puedeVerBalance','puedeAbrirFarmacia','puedeGestionarProcedimientosClinicos','applyRoleMenu','_syncBuscadorGlobal',
@@ -190,7 +192,7 @@ const abrir=async p=>{
     assert.deepEqual(roles.empresa.modulos,['inventario','finanzas','estadisticas','exportar','contabilidad']);
     assert.deepEqual(roles.empresa.marcados,['inventario','finanzas','estadisticas','exportar','contabilidad'],'El rol trae sus módulos marcados');
     assert.equal(roles.empresa.ayuda,true);
-    assert.deepEqual(roles.clinica,{rolEmpresaOculto:true,rol:'medico',modulos:14,ayuda:false},'En una clínica el rol de empresa no existe');
+    assert.deepEqual(roles.clinica,{rolEmpresaOculto:true,rol:'medico',modulos:15,ayuda:false},'En una clínica el rol de empresa no existe');
 
     // Sin clínica elegida (el campo está debajo del rol) el rol de empresa se ve,
     // y al elegirlo solo se pueden escoger empresas médicas.
