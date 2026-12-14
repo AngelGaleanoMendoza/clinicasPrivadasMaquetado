@@ -2955,7 +2955,6 @@ function renderNavQuickGrid(cv) {
     { view:'hospitalizacion', icon:'🏥', label:'Hospital.',  show: esVet && hasPermiso('pacientes') },
     { view:'pacientes',    icon:'👥', label:'Pacientes',    show: !esVet && hasPermiso('pacientes') },
     { view:'examenes-digitalizados', icon:'🔬', label:'Exámenes', show: !esVet && hasPermiso('examenes') },
-    { view:'laboratorio', icon:'🧪', label:'Laboratorio', show: puedeUsarLaboratorio() },
     { view:'ordenes',     icon:'📋', label:'Órdenes',     show: puedeUsarOrdenes() },
     { view:'citas',        icon:'📅', label:'Citas',        show: hasPermiso('citas') },
     { view:'agendas',      icon:'🗓️', label:'Agendas',      show: hasPermiso('agendas') },
@@ -19618,7 +19617,9 @@ function applyRoleMenu() {
   // mostraba a todos, incluso a usuarios «sin permisos»).
   vis('menu-expedientes', !modoFarmacia && !esVet && !esEmpresa && hasPermiso('pacientes'));
   vis('menu-examenes-digitalizados', !modoFarmacia && !esVet && !esEmpresa && (sa || hasPermiso('examenes')));
-  vis('menu-laboratorio', puedeUsarLaboratorio());
+  // Un solo acceso a laboratorio en el menú: «Órdenes médicas». Los exámenes por
+  // visita siguen disponibles desde la ficha del paciente y su factura.
+  vis('menu-laboratorio', false);
 
   // ─ Módulo Farmacia
   vis('menu-farmacia', puedeAbrirFarmacia());

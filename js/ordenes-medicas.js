@@ -495,7 +495,7 @@ const OM = (() => {
       return `<select id="${id}" class="om-res-input" onchange="OM.marcar(${i},${j == null ? 'null' : j})"><option value="">Elegir…</option>
         ${['Positivo', 'Negativo'].map(v => `<option${valor === v ? ' selected' : ''}>${v}</option>`).join('')}</select>`;
     }
-    return `<input type="text" id="${id}" class="om-res-input" value="${h(valor)}" autocomplete="off" inputmode="decimal" ${evento} placeholder="Resultado">`;
+    return `<input type="text" id="${id}" class="om-res-input" value="${h(valor)}" autocomplete="off" ${evento} placeholder="Resultado">`;
   }
   function abrirResultados(id) {
     const o = C.ordenes.find(x => x.id === id);
@@ -507,28 +507,47 @@ const OM = (() => {
       <div>${formatFecha(o.fecha)}${o.solicitanteNombre ? ' · Solicitó ' + h(o.solicitanteNombre) : ''}${o.prioridad === 'urgente' ? ' · <span class="tag tag-red">Urgente</span>' : ''}</div>
       ${o.diagnostico ? `<div class="om-res-diag">Indicación: ${h(o.diagnostico)}</div>` : ''}${o.notas ? `<div class="om-res-diag">Notas: ${h(o.notas)}</div>` : ''}`;
     const rad = o.tipo === 'radiologia';
-    let cuerpo = '', catActual = null;
-    resultados.items.forEach((it, i) => {
-      if(!rad && it.categoria !== catActual) { catActual = it.categoria; cuerpo += `<div class="om-res-categoria">${h(catActual || 'Otras')}</div>`; }
-      const meta = [rad ? it.metodo : (it.metodo ? 'Método: ' + it.metodo : ''), it.reactivo && !rad ? 'Reactivo: ' + it.reactivo : ''].filter(Boolean).join(' · ');
-      cuerpo += `<div class="om-res-item" id="omi-${i}"><div class="om-res-nombre"><strong>${h(it.nombre)}</strong>${meta ? `<small>${h(meta)}</small>` : ''}<span class="om-ok" id="omok-${i}" hidden>✓</span></div>`;
-      if(rad) {
-        cuerpo += `<label class="om-res-etq">Hallazgos</label><textarea id="omr-${i}" class="om-res-input" rows="5" placeholder="Describe los hallazgos del estudio…" oninput="OM.marcar(${i},null)">${h(it.resultado)}</textarea>
-          <label class="om-res-etq">Conclusión / impresión diagnóstica</label><textarea id="omc-${i}" class="om-res-obs" rows="2" placeholder="Opcional">${h(it.observacion)}</textarea>`;
-      } else if(it.parametros?.length) {
-        cuerpo += `<div class="om-params">${it.parametros.map((p, j) => `<div class="om-param"><span class="om-param-n">${h(p.nombre)}</span>
-          <span class="om-param-c">${opcionResultado(it, p.resultado || '', i, j)}<em>${h(p.unidad)}</em><b class="om-flag" id="omf-${i}-${j}"></b></span>
-          <small class="om-ref">${p.referencia ? 'Ref.: ' + h(p.referencia) : ''}</small></div>`).join('')}</div>`;
-      } else if(it.referencia === _OM_REF_PENDIENTE) {
-        cuerpo += `<div class="om-sin-params">Esta prueba todavía no tiene sus parámetros definidos en el listado. Escribe el resultado completo aquí${puedeGestionarCatalogoExamenes() ? ' o defínelos en <strong>📚 Listado de pruebas</strong> para la próxima vez' : ''}.</div>
-          <textarea id="omr-${i}" class="om-res-input" rows="5" oninput="OM.marcar(${i},null)">${h(it.resultado)}</textarea>`;
-      } else {
-        cuerpo += `<div class="om-param om-param-solo"><span class="om-param-c">${opcionResultado(it, it.resultado || '', i, null)}<em>${h(it.unidad)}</em><b class="om-flag" id="omf-${i}"></b></span>
-          <small class="om-ref">${it.referencia ? 'Ref.: ' + h(it.referencia) : ''}</small></div>`;
-      }
-      if(!rad) cuerpo += `<input type="text" id="omo-${i}" class="om-res-obs" value="${h(it.observacion)}" placeholder="Observación (opcional)" maxlength="300" autocomplete="off">`;
-      cuerpo += '</div>';
-    });
+    let cuerpo = '';
+    if(rad) {
+      resultados.items.forEach((it, i) => {
+        cuerpo += `<div class="om-res-item" id="omi-${i}"><div class="om-res-nombre"><strong>${h(it.nombre)}</strong>${it.metodo ? `<small>${h(it.metodo)}</small>` : ''}<span class="om-ok" id="omok-${i}" hidden>✓</span></div>
+          <label class="om-res-etq">Hallazgos</label><textarea id="omr-${i}" class="om-res-input" rows="5" placeholder="Describe los hallazgos del estudio…" oninput="OM.marcar(${i},null)">${h(it.resultado)}</textarea>
+          <label class="om-res-etq">Conclusión / impresión diagnóstica</label><textarea id="omc-${i}" class="om-res-obs" rows="2" placeholder="Opcional">${h(it.observacion)}</textarea></div>`;
+      });
+    } else {
+      // Laboratorio: la misma tabla que el impreso (Prueba · Resultado · Unidad ·
+      // Valores de referencia), por categoría, con la observación debajo de cada prueba.
+      const aux = (id, valor, ph, i, j) => `<input type="text" id="${id}" class="om-res-aux" value="${h(valor)}" placeholder="${ph}" maxlength="160" autocomplete="off"${ph === 'Referencia' ? ` oninput="OM.marcar(${i},${j == null ? 'null' : j})"` : ''}>`;
+      const grupos = new Map();
+      resultados.items.forEach((it, i) => { const c = it.categoria || 'Otras'; if(!grupos.has(c)) grupos.set(c, []); grupos.get(c).push([it, i]); });
+      grupos.forEach((xs, c) => {
+        cuerpo += `<div class="om-res-categoria">${h(c)}</div><div class="om-tabla" role="table">
+          <div class="om-tr om-th" role="row"><span>Prueba</span><span>Resultado</span><span>Unidad</span><span>Valores de referencia</span></div>`;
+        xs.forEach(([it, i]) => {
+          const meta = [it.metodo ? 'Método: ' + it.metodo : '', it.reactivo ? 'Reactivo: ' + it.reactivo : ''].filter(Boolean).join(' · ');
+          const nombre = `<span class="om-td-n"><strong>${h(it.nombre)}</strong><span class="om-ok" id="omok-${i}" hidden>✓</span>${meta ? `<small>${h(meta)}</small>` : ''}</span>`;
+          cuerpo += `<div class="om-grupo" id="omi-${i}">`;
+          if(it.parametros?.length) {
+            cuerpo += `<div class="om-tr om-tr-perfil" role="row">${nombre}</div>`;
+            it.parametros.forEach((p, j) => {
+              cuerpo += `<div class="om-tr om-tr-param" role="row"><span class="om-td-n">${h(p.nombre)}</span>
+                <span class="om-td-r" data-etq="Resultado">${opcionResultado(it, p.resultado || '', i, j)}<b class="om-flag" id="omf-${i}-${j}"></b></span>
+                <span class="om-td-u" data-etq="Unidad">${aux(`ompu-${i}-${j}`, p.unidad, 'Unidad')}</span>
+                <span class="om-td-ref" data-etq="Referencia">${aux(`ompr-${i}-${j}`, p.referencia, 'Referencia', i, j)}</span></div>`;
+            });
+          } else if(it.referencia === _OM_REF_PENDIENTE) {
+            cuerpo += `<div class="om-tr om-tr-pend" role="row">${nombre}<span class="om-td-largo"><textarea id="omr-${i}" class="om-res-input" rows="4" placeholder="Esta prueba aún no tiene sus parámetros en el listado: escribe aquí el resultado completo" oninput="OM.marcar(${i},null)">${h(it.resultado)}</textarea></span></div>`;
+          } else {
+            cuerpo += `<div class="om-tr" role="row">${nombre}
+              <span class="om-td-r" data-etq="Resultado">${opcionResultado(it, it.resultado || '', i, null)}<b class="om-flag" id="omf-${i}"></b></span>
+              <span class="om-td-u" data-etq="Unidad">${aux(`omu-${i}`, it.unidad, 'Unidad')}</span>
+              <span class="om-td-ref" data-etq="Referencia">${aux(`omref-${i}`, it.referencia, 'Referencia', i, null)}</span></div>`;
+          }
+          cuerpo += `<div class="om-tr om-tr-obs" role="row"><label class="om-obs-etq" for="omo-${i}">Obs.:</label><input type="text" id="omo-${i}" class="om-res-obs" value="${h(it.observacion)}" placeholder="Observación (opcional)" maxlength="300" autocomplete="off"></div></div>`;
+        });
+        cuerpo += '</div>';
+      });
+    }
     el('omr-cuerpo').innerHTML = cuerpo;
     resultados.items.forEach((it, i) => { marcar(i, null, true); (it.parametros || []).forEach((_, j) => marcar(i, j, true)); });
     openModalOverlay('modal-orden-resultados');
@@ -541,10 +560,10 @@ const OM = (() => {
     if(!it) return;
     if(j != null) {
       const campo = el(`omp-${i}-${j}`), flag = el(`omf-${i}-${j}`);
-      if(campo && flag) { const f = _omFueraDeRango(campo.value, it.parametros[j].referencia); flag.textContent = f === 'alto' ? '↑ Alto' : f === 'bajo' ? '↓ Bajo' : ''; flag.className = 'om-flag' + (f ? ' om-flag-' + f : ''); }
+      if(campo && flag) { const f = _omFueraDeRango(campo.value, el(`ompr-${i}-${j}`)?.value ?? it.parametros[j].referencia); flag.textContent = f === 'alto' ? '↑ Alto' : f === 'bajo' ? '↓ Bajo' : ''; flag.className = 'om-flag' + (f ? ' om-flag-' + f : ''); }
     } else if(!it.parametros?.length) {
       const campo = el(`omr-${i}`), flag = el(`omf-${i}`);
-      if(campo && flag) { const f = _omFueraDeRango(campo.value, it.referencia); flag.textContent = f === 'alto' ? '↑ Alto' : f === 'bajo' ? '↓ Bajo' : ''; flag.className = 'om-flag' + (f ? ' om-flag-' + f : ''); }
+      if(campo && flag) { const f = _omFueraDeRango(campo.value, el(`omref-${i}`)?.value ?? it.referencia); flag.textContent = f === 'alto' ? '↑ Alto' : f === 'bajo' ? '↓ Bajo' : ''; flag.className = 'om-flag' + (f ? ' om-flag-' + f : ''); }
     }
     const leido = leerItem(i);
     const ok = el(`omok-${i}`);
@@ -553,8 +572,15 @@ const OM = (() => {
   function leerItem(i) {
     const it = JSON.parse(JSON.stringify(resultados.items[i]));
     const v = id => el(id)?.value ?? '';
-    if(it.parametros?.length) it.parametros.forEach((p, j) => { p.resultado = v(`omp-${i}-${j}`).trim(); });
-    else it.resultado = v(`omr-${i}`).trim();
+    const campo = (id, antes) => el(id) ? el(id).value.trim() : antes;
+    if(it.parametros?.length) it.parametros.forEach((p, j) => {
+      p.resultado = v(`omp-${i}-${j}`).trim();
+      p.unidad = campo(`ompu-${i}-${j}`, p.unidad); p.referencia = campo(`ompr-${i}-${j}`, p.referencia);
+    });
+    else {
+      it.resultado = v(`omr-${i}`).trim();
+      it.unidad = campo(`omu-${i}`, it.unidad); it.referencia = campo(`omref-${i}`, it.referencia);
+    }
     it.observacion = (resultados.tipo === 'radiologia' ? v(`omc-${i}`) : v(`omo-${i}`)).trim();
     return it;
   }
@@ -628,9 +654,9 @@ const OM = (() => {
       o.items.forEach(i => { const c = i.categoria || 'Otras'; if(!grupos.has(c)) grupos.set(c, []); grupos.get(c).push(i); });
       cuerpo = [...grupos.entries()].map(([c, xs]) => `<div class="section-title">${escAttr(c)}</div>
         <table style="font-size:12px"><thead><tr><th>Prueba</th><th>Resultado</th><th>Unidad</th><th>Valores de referencia</th></tr></thead><tbody>
-        ${xs.map(i => i.parametros?.length
+        ${xs.map(i => (i.parametros?.length
           ? `<tr><td colspan="4" style="font-weight:800;background:#F1F5F9">${escAttr(i.nombre)}</td></tr>` + i.parametros.map(pa => filaResultado(pa.nombre, pa.resultado, pa.unidad, pa.referencia, true)).join('')
-          : filaResultado(i.nombre, i.resultado, i.unidad, i.referencia, false) + (i.observacion ? `<tr><td colspan="4" style="font-size:11px;color:#475569;padding-left:22px">Obs.: ${escAttr(i.observacion)}</td></tr>` : '')).join('')}
+          : filaResultado(i.nombre, i.resultado, i.unidad, i.referencia, false)) + (i.observacion ? `<tr><td colspan="4" style="font-size:11px;color:#475569;padding-left:22px">Obs.: ${escAttr(i.observacion)}</td></tr>` : '')).join('')}
         </tbody></table>`).join('');
     }
     const body = `<div class="badge-tipo" style="background:${o.tipo === 'radiologia' ? '#0891B2' : '#059669'}">${t.icono} ${o.tipo === 'radiologia' ? 'INFORME DE ESTUDIO RADIOLÓGICO' : 'RESULTADOS DE LABORATORIO'}</div>
