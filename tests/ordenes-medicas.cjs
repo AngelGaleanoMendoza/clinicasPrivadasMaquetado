@@ -204,6 +204,13 @@ const FILAS = [
     await p.evaluate(() => OM.nueva('laboratorio'));
     assert.equal(await p.$eval('#om-solicitante', e => e.value), 'Dr. Pablo Soto', 'El médico que solicita se propone solo si quien pide es prescriptor');
     await p.evaluate(() => { OM.agregarLibre(); });
+    assert.match(await p.$$eval('.toast', n => n[n.length-1].textContent), /Escribe el nombre de la prueba/, '«+ Agregar» vacío avisa en vez de quedarse callado');
+    // Lo escrito en el buscador también sirve, y si existe en el listado se usa esa prueba con su referencia.
+    await p.fill('#om-buscar-examen', 'vsg');
+    await p.click('#modal-orden .om-libre .btn');
+    const vsg = await p.evaluate(() => [document.getElementById('om-contador').textContent, document.getElementById('om-buscar-examen').value]);
+    assert.deepEqual(vsg, ['1 elegida', ''], 'Agregar con el buscador elige la prueba del listado');
+    await p.evaluate(() => OM.alternarExamen(C.catExamenes.find(x => x.nombre === 'VSG').id));
     await p.evaluate(() => OM.guardar(false));
     assert.match(await p.$$eval('.toast', n => n[n.length-1].textContent), /Selecciona un paciente/);
     await p.evaluate(() => { setPacienteSelect('o-paciente', 1); });

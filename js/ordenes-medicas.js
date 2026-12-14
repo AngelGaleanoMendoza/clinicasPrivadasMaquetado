@@ -423,13 +423,32 @@ const OM = (() => {
     } else ord.items.push(instantanea(x));
     pintarPicker(); pintarElegidos();
   }
+  // «+ Agregar»: si el cuadro está vacío usa lo escrito en el buscador; si el
+  // nombre ya existe en el listado elige esa prueba (con su unidad y referencia)
+  // en vez de crear una suelta. Nunca se queda callado.
   function agregarLibre() {
-    const campo = el('om-libre-nombre'), nombre = campo.value.trim();
-    if(!nombre || !ord) return;
-    if(ord.items.some(it => claveItem(it) === 'l' + _lumiNormal(nombre))) { toast_('Esa ya está en la orden', 'info'); return; }
-    ord.items.push({ examenId:null, nombre, categoria:'Otras', metodo:'', referencia:'', unidad:'', reactivo:'', parametros:[], resultado:'', observacion:'' });
+    if(!ord) return;
+    const campo = el('om-libre-nombre'), buscador = el('om-buscar-examen');
+    const nombre = (campo.value.trim() || buscador?.value.trim() || '');
+    if(!nombre) {
+      toast_('Escribe el nombre de la prueba que no está en el listado', 'warning');
+      campo.focus();
+      return;
+    }
+    const clave = _lumiNormal(nombre);
+    const delListado = C.catExamenes.find(x => x.tipo === ord.tipo && x.activo !== false && _lumiNormal(x.nombre) === clave);
+    if(delListado) {
+      if(ord.items.some(it => it.examenId === delListado.id)) toast_(`${delListado.nombre} ya está en la orden`, 'info');
+      else { ord.items.push(instantanea(delListado)); toast_(`${delListado.nombre} agregada desde el listado`, 'success'); }
+    } else if(ord.items.some(it => claveItem(it) === 'l' + clave)) {
+      toast_('Esa ya está en la orden', 'info');
+    } else {
+      ord.items.push({ examenId:null, nombre, categoria:'Otras', metodo:'', referencia:'', unidad:'', reactivo:'', parametros:[], resultado:'', observacion:'' });
+      toast_(`${nombre} agregada a la orden`, 'success');
+    }
     campo.value = '';
-    pintarElegidos();
+    if(buscador) buscador.value = '';
+    pintarPicker(); pintarElegidos();
   }
   function quitar(i) {
     const it = ord?.items[i];
