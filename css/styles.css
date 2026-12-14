@@ -904,8 +904,48 @@ body.dark .dx-marco{background:#0B1220}
 .btn-back:hover{color:#94A3B8}
 
 /* FOTO PACIENTE */
-.foto-circle{width:88px;height:88px;border-radius:50%;background:var(--bg);border:3px solid var(--border);overflow:hidden;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.foto-paciente{display:grid;justify-items:center;gap:10px;margin-bottom:18px;padding-bottom:18px;border-bottom:1px solid var(--border)}
+.foto-circle{width:88px;height:88px;border-radius:50%;background:var(--bg);border:3px solid var(--border);overflow:hidden;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:32px}
+.foto-circle:hover,.foto-circle:focus-visible{border-color:var(--primary)}
 .foto-circle img{width:100%;height:100%;object-fit:cover}
+.foto-opciones{display:flex;align-items:center;justify-content:center;gap:7px;flex-wrap:wrap}
+#btn-quitar-foto{background:transparent;color:var(--danger)}
+.icono-camara{position:relative;display:inline-grid;place-items:center;width:16px;height:12px;margin-top:2px;border:1.6px solid currentColor;border-radius:3px}
+.icono-camara::before,.icono-camara::after{content:"";border:1.5px solid currentColor}
+.icono-camara::before{position:absolute;top:-4px;width:6px;height:2px;border-bottom:0;border-radius:2px 2px 0 0}
+.icono-camara::after{width:4px;height:4px;border-radius:50%}
+#camara-paciente{width:min(404px,calc(100vw - 24px));max-width:none;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);margin:auto;padding:18px 20px 10px;border:1px solid var(--border);border-radius:20px;background:var(--card);color:var(--text);box-shadow:0 20px 70px #02061742;overscroll-behavior:contain}
+#camara-paciente::backdrop{background:rgba(8,16,34,.65);backdrop-filter:blur(5px)}
+#camara-paciente [hidden]{display:none}
+#camara-paciente header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+#camara-titulo{font-size:17px;font-weight:750}
+.camara-cerrar,#camara-archivo{border:0;background:none;font:inherit;cursor:pointer}
+.camara-cerrar{width:34px;height:34px;border-radius:50%;color:var(--text-light);background:var(--bg);font-size:15px}
+.camara-cerrar:hover{color:var(--text)}
+.camara-visor{position:relative;overflow:hidden;width:min(100%,48vh);width:min(100%,48dvh);aspect-ratio:1;margin:auto;border-radius:14px;background:#0f172a}
+.camara-visor video,.camara-visor canvas{display:block;width:100%;height:100%;object-fit:cover}
+.camara-guia{position:absolute;inset:4%;border-radius:50%;border:1.5px solid #ffffffa8;box-shadow:0 0 0 100vmax #02061752;pointer-events:none}
+#camara-estado{position:absolute;inset:0;display:grid;place-content:center;padding:20px;text-align:center;background:#0f172a;color:#f1f5f9;font-size:14px;line-height:1.55;overflow:auto}
+#camara-estado:empty{display:none}
+.camara-selector{display:flex;align-items:center;gap:12px;margin-top:14px;color:var(--text-light);font-size:13px;font-weight:600}
+#camara-dispositivo{flex:1;min-width:0;border:1px solid var(--border);padding:10px 8px;border-radius:10px;background:var(--bg);color:var(--text);font:inherit;font-weight:500;text-overflow:ellipsis}
+.camara-acciones{display:flex;gap:10px;margin-top:16px}
+.camara-acciones .btn{flex:1;min-height:43px;justify-content:center;padding:9px;font-size:13px}
+.camara-acciones .btn-primary{background:var(--primary-dark);color:white}
+body.dark .camara-acciones .btn-primary{background:var(--primary);color:#0f172a}
+.camara-acciones button:disabled{opacity:.55;cursor:default;transform:none;box-shadow:none}
+#camara-archivo{display:block;margin:4px auto 0;padding:12px 16px;color:var(--primary);font-size:13px;font-weight:600}
+#camara-archivo:hover{text-decoration:underline}
+@media(max-width:500px){
+  #camara-paciente{padding:14px 14px 6px}
+  #camara-dispositivo{font-size:16px;min-height:44px}
+  .foto-opciones .btn{font-size:12px}
+}
+@media(max-height:480px) and (min-width:560px){
+  #camara-paciente[open]{display:grid;grid-template-columns:min(43vw,78dvh) 1fr;gap:8px 18px;align-items:center;width:min(690px,calc(100vw - 24px));padding:14px}
+  .camara-visor{grid-column:1;grid-row:1/5;width:100%}
+  #camara-paciente header,.camara-selector,.camara-acciones,#camara-archivo{margin:0}
+}
 
 /* EXPEDIENTE VITALES */
 .vitales-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;margin-bottom:16px}

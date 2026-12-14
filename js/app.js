@@ -329,6 +329,7 @@ function _exigeClinica() {
 // Admin—, C conservaría intactos los pacientes, citas, notas y finanzas de A y
 // se los mostraría como propios. Son historiales médicos de otra clínica.
 function _vaciarCache() {
+  if(document.getElementById('modal-paciente')?.classList.contains('open')) closeModal('modal-paciente');
   Object.keys(C).forEach(k => { C[k].length = 0; });
   laboratorioLoadError = null;
   if(typeof limpiarLaboratorio === 'function') limpiarLaboratorio();
@@ -972,6 +973,7 @@ function _inacReset() {
 }
 
 function _inacAviso() {
+  window.CamaraPaciente?.cerrar();
   if(_lumi.abierta) cerrarLumi();
   const overlay = document.getElementById('modal-inactividad');
   const countEl = document.getElementById('inactividad-count');
@@ -998,6 +1000,7 @@ function iniciarInactividad() {
 }
 
 function detenerInactividad() {
+  window.CamaraPaciente?.cerrar();
   _inacActivo = false;
   clearTimeout(_inacTimer);
   clearInterval(_inacCuenta);
@@ -3755,6 +3758,7 @@ function renderPacientesList(lista){
 }
 
 function openModalPaciente(id){
+  window.CamaraPaciente?.cerrar();
   editingId=id||null;
   document.getElementById('modal-paciente-title').textContent=id?'✏️ Editar Paciente':'👤 Nuevo Paciente';
   ['nombre','apellidos','id','sexo','sangre','telefono','email','direccion','alergias','estado','emergencia','observaciones'].forEach(f=>{ const e=document.getElementById('p-'+f); if(e) e.value=''; });
@@ -3770,12 +3774,7 @@ function openModalPaciente(id){
   // Identificación: campo opcional para todos los tipos de clínica
   const idLabel = document.getElementById('p-id-label');
   if(idLabel) idLabel.textContent = 'Número de Identificación';
-  pendingFotoFile=null; currentFotoUrl=null;
-  document.getElementById('foto-img-preview').style.display='none';
-  document.getElementById('foto-img-preview').src='';
-  document.getElementById('foto-placeholder').style.display='block';
-  document.getElementById('btn-quitar-foto').style.display='none';
-  document.getElementById('p-foto').value='';
+  quitarFoto();
   if(id){
     const x=C.p.find(p=>p.id===id);
     if(x){
@@ -3795,7 +3794,8 @@ function openModalPaciente(id){
       document.getElementById('p-estado').value=x.estado||'activo';
       document.getElementById('p-emergencia').value=x.emergencia||'';
       document.getElementById('p-observaciones').value=x.observaciones||'';
-      if(x.fotoUrl){ currentFotoUrl=x.fotoUrl; document.getElementById('foto-placeholder').style.display='none'; document.getElementById('foto-img-preview').src=x.fotoUrl; document.getElementById('foto-img-preview').style.display='block'; document.getElementById('btn-quitar-foto').style.display='block'; }
+      currentFotoUrl = x.fotoUrl || null;
+      if(currentFotoUrl) mostrarFotoPaciente(currentFotoUrl);
     }
   }
   openModalOverlay('modal-paciente');
@@ -3846,6 +3846,7 @@ async function guardarPaciente(irExpediente=false, irCita=false){
     // Al editar se conserva la fecha en que se registró: antes pasaba a ser la de hoy.
     fechaRegistro:editingId ? (C.p.find(p=>p.id===editingId)?.fechaRegistro || hoy()) : hoy(),fotoUrl:currentFotoUrl};
   setLoading(true);
+  const fotoPorGuardar = pendingFotoFile;
   let err, savedId=editingId;
   if(editingId){ const r=await sb.from('pacientes').update(toP(obj)).eq('id',editingId); err=r.error; }
   else { const r=await sb.from('pacientes').insert([toP(obj)]).select('id').single(); err=r.error; if(!err) savedId=r.data.id; }
@@ -3859,13 +3860,18 @@ async function guardarPaciente(irExpediente=false, irCita=false){
     // El paciente ya quedó guardado: se avisa en vez de ocultar el fallo.
     if(rNum.error || rExp.error) toast('Paciente registrado, pero no se pudo crear su expediente: '+(rNum.error||rExp.error).message+'. Asígnalo desde Expedientes.','warning');
   }
-  if(pendingFotoFile && savedId){
-    try{ const url=await subirFotoPaciente(pendingFotoFile,savedId); await sb.from('pacientes').update({foto_url:url}).eq('id',savedId); pendingFotoFile=null; }
-    catch(e){ toast('Paciente guardado, error con la foto: '+e.message,'info'); }
+  let errorFoto = null;
+  if(fotoPorGuardar && savedId){
+    try {
+      const url = await subirFotoPaciente(fotoPorGuardar, savedId);
+      const {error} = await sb.from('pacientes').update({foto_url:url}).eq('id',savedId).select('id').single();
+      if(error) throw error;
+    } catch(e) { errorFoto = e; }
   }
   setLoading(false);
   _unlockSubmit('paciente', null);
-  toast(editingId?'Paciente actualizado':'Paciente registrado ✅');
+  if(errorFoto) toast('Paciente guardado. Vuelve a adjuntar la foto desde Editar paciente. '+escAttr(errorFoto.message),'warning');
+  else toast(editingId?'Paciente actualizado':'Paciente registrado ✅');
   if(!editingId) logActivity('paciente');
   const btnCitar = document.getElementById('btn-guardar-y-citar');
   if(btnCitar) btnCitar.style.display = 'none';
@@ -9777,24 +9783,34 @@ let pendingFotoFile = null;
 let currentFotoUrl  = null;
 
 function previewFoto(event) {
-  const file = event.target.files[0]; if(!file) return;
+  const file = event.target.files[0];
+  event.target.value = '';
+  if(file) adjuntarFotoPaciente(file);
+}
+
+function adjuntarFotoPaciente(file) {
+  if(!document.getElementById('modal-paciente').classList.contains('open')) return;
+  if(file.type && !file.type.startsWith('image/')) {
+    toast('Selecciona un archivo de imagen.', 'warning');
+    return;
+  }
   pendingFotoFile = file;
-  const reader = new FileReader();
-  reader.onload = e => {
-    document.getElementById('foto-placeholder').style.display = 'none';
-    const img = document.getElementById('foto-img-preview');
-    img.src = e.target.result; img.style.display = 'block';
-    document.getElementById('btn-quitar-foto').style.display = 'block';
-  };
-  reader.readAsDataURL(file);
+  mostrarFotoPaciente(URL.createObjectURL(file));
+}
+
+function mostrarFotoPaciente(url) {
+  const img = document.getElementById('foto-img-preview');
+  if(img.src.startsWith('blob:')) URL.revokeObjectURL(img.src);
+  if(url) img.src = url;
+  else img.removeAttribute('src');
+  img.style.display = url ? 'block' : 'none';
+  document.getElementById('foto-placeholder').style.display = url ? 'none' : 'block';
+  document.getElementById('btn-quitar-foto').style.display = url ? 'block' : 'none';
 }
 
 function quitarFoto() {
   pendingFotoFile = null; currentFotoUrl = null;
-  document.getElementById('foto-img-preview').style.display = 'none';
-  document.getElementById('foto-img-preview').src = '';
-  document.getElementById('foto-placeholder').style.display = 'block';
-  document.getElementById('btn-quitar-foto').style.display = 'none';
+  mostrarFotoPaciente(null);
   document.getElementById('p-foto').value = '';
 }
 
@@ -9807,7 +9823,7 @@ async function subirFotoPaciente(file, pacienteId) {
   const { error } = await sb.storage.from(STORAGE_BUCKET).upload(path, file, { upsert: true, contentType: file.type });
   if(error) throw error;
   const { data } = sb.storage.from(STORAGE_BUCKET).getPublicUrl(path);
-  return data.publicUrl;
+  return data.publicUrl + '?v=' + Date.now();
 }
 
 // Firma manuscrita del usuario, guardada en una carpeta aparte del mismo bucket
@@ -11371,6 +11387,10 @@ function openModalOverlay(id){
 }
 function closeModal(id){
   const _el = document.getElementById(id);
+  if(id==='modal-paciente') {
+    window.CamaraPaciente?.cerrar();
+    quitarFoto();
+  }
   _el.classList.remove('open');
   _el.style.zIndex = '';   // se elevó al apilarse: no dejar el valor pegado
   if(id==='modal-cita') { editingCitaId=null; _reprogramandoDesde=null; }
