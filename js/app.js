@@ -3855,7 +3855,11 @@ async function guardarPaciente(irExpediente=false, irCita=false){
     const numExp = await _siguienteExpediente();
     const [rNum, rExp] = await Promise.all([
       sb.from('pacientes').update({expediente:numExp}).eq('id',savedId),
-      sb.from('expediente').upsert([{ paciente_id:savedId, clinica_id:currentClinicaId }], {onConflict:'paciente_id,clinica_id', ignoreDuplicates:true }),
+      // El paciente acaba de crearse: no puede tener expediente aún. Un upsert con
+      // onConflict exigía una restricción única (paciente_id, clinica_id) que la
+      // tabla no tiene en todas las instalaciones y fallaba con «no unique or
+      // exclusion constraint matching the ON CONFLICT specification».
+      sb.from('expediente').insert([{ paciente_id:savedId, clinica_id:currentClinicaId }]),
     ]);
     // El paciente ya quedó guardado: se avisa en vez de ocultar el fallo.
     if(rNum.error || rExp.error) toast('Paciente registrado, pero no se pudo crear su expediente: '+(rNum.error||rExp.error).message+'. Asígnalo desde Expedientes.','warning');
