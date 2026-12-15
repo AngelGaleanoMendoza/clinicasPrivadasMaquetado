@@ -28,12 +28,16 @@ const fromOrden = r => ({ id:r.id, pacienteId:r.paciente_id, citaId:r.cita_id ||
   items:Array.isArray(r.items) ? r.items : [], resultadoFecha:r.resultado_fecha || null, creadoPor:r.creado_por || '' });
 
 // Solo clínicas con pacientes humanos: la empresa, la veterinaria y la farmacia no piden exámenes.
+// Permiso general: quien escribe notas clínicas como médico también pide órdenes y
+// teclea o analiza sus resultados, aunque su lista guardada no tenga «Órdenes».
+const _OM_ROLES_MEDICOS = ['medico','medico_admin','admin','dr','dra','odontologo','oftalmologo','dermatologo'];
 function puedeUsarOrdenes() {
-  return !!currentClinicaId && !esEmpresaMedica() && !esVeterinaria() && currentClinica?.tipo !== 'farmacia' && hasPermiso('ordenes');
+  if(!currentClinicaId || esEmpresaMedica() || esVeterinaria() || currentClinica?.tipo === 'farmacia') return false;
+  return hasPermiso('ordenes') || (_OM_ROLES_MEDICOS.includes(currentUser?.key) && hasPermiso('notas'));
 }
 // El listado de pruebas lo mantiene quien manda en la clínica; recepción solo lo usa.
 function puedeGestionarCatalogoExamenes() {
-  return puedeUsarOrdenes() && (isSuperAdmin() || ['medico','medico_admin','admin','dr','dra','odontologo','oftalmologo','dermatologo'].includes(currentUser?.key));
+  return puedeUsarOrdenes() && (isSuperAdmin() || _OM_ROLES_MEDICOS.includes(currentUser?.key));
 }
 async function cargarOrdenesMedicas() {
   if(!puedeUsarOrdenes()) { C.catExamenes = []; C.ordenes = []; return; }
@@ -142,14 +146,81 @@ function _omParametrosATexto(ps) {
 
 // Un resultado numérico frente a un rango simple («74-106», «150,000-450,000»).
 // Los rangos por sexo o edad no se evalúan: se deja a criterio de quien lee.
-function _omFueraDeRango(valor, referencia) {
+// ── Valores de referencia ──
+// Lee rangos simples («75-115», «Menor de 200», «Hasta 1.2») y también los que
+// dependen del sexo o la edad («Mujeres 0.6-1.1 / Hombres 0.7-1.4», «Adultos
+// 8.5-10.5 / Niños 10-12», «Hombres menores de 50: 0-15 / …»). Con el paciente
+// elige el tramo que le corresponde; sin él, esos rangos no se evalúan.
+const _omNum = t => { const x = String(t).trim(); return Number(/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(x) ? x.replace(/,/g, '') : x.replace(',', '.')); };
+function _omEdadAnios(fechaNac) {
+  const m = String(fechaNac || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if(!m) return null;
+  const n = new Date(+m[1], +m[2] - 1, +m[3]), h = new Date();
+  return (h - n) / (365.25 * 864e5);
+}
+// ¿El tramo aplica a este paciente? null = el tramo no pone condiciones.
+function _omTramoAplica(t, pac) {
+  const sexo = pac?.sexo === 'M' ? 'M' : pac?.sexo === 'F' ? 'F' : null, edad = _omEdadAnios(pac?.fechaNac);
+  let condiciona = false, ok = true;
+  const esH = /\b(hombres?|varon(es)?|masculino)\b/.test(t), esM = /\b(mujer(es)?|femenino)\b/.test(t);
+  if(esH || esM) { condiciona = true; ok = ok && !!sexo && ((esH && sexo === 'M') || (esM && sexo === 'F')); }
+  const edadCond = (cumple) => { condiciona = true; ok = ok && edad != null && cumple; };
+  let m;
+  if((m = t.match(/(\d+)\s*a\s*(\d+)\s*anos/))) edadCond(edad >= +m[1] && edad < +m[2] + 1);
+  else if((m = t.match(/(?:menores|menos)\s+de\s+(\d+)/))) edadCond(edad < +m[1]);
+  else if((m = t.match(/(?:de\s+)?(\d+)\s*anos?\s*o\s*mas|mayores\s+de\s+(\d+)/))) edadCond(edad >= +(m[1] || m[2]));
+  else if(/recien\s+nacid/.test(t)) edadCond(edad < 1 / 12);
+  else if(/prematur/.test(t)) edadCond(false);
+  else if(/\bninos?\b|infantil/.test(t)) edadCond(edad >= 1 / 12 && edad < 18);
+  else if(/\badultos?\b/.test(t)) edadCond(edad >= 18);
+  return condiciona ? ok : null;
+}
+function _omRangoDe(texto) {
+  const t = texto.replace(/[–—]/g, '-');
+  let m;
+  if((m = t.match(/(\d[\d.,]*)\s*-\s*(\d[\d.,]*)/)) && !/\d\s*a\s*\d+\s*anos/.test(t.slice(0, m.index))) {
+    const min = _omNum(m[1]), max = _omNum(m[2]);
+    if(Number.isFinite(min) && Number.isFinite(max) && min <= max) return { min, max };
+  }
+  if((m = t.match(/(?:menor(?:es)?\s+(?:a|de)|menos\s+de|inferior\s+a|hasta|<)\s*(\d[\d.,]*)/))) return { max:_omNum(m[1]) };
+  if((m = t.match(/(?:igual\s+o\s+)?(?:mayor(?:es)?\s+(?:a|de)|superior\s+a|>)\s*(\d[\d.,]*)/))) return { min:_omNum(m[1]), inclusivo:/igual\s+o/.test(t) };
+  return null;
+}
+function _omRangoPara(referencia, pac) {
+  const ref = _lumiNormal(referencia || '').replace(/[–—]/g, '-');
+  if(!ref || !/\d/.test(ref)) return null;
+  const tramos = ref.split(/\s+\/\s*|\/\s+|(?<=\d)\s*\/\s*(?=[a-z])|\s*;\s*|\n|\.\s+(?=[a-z])/).map(x => x.trim()).filter(Boolean);
+  // Tramos por sexo o edad: el que corresponde al paciente.
+  const conCondicion = tramos.filter(t => _omTramoAplica(t, pac) !== null);
+  if(conCondicion.length) {
+    const suyo = conCondicion.find(t => _omTramoAplica(t, pac));
+    if(!suyo) return null;
+    return _omRangoDe(suyo.replace(/^.*?:/, '') || suyo);
+  }
+  // Tramos de interpretación: el «normal» o, si solo hay alertas, sus umbrales.
+  const normal = tramos.find(t => /^(normal|deseable|optimo)\b|\bnormal\b/.test(t));
+  if(normal) return _omRangoDe(normal.replace(/\bnormal\b/, ''));
+  const alertas = tramos.filter(t => /sospechos|elevad|alto|riesgo|positiv|diabetes|prediabetes/.test(t));
+  if(alertas.length) {
+    const rangos = alertas.map(t => ({ t, r:_omRangoDe(t.replace(/^.*?:/, '')) })).filter(x => x.r);
+    const techos = rangos.filter(x => x.r.min != null && x.r.max == null).map(x => x.r.min);
+    const pisos = rangos.filter(x => x.r.max != null && x.r.min == null).map(x => x.r.max);
+    if(!techos.length && !pisos.length) return null;
+    return { ...(techos.length ? { max:Math.min(...techos), maxExclusivo:rangos.some(x => x.r.inclusivo) } : {}), ...(pisos.length ? { min:Math.max(...pisos) } : {}) };
+  }
+  if(tramos.length === 1 || tramos.every(t => !/[a-z]{3,}/.test(t.replace(/mg|dl|ul|ml|mmol|mm|hr|min|seg|pg|fl|g|l|u|x|campo|hrs?/g, '')))) return _omRangoDe(tramos[0]);
+  return null;
+}
+function _omFueraDeRango(valor, referencia, paciente) {
   const v = String(valor ?? '').trim();
   if(!/^-?\d[\d,]*(\.\d+)?$/.test(v)) return null;
-  const m = String(referencia || '').match(/^\s*(\d[\d,]*(?:\.\d+)?)\s*[-–]\s*(\d[\d,]*(?:\.\d+)?)\s*(?:[a-zA-Zµ%/°³].*)?$/);
-  if(!m || /hombre|mujer|var[oó]n|ni[ñn]|adult/i.test(referencia)) return null;
-  const n = Number(v.replace(/,/g, '')), min = Number(m[1].replace(/,/g, '')), max = Number(m[2].replace(/,/g, ''));
-  if(!Number.isFinite(n) || !(min <= max)) return null;
-  return n < min ? 'bajo' : n > max ? 'alto' : null;
+  const r = _omRangoPara(referencia, paciente);
+  if(!r) return null;
+  const n = _omNum(v);
+  if(!Number.isFinite(n)) return null;
+  if(r.min != null && n < r.min) return 'bajo';
+  if(r.max != null && (r.maxExclusivo ? n >= r.max : n > r.max)) return 'alto';
+  return null;
 }
 const _omEsPositivoNegativo = ref => /positivo\s*\/\s*negativo/i.test(ref || '');
 // Opciones para elegir el resultado: las que trae el parámetro o, si no, las
@@ -264,7 +335,9 @@ const OM = (() => {
         <div class="om-item-botones">
           ${anulada ? '' : `<button type="button" class="btn btn-primary btn-sm" onclick="OM.abrirResultados(${o.id})">${o.estado === 'completada' ? '📋 Ver / editar' : '✍️ Resultados'}</button>`}
           <button type="button" class="btn btn-secondary btn-sm" title="Imprimir la orden" aria-label="Imprimir la orden" onclick="OM.imprimirOrden(${o.id})">🖨️ Orden</button>
-          ${hechas ? `<button type="button" class="btn btn-secondary btn-sm" title="Imprimir los resultados" aria-label="Imprimir los resultados" onclick="OM.imprimirResultados(${o.id})">🖨️ Resultados</button>` : ''}
+          ${hechas ? `<button type="button" class="btn btn-secondary btn-sm" title="Imprimir los resultados" aria-label="Imprimir los resultados" onclick="OM.imprimirResultados(${o.id})">🖨️ Resultados</button>
+          <button type="button" class="btn btn-secondary btn-sm" title="Enviar los resultados por WhatsApp" aria-label="Enviar los resultados por WhatsApp" onclick="OM.enviarWhatsApp(${o.id})">💬 WhatsApp</button>` : ''}
+          ${o.tipo === 'laboratorio' ? `<button type="button" class="btn btn-secondary btn-sm" title="Historial de resultados del paciente" aria-label="Historial de resultados del paciente" onclick="OM.historial(${o.pacienteId})">📈 Historial</button>` : ''}
           ${anulada ? '' : `<button type="button" class="btn btn-secondary btn-sm" title="Editar la orden" aria-label="Editar la orden" onclick="OM.editar(${o.id})">✏️</button>
           <button type="button" class="btn btn-secondary btn-sm" title="Anular la orden" aria-label="Anular la orden" onclick="OM.anular(${o.id})">🚫</button>`}
         </div>
@@ -574,7 +647,7 @@ const OM = (() => {
     const o = C.ordenes.find(x => x.id === id);
     if(!o || o.estado === 'anulada') return;
     asegurarModales();
-    resultados = { id, tipo:o.tipo, items:JSON.parse(JSON.stringify(o.items)) };
+    resultados = { id, tipo:o.tipo, items:JSON.parse(JSON.stringify(o.items)), paciente:C.p.find(x => x.id === o.pacienteId) || null };
     el('omr-titulo').textContent = `${OM_TIPOS[o.tipo].icono} ${_omNumero(o)} · ${OM_TIPOS[o.tipo].nombre}`;
     el('omr-cabecera').innerHTML = `<div><strong>${h(_omNombrePaciente(o.pacienteId))}</strong></div>
       <div>${formatFecha(o.fecha)}${o.solicitanteNombre ? ' · Solicitó ' + h(o.solicitanteNombre) : ''}${o.prioridad === 'urgente' ? ' · <span class="tag tag-red">Urgente</span>' : ''}</div>
@@ -635,10 +708,10 @@ const OM = (() => {
     if(!it) return;
     if(j != null) {
       const campo = el(`omp-${i}-${j}`), flag = el(`omf-${i}-${j}`);
-      if(campo && flag) { const f = _omFueraDeRango(campo.value, el(`ompr-${i}-${j}`)?.value ?? it.parametros[j].referencia); flag.textContent = f === 'alto' ? '↑ Alto' : f === 'bajo' ? '↓ Bajo' : ''; flag.className = 'om-flag' + (f ? ' om-flag-' + f : ''); }
+      if(campo && flag) { const f = _omFueraDeRango(campo.value, el(`ompr-${i}-${j}`)?.value ?? it.parametros[j].referencia, resultados.paciente); flag.textContent = f === 'alto' ? '↑ Alto' : f === 'bajo' ? '↓ Bajo' : ''; flag.className = 'om-flag' + (f ? ' om-flag-' + f : ''); }
     } else if(!it.parametros?.length) {
       const campo = el(`omr-${i}`), flag = el(`omf-${i}`);
-      if(campo && flag) { const f = _omFueraDeRango(campo.value, el(`omref-${i}`)?.value ?? it.referencia); flag.textContent = f === 'alto' ? '↑ Alto' : f === 'bajo' ? '↓ Bajo' : ''; flag.className = 'om-flag' + (f ? ' om-flag-' + f : ''); }
+      if(campo && flag) { const f = _omFueraDeRango(campo.value, el(`omref-${i}`)?.value ?? it.referencia, resultados.paciente); flag.textContent = f === 'alto' ? '↑ Alto' : f === 'bajo' ? '↓ Bajo' : ''; flag.className = 'om-flag' + (f ? ' om-flag-' + f : ''); }
     }
     const leido = leerItem(i);
     const ok = el(`omok-${i}`);
@@ -773,10 +846,11 @@ const OM = (() => {
       ${campo('Médico', (o.solicitanteNombre || '').toUpperCase(), true)}
       ${campo('Indicación clínica', o.diagnostico, true)}</div>`;
   }
+  let pacInforme = null; // paciente del informe que se arma: elige el rango por sexo y edad
   function celdaResultado(valor, ref) {
     const val = String(valor || '').trim();
     if(!val) return '<td class="inf-res"><span class="inf-pend">Pendiente</span></td>';
-    const f = _omFueraDeRango(val, ref);
+    const f = _omFueraDeRango(val, ref, pacInforme);
     return `<td class="inf-res${f ? ' inf-fuera' : ''}">${escAttr(val)}${f ? '<sup>**</sup>' : ''}</td>`;
   }
   const refTexto = ref => escAttr(ref && ref !== _OM_REF_PENDIENTE ? ref : '');
@@ -795,10 +869,9 @@ const OM = (() => {
     const v = xs.filter(i => i.validadoEn).sort((a, b) => a.validadoEn.localeCompare(b.validadoEn)).pop();
     return v ? `<div class="inf-valida"><b>Validado:</b>${escAttr(v.validadoPor || '')} - ${_fh(v.validadoEn)}</div>` : '';
   }
-  function imprimirResultados(id) {
-    const o = C.ordenes.find(x => x.id === id);
-    if(!o) return;
+  function armarInforme(o) {
     const p = C.p.find(x => x.id === o.pacienteId), cfg = getClinicaConfig(), t = OM_TIPOS[o.tipo];
+    pacInforme = p || null;
     const rad = o.tipo === 'radiologia';
     let cuerpo;
     if(rad) {
@@ -820,7 +893,105 @@ const OM = (() => {
       ${fichaPaciente(p, o)}${cuerpo}
       <div class="inf-nota"><span>${rad ? 'Informe sujeto a correlación clínica.' : '** Valor fuera del rango de referencia. Los valores de referencia son orientativos; los interpreta el médico.'}</span>
         <span>Usuario: ${escAttr(currentUser?.name || '')} · Fecha de impresión: ${_fh(new Date().toISOString())}</span></div>`;
-    pdfAbrir(`${t.nombre} - Resultados ${_omNumero(o)}`, body, cfg);
+    pacInforme = null;
+    return { titulo:`${t.nombre} - Resultados ${_omNumero(o)}`, body, cfg, paciente:p };
+  }
+  function imprimirResultados(id) {
+    const o = C.ordenes.find(x => x.id === id);
+    if(!o) return;
+    const inf = armarInforme(o);
+    pdfAbrir(inf.titulo, inf.body, inf.cfg);
+  }
+
+  // ── Enviar los resultados por WhatsApp ──
+  // En el teléfono se comparte el PDF directo a WhatsApp (el sistema pide elegir
+  // la app). En la computadora, donde WhatsApp Web no recibe archivos por enlace,
+  // se descarga el PDF y se abre el chat del paciente con el mensaje listo para
+  // adjuntarlo.
+  function telefonoWhatsApp(tel) {
+    let d = String(tel || '').replace(/\D/g, '');
+    if(d.length === 8) d = '505' + d; // número nacional de 8 dígitos (Nicaragua)
+    return d.length >= 10 ? d : '';
+  }
+  async function enviarWhatsApp(id) {
+    const o = C.ordenes.find(x => x.id === id);
+    if(!o) return;
+    const inf = armarInforme(o), p = inf.paciente;
+    const tel = telefonoWhatsApp(p?.telefono);
+    const nombreArchivo = `Resultados ${_omNumero(o)} - ${(p ? p.nombre + ' ' + (p.apellidos || '') : 'paciente').trim()}.pdf`.replace(/[\\/:*?"<>|]+/g, '-');
+    const clinica = inf.cfg.nombreClinica || 'la clínica';
+    const msg = `Hola${p ? ' ' + p.nombre : ''}, le saluda ${clinica}. Le enviamos sus resultados de ${o.tipo === 'radiologia' ? 'imagen' : 'laboratorio'} (${_omNumero(o)}). Cualquier consulta, estamos para servirle.`;
+    let blob;
+    setLoading(true);
+    try {
+      const doc = _armarDocumentoPdf(inf.titulo, inf.body, inf.cfg);
+      blob = await _descargarHtmlComoPdf({ titulo:doc.titulo, html:doc.html, cssDescarga:doc.cssDescarga, paraZip:true });
+    } catch(e) {
+      toast_('No se pudo preparar el PDF: ' + (e.message || 'error') + '. Puedes usar 🖨️ Resultados → Guardar como PDF.', 'error');
+      return;
+    } finally { setLoading(false); }
+    const archivo = new File([blob], nombreArchivo, { type:'application/pdf' });
+    const puedeCompartir = !!navigator.canShare?.({ files:[archivo] });
+    const ok = await customConfirm({ icon:'💬', title:'Resultados listos para enviar',
+      msg:puedeCompartir ? `Se abrirá el menú para compartir: elige <strong>WhatsApp</strong> y el chat de ${h(p ? p.nombre : 'el paciente')}.`
+        : `Se descargará <strong>${h(nombreArchivo)}</strong> y se abrirá ${tel ? `el chat de WhatsApp de ${h(p.nombre)}` : 'WhatsApp'} con el mensaje escrito. Solo adjunta el PDF descargado (📎).`,
+      okText:puedeCompartir ? 'Compartir' : 'Abrir WhatsApp' });
+    if(!ok) return;
+    if(puedeCompartir) {
+      try { await navigator.share({ files:[archivo], title:nombreArchivo, text:msg }); return; }
+      catch(e) { if(e?.name === 'AbortError') return; }
+    }
+    _descargarArchivo(blob, nombreArchivo);
+    window.open('https://' + 'wa.me/' + tel + '?text=' + encodeURIComponent(msg), '_blank');
+    if(!tel) toast_('El paciente no tiene un teléfono válido: elige el chat en WhatsApp', 'info');
+  }
+
+  // ── Historial de resultados del paciente: la misma prueba en distintas fechas ──
+  function historial(pacienteId) {
+    const p = C.p.find(x => x.id === pacienteId);
+    const ordenes = C.ordenes.filter(o => o.pacienteId === pacienteId && o.tipo === 'laboratorio' && o.estado !== 'anulada')
+      .sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)) || b.id - a.id);
+    // Filas: cada prueba simple o parámetro de un perfil; columnas: cada fecha.
+    const filas = new Map();
+    const columnas = [];
+    ordenes.forEach(o => {
+      let usada = false;
+      o.items.forEach(it => {
+        const lineas = it.parametros?.length ? it.parametros.map(x => ({ ...x, perfil:it.nombre })) : [{ nombre:it.nombre, resultado:it.resultado, referencia:it.referencia, unidad:it.unidad, perfil:'' }];
+        lineas.forEach(l => {
+          if(!String(l.resultado || '').trim()) return;
+          const clave = _lumiNormal((l.perfil ? l.perfil + ' › ' : '') + l.nombre);
+          if(!filas.has(clave)) filas.set(clave, { nombre:l.nombre, perfil:l.perfil, categoria:it.categoria || 'Otras', unidad:l.unidad, referencia:l.referencia, valores:{} });
+          filas.get(clave).valores[o.id] = { v:String(l.resultado).trim(), f:_omFueraDeRango(l.resultado, l.referencia, p) };
+          usada = true;
+        });
+      });
+      if(usada) columnas.push(o);
+    });
+    asegurarModalHistorial();
+    el('omh-titulo').textContent = `📈 Historial de resultados · ${p ? p.nombre + ' ' + (p.apellidos || '') : 'Paciente'}`;
+    if(!columnas.length) {
+      el('omh-cuerpo').innerHTML = '<div class="empty-state"><div class="empty-icon">📈</div><p>Este paciente aún no tiene resultados de laboratorio registrados.</p></div>';
+    } else {
+      const porCat = new Map();
+      [...filas.values()].forEach(f => { if(!porCat.has(f.categoria)) porCat.set(f.categoria, []); porCat.get(f.categoria).push(f); });
+      el('omh-cuerpo').innerHTML = `<p class="om-ayuda">De la más reciente a la más antigua. <strong class="om-flag-alto">↑</strong> / <strong class="om-flag-bajo">↓</strong> fuera del rango de referencia.</p>
+        <div class="om-hist-scroll"><table class="om-hist"><thead><tr><th>Prueba</th>${columnas.map(o => `<th>${formatFecha(o.fecha)}<small>${_omNumero(o)}</small></th>`).join('')}<th>Referencia</th></tr></thead>
+        <tbody>${[...porCat.entries()].map(([c, fs]) => `<tr class="om-hist-cat"><td colspan="${columnas.length + 2}">${h(c)}</td></tr>` + fs.map(f => `<tr>
+          <td><strong>${h(f.nombre)}</strong>${f.perfil ? `<small>${h(f.perfil)}</small>` : ''}</td>
+          ${columnas.map(o => { const x = f.valores[o.id]; return `<td class="${x?.f ? 'om-flag-' + x.f : ''}">${x ? h(x.v) + (x.f === 'alto' ? ' ↑' : x.f === 'bajo' ? ' ↓' : '') : '<span class="om-hist-vacio">—</span>'}</td>`; }).join('')}
+          <td class="om-hist-ref">${h([f.referencia !== _OM_REF_PENDIENTE ? f.referencia : '', f.unidad].filter(Boolean).join(' · '))}</td></tr>`).join('')).join('')}</tbody></table></div>`;
+    }
+    openModalOverlay('modal-orden-historial');
+  }
+  function asegurarModalHistorial() {
+    if(el('modal-orden-historial')) return;
+    const caja = document.createElement('div');
+    caja.innerHTML = `<div class="modal-overlay" id="modal-orden-historial"><div class="modal modal-fit-screen om-modal">
+      <button class="modal-close-btn" onclick="closeModal('modal-orden-historial')" title="Cerrar" aria-label="Cerrar">✕</button>
+      <h2 id="omh-titulo">📈 Historial de resultados</h2><div id="omh-cuerpo"></div>
+      <div class="modal-footer"><button class="btn btn-secondary" onclick="closeModal('modal-orden-historial')">Cerrar</button></div></div></div>`;
+    document.body.appendChild(caja.firstElementChild);
   }
 
   // ════════ Listado de pruebas de la clínica ════════
@@ -999,7 +1170,7 @@ const OM = (() => {
   // Al cerrar sesión o cambiar de clínica: que no quede abierta una orden ni sus
   // resultados de la clínica anterior (guardar por id sobre otra clínica no daría error).
   function limpiar() {
-    ['modal-orden', 'modal-orden-resultados', 'modal-catalogo-examenes', 'modal-examen-edit']
+    ['modal-orden', 'modal-orden-resultados', 'modal-catalogo-examenes', 'modal-examen-edit', 'modal-orden-historial']
       .forEach(id => document.getElementById(id)?.classList.remove('open'));
     ord = null; resultados = null;
     cat.edita = null; cat.importacion = null; cat.q = '';
@@ -1008,7 +1179,7 @@ const OM = (() => {
     if(vista) vista.innerHTML = '';
   }
 
-  return { render, filtro, buscar, limpiar, escribirOtro, usarBase, nueva, editar, guardar, anular, quitar, filtrarExamenes, alternarExamen, agregarLibre,
+  return { render, filtro, buscar, limpiar, escribirOtro, usarBase, enviarWhatsApp, historial, nueva, editar, guardar, anular, quitar, filtrarExamenes, alternarExamen, agregarLibre,
     abrirResultados, marcar, guardarResultados, imprimirOrden, imprimirResultados,
     abrirCatalogo, catTipo, catBuscar, editarExamen, guardarExamen, eliminarExamen, importar, cancelarImportacion, confirmarImportacion };
 })();

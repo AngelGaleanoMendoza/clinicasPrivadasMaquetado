@@ -129,6 +129,10 @@ const FILAS = [
     // Los permisos guardados mandan sobre el rol: una lista sin «ordenes» no la tiene.
     const guardados = await p.evaluate(() => { currentUser.permisos = ['pacientes', 'citas']; return hasPermiso('ordenes'); });
     assert.equal(guardados, false, 'Una lista guardada sin «ordenes» significa sin permiso');
+    // Permiso general: un médico que escribe notas pide órdenes y teclea resultados aunque su lista no diga «Órdenes».
+    const medico = await p.evaluate(() => { currentUser = {id:'u7', name:'Dra. Ruth', key:'medico', permisos:['pacientes', 'notas']}; return [puedeUsarOrdenes(), puedeGestionarCatalogoExamenes()]; });
+    assert.deepEqual(medico, [true, true]);
+    assert.equal(await p.evaluate(() => { currentUser.permisos = ['pacientes']; return puedeUsarOrdenes(); }), false, 'Sin notas ni órdenes, tampoco');
     await ctx.close();
     for(const [tipo, usuario] of [['empresa_medica', {id:'u1', name:'Admin', key:'admin_empresa', permisos:null}], ['veterinaria', {id:'u1', name:'Vet', key:'medico', permisos:null}]]) {
       ({ctx, p} = await abrir({tipo, usuario}));
@@ -419,6 +423,34 @@ const FILAS = [
       await hoja.screenshot({path:path.join(salida, '12-informe-laboratorio.png'), fullPage:true});
       await hoja.close();
     }
+    // Rangos por sexo y edad: María (mujer, 36 años).
+    const rangos = await p.evaluate(() => { const m = C.p.find(x => x.id === 1);
+      return [_omFueraDeRango('1.3', 'Mujeres 0.6-1.1 mg/dl / Hombres 0.7-1.4 mg/dl', m), _omFueraDeRango('1.3', 'Mujeres 0.6-1.1 mg/dl / Hombres 0.7-1.4 mg/dl'),
+        _omFueraDeRango('33', 'Hombres: menor de 37 U/L / Mujeres: menor de 31 U/L', m), _omFueraDeRango('250', 'Menor de 200')]; });
+    assert.deepEqual(rangos, ['alto', null, 'alto', 'alto']);
+    // Historial: la misma prueba en distintas fechas.
+    await p.evaluate(id => { const o = C.ordenes.find(x => x.id === id); C.ordenes.push({...JSON.parse(JSON.stringify(o)), id:999, fecha:'2026-10-01',
+      items:[{nombre:'Glucosa', categoria:'Química', referencia:'75-115', unidad:'mg/dl', resultado:'98', parametros:[]}]}); }, ob.id);
+    await p.evaluate(() => OM.historial(1));
+    const hist = await p.evaluate(() => ({cols:[...document.querySelectorAll('.om-hist thead th')].map(t => t.textContent),
+      glucosa:[...document.querySelectorAll('.om-hist tbody tr')].find(r => r.textContent.trim().startsWith('Glucosa'))?.textContent.replace(/\s+/g, ' ').trim()}));
+    assert.equal(hist.cols.length, 4, 'Prueba, dos fechas y referencia: ' + hist.cols.join(' | '));
+    assert.match(hist.glucosa, /Glucosa 130 ↑ ?98/, 'Glucosa de la más reciente a la más antigua');
+    await foto(p, '14-historial', '#modal-orden-historial .modal');
+    await p.evaluate(() => { closeModal('modal-orden-historial'); C.ordenes = C.ordenes.filter(o => o.id !== 999); });
+    // WhatsApp en computadora: descarga el PDF y abre el chat del paciente con el mensaje.
+    const wa = await p.evaluate(async id => {
+      const hechos = {};
+      _descargarHtmlComoPdf = async () => new Blob(['%PDF-1.4'], {type:'application/pdf'});
+      _descargarArchivo = (b, n) => { hechos.archivo = n; };
+      customConfirm = async () => true;
+      window.open = u => { hechos.url = u; };
+      try { Object.defineProperty(navigator, 'canShare', {value:undefined, configurable:true}); } catch(e) {}
+      await OM.enviarWhatsApp(id);
+      return hechos;
+    }, ob.id);
+    assert.match(wa.archivo, /^Resultados OL-\d{4} - María González Pérez\.pdf$/);
+    assert.match(wa.url, /^https:\/\/wa\.me\/50588881234\?text=Hola%20Mar%C3%ADa/, 'Abre el chat del paciente con el número nacional y el mensaje');
     // Copiar el listado base a la clínica para poder editarlo: guarda secciones y opciones.
     await p.evaluate(() => { OM.abrirCatalogo('laboratorio'); });
     assert.match(await texto(p, '#omc-lista'), /listado base del sistema/);

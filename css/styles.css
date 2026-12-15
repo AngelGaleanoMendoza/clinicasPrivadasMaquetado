@@ -3036,6 +3036,20 @@ textarea.om-res-input{resize:vertical;line-height:1.5}
 .om-base-card{padding:16px;border:1px dashed var(--primary);border-radius:14px;background:var(--primary-light);display:flex;flex-direction:column;gap:10px}
 .om-base-card p{font-size:13px;color:var(--text-light);margin:0}
 .om-base-card .btn{align-self:flex-start}
+/* Historial de resultados del paciente */
+.om-hist-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--border);border-radius:12px}
+.om-hist{width:100%;border-collapse:collapse;font-size:13px;min-width:520px}
+.om-hist th{position:sticky;top:0;background:var(--primary);color:#fff;font-size:11px;font-weight:800;text-align:left;padding:8px 10px;white-space:nowrap}
+.om-hist th small{display:block;font-weight:600;opacity:.8}
+.om-hist td{padding:7px 10px;border-top:1px solid var(--border);white-space:nowrap;color:var(--text)}
+.om-hist td:first-child{position:sticky;left:0;background:var(--card);white-space:normal;min-width:150px}
+.om-hist td small{display:block;font-size:11px;color:var(--text-light)}
+.om-hist .om-hist-cat td{background:var(--bg);font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--primary)}
+.om-hist td.om-flag-alto,.om-hist td.om-flag-bajo{font-weight:800}
+.om-hist td.om-flag-alto{color:#B91C1C}.om-hist td.om-flag-bajo{color:#B45309}
+body.dark .om-hist td.om-flag-alto{color:#FCA5A5}body.dark .om-hist td.om-flag-bajo{color:#FCD34D}
+.om-hist-ref{font-size:11.5px;color:var(--text-light)!important;white-space:normal!important;min-width:160px}
+.om-hist-vacio{color:var(--text-light)}
 @media(max-width:768px){.om-tr-seccion{padding-left:12px}.om-base-card .btn{align-self:stretch;justify-content:center;min-height:42px}}
 .om-sin-params{font-size:12.5px;padding:9px 12px;margin-bottom:8px;border-radius:10px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.4);line-height:1.5}
 /* listado de pruebas */
