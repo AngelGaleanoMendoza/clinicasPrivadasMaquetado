@@ -114,11 +114,31 @@ function parsearListadoExamenes(filas, tipo = 'laboratorio') {
   return { pruebas, categorias:[...categorias], pendientes:pruebas.filter(p => p.referencia === _OM_REF_PENDIENTE && !p.parametros.length).length };
 }
 // «Un parámetro por línea»: nombre | valor de referencia | unidad.
+// Una línea «# Serie roja» abre una sección; una cuarta columna con opciones
+// separadas por «/» deja elegir el resultado de una lista.
 function _omParametrosDesdeTexto(texto) {
-  return String(texto || '').split('\n').map(l => l.split('|').map(x => x.trim())).filter(p => p[0])
-    .map(p => ({ nombre:p[0], referencia:p[1] || '', unidad:p[2] || '' }));
+  let seccion = '';
+  const out = [];
+  String(texto || '').split('\n').forEach(l => {
+    const t = l.trim();
+    if(!t) return;
+    if(t.startsWith('#')) { seccion = t.replace(/^#+/, '').trim(); return; }
+    const c = t.split('|').map(x => x.trim());
+    if(!c[0]) return;
+    const opciones = (c[3] || '').split('/').map(x => x.trim()).filter(Boolean);
+    out.push({ nombre:c[0], referencia:c[1] || '', unidad:c[2] || '', ...(seccion ? { seccion } : {}), ...(opciones.length > 1 ? { opciones } : {}) });
+  });
+  return out;
 }
-const _omParametrosATexto = ps => (ps || []).map(p => [p.nombre, p.referencia || '', p.unidad || ''].join(' | ').replace(/( \| )+$/, '')).join('\n');
+function _omParametrosATexto(ps) {
+  let seccion = '';
+  return (ps || []).flatMap(p => {
+    const lineas = [];
+    if((p.seccion || '') !== seccion) { seccion = p.seccion || ''; if(seccion) lineas.push('# ' + seccion); }
+    lineas.push([p.nombre, p.referencia || '', p.unidad || '', (p.opciones || []).join(' / ')].join(' | ').replace(/( \| )+$/, ''));
+    return lineas;
+  }).join('\n');
+}
 
 // Un resultado numérico frente a un rango simple («74-106», «150,000-450,000»).
 // Los rangos por sexo o edad no se evalúan: se deja a criterio de quien lee.
@@ -132,6 +152,17 @@ function _omFueraDeRango(valor, referencia) {
   return n < min ? 'bajo' : n > max ? 'alto' : null;
 }
 const _omEsPositivoNegativo = ref => /positivo\s*\/\s*negativo/i.test(ref || '');
+// Opciones para elegir el resultado: las que trae el parámetro o, si no, las
+// que se deducen del valor de referencia («Negativo», «No reactor»…).
+function _omOpcionesResultado(x) {
+  if(Array.isArray(x?.opciones) && x.opciones.length) return x.opciones;
+  const ref = _lumiNormal(x?.referencia || '');
+  if(_omEsPositivoNegativo(x?.referencia)) return ['Positivo', 'Negativo'];
+  if(/^no reactor/.test(ref) || /^no reactivo/.test(ref)) return ['No reactor', 'Reactor'];
+  if(/^negativo$/.test(ref)) return ['Negativo', 'Positivo'];
+  if(/^no se observ/.test(ref)) return ['No se observó', 'Escasos', 'Moderados', 'Abundantes'];
+  return [];
+}
 
 // ── Avance de una orden ──
 function _omItemTieneResultado(it, tipo) {
@@ -311,6 +342,7 @@ const OM = (() => {
           <input type="search" id="omc-buscar" class="om-buscar" placeholder="Buscar en el listado…" oninput="OM.catBuscar(this.value)" autocomplete="off">
           <div class="om-cat-acciones">
             <button type="button" class="btn btn-secondary btn-sm" onclick="OM.editarExamen(null)">+ Agregar</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="OM.usarBase()">📋 Listado base</button>
             <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('omc-archivo').click()">📥 Importar Excel</button>
             <input type="file" id="omc-archivo" accept=".xlsx,.xls,.csv" hidden onchange="OM.importar(this)">
           </div>
@@ -332,8 +364,8 @@ const OM = (() => {
           <div class="form-group full" id="ome-referencia-wrap"><label>Valores de referencia</label><input type="text" id="ome-referencia" maxlength="400" placeholder="Ej.: 74-106  ·  o  positivo/negativo" autocomplete="off"></div>
           <div class="form-group" id="ome-reactivo-wrap"><label>Reactivo</label><input type="text" id="ome-reactivo" maxlength="100" autocomplete="off"></div>
           <div class="form-group full" id="ome-parametros-wrap"><label>Parámetros (si es un perfil: EGO, EGH, BHC…)</label>
-            <textarea id="ome-parametros" rows="5" placeholder="Un parámetro por línea:&#10;nombre | valor de referencia | unidad&#10;Hematocrito | 40-52 | %"></textarea>
-            <small>Déjalo vacío si la prueba tiene un solo resultado. Si los pones, al registrar resultados saldrá un campo por cada uno.</small></div>
+            <textarea id="ome-parametros" rows="8" placeholder="Un parámetro por línea:&#10;nombre | valor de referencia | unidad | opciones&#10;# Serie roja&#10;Hematocrito | 35-45 | %&#10;Color | Amarillo |  | Amarillo / Ámbar / Rojizo"></textarea>
+            <small>Déjalo vacío si la prueba tiene un solo resultado. Una línea que empieza con <strong>#</strong> abre una sección (Serie roja, Examen físico…). Las <strong>opciones</strong> separadas por «/» salen como lista para elegir el resultado.</small></div>
         </div>
         <div class="modal-footer"><button class="btn btn-secondary" onclick="closeModal('modal-examen-edit')">Cancelar</button><button class="btn btn-primary" onclick="OM.guardarExamen()">💾 Guardar</button></div>
       </div>
@@ -385,13 +417,22 @@ const OM = (() => {
     el('om-notas').value = o.notas || '';
     pintarPicker(); pintarElegidos();
   }
-  function catalogoDe(tipo) { return C.catExamenes.filter(x => x.tipo === tipo && x.activo); }
+  // Lo que se puede pedir: el listado de la clínica o, mientras no tenga uno
+  // propio de ese tipo, el listado base del sistema.
+  function listadoBase(tipo) {
+    const base = (typeof CATALOGO_EXAMENES_BASE !== 'undefined' && CATALOGO_EXAMENES_BASE[tipo]) || [];
+    return base.map((x, i) => ({ ...x, id:`base-${tipo}-${i}`, orden:i, activo:true, base:true }));
+  }
+  function usaListadoBase(tipo) { return !C.catExamenes.some(x => x.tipo === tipo); }
+  function catalogoDe(tipo) { return usaListadoBase(tipo) ? listadoBase(tipo) : C.catExamenes.filter(x => x.tipo === tipo && x.activo); }
+  const buscarExamen = id => [...catalogoDe('laboratorio'), ...catalogoDe('radiologia')].find(e => String(e.id) === String(id));
   const claveItem = it => it.examenId ? 'c' + it.examenId : 'l' + _lumiNormal(it.nombre);
   function pintarPicker() {
     const caja = el('om-picker-lista');
     if(!caja || !ord) return;
     const q = _lumiNormal(el('om-buscar-examen')?.value || '');
     const lista = catalogoDe(ord.tipo).filter(x => !q || _lumiNormal(`${x.nombre} ${x.categoria} ${x.metodo}`).includes(q));
+    const aviso = usaListadoBase(ord.tipo) ? `<div class="om-base-aviso">📋 Listado base del sistema${puedeGestionarCatalogoExamenes() ? ` · <button type="button" class="om-link" onclick="OM.abrirCatalogo('${ord.tipo}')">ajustarlo a esta clínica</button>` : ''}</div>` : '';
     if(!catalogoDe(ord.tipo).length) {
       caja.innerHTML = `<div class="om-vacio"><strong>Aún no hay ${ord.tipo === 'radiologia' ? 'estudios' : 'pruebas'} en el listado de esta clínica.</strong><br>
         ${puedeGestionarCatalogoExamenes() ? `<button type="button" class="btn btn-secondary btn-sm" onclick="OM.abrirCatalogo('${ord.tipo}')">📚 Armar el listado</button> o ` : 'Pídele a quien administra la clínica que lo cargue, o '}escribe abajo lo que necesitas.</div>`;
@@ -401,22 +442,23 @@ const OM = (() => {
     const grupos = new Map();
     lista.forEach(x => { if(!grupos.has(x.categoria)) grupos.set(x.categoria, []); grupos.get(x.categoria).push(x); });
     const elegidas = new Set(ord.items.map(claveItem));
-    caja.innerHTML = [...grupos.entries()].map(([nombre, xs]) => {
+    caja.innerHTML = aviso + [...grupos.entries()].map(([nombre, xs]) => {
       const marcadas = xs.filter(x => elegidas.has('c' + x.id)).length;
       return `<details class="om-cat"${q || marcadas ? ' open' : ''}><summary><span>${h(nombre)}</span><small>${marcadas ? marcadas + ' de ' : ''}${xs.length}</small></summary>
-        ${xs.map(x => `<label class="om-ex${elegidas.has('c' + x.id) ? ' om-ex-on' : ''}"><input type="checkbox" ${elegidas.has('c' + x.id) ? 'checked' : ''} onchange="OM.alternarExamen(${x.id})">
+        ${xs.map(x => `<label class="om-ex${elegidas.has('c' + x.id) ? ' om-ex-on' : ''}"><input type="checkbox" ${elegidas.has('c' + x.id) ? 'checked' : ''} onchange="OM.alternarExamen('${h(x.id)}')">
           <span><strong>${h(x.nombre)}</strong>${x.metodo ? `<small>${h(x.metodo)}</small>` : ''}</span></label>`).join('')}</details>`;
     }).join('');
   }
   function filtrarExamenes() { pintarPicker(); }
   function instantanea(x) {
     return { examenId:x.id, nombre:x.nombre, categoria:x.categoria, metodo:x.metodo, referencia:x.referencia, unidad:x.unidad, reactivo:x.reactivo,
-      parametros:(x.parametros || []).map(p => ({ nombre:p.nombre, referencia:p.referencia || '', unidad:p.unidad || '', resultado:'' })), resultado:'', observacion:'' };
+      parametros:(x.parametros || []).map(p => ({ nombre:p.nombre, referencia:p.referencia || '', unidad:p.unidad || '',
+        ...(p.seccion ? { seccion:p.seccion } : {}), ...(p.opciones?.length ? { opciones:p.opciones } : {}), resultado:'' })), resultado:'', observacion:'' };
   }
   function alternarExamen(id) {
-    const x = C.catExamenes.find(e => e.id === id);
+    const x = buscarExamen(id);
     if(!x || !ord) return;
-    const i = ord.items.findIndex(it => it.examenId === id);
+    const i = ord.items.findIndex(it => String(it.examenId) === String(x.id));
     if(i >= 0) {
       if(_omItemEmpezado(ord.items[i]) || ord.items[i].observacion) { toast_('Esa prueba ya tiene resultado. Si fue un error, anula la orden.', 'warning'); pintarPicker(); return; }
       ord.items.splice(i, 1);
@@ -436,9 +478,9 @@ const OM = (() => {
       return;
     }
     const clave = _lumiNormal(nombre);
-    const delListado = C.catExamenes.find(x => x.tipo === ord.tipo && x.activo !== false && _lumiNormal(x.nombre) === clave);
+    const delListado = catalogoDe(ord.tipo).find(x => _lumiNormal(x.nombre) === clave);
     if(delListado) {
-      if(ord.items.some(it => it.examenId === delListado.id)) toast_(`${delListado.nombre} ya está en la orden`, 'info');
+      if(ord.items.some(it => String(it.examenId) === String(delListado.id))) toast_(`${delListado.nombre} ya está en la orden`, 'info');
       else { ord.items.push(instantanea(delListado)); toast_(`${delListado.nombre} agregada desde el listado`, 'success'); }
     } else if(ord.items.some(it => claveItem(it) === 'l' + clave)) {
       toast_('Esa ya está en la orden', 'info');
@@ -507,14 +549,26 @@ const OM = (() => {
 
   // ════════ Registrar resultados ════════
   function opcionResultado(it, valor, i, j) {
-    const ref = j == null ? it.referencia : it.parametros[j].referencia;
+    const fuente = j == null ? it : it.parametros[j];
+    const ref = fuente.referencia;
     const id = j == null ? `omr-${i}` : `omp-${i}-${j}`;
-    const evento = `oninput="OM.marcar(${i},${j == null ? 'null' : j})"`;
-    if(_omEsPositivoNegativo(ref)) {
-      return `<select id="${id}" class="om-res-input" onchange="OM.marcar(${i},${j == null ? 'null' : j})"><option value="">Elegir…</option>
-        ${['Positivo', 'Negativo'].map(v => `<option${valor === v ? ' selected' : ''}>${v}</option>`).join('')}</select>`;
+    const marca = `OM.marcar(${i},${j == null ? 'null' : j})`;
+    const opciones = _omOpcionesResultado(fuente);
+    if(opciones.length) {
+      // Lista desplegable con lo habitual; «Otro…» deja escribir algo distinto.
+      const lista = valor && !opciones.includes(valor) ? [...opciones, valor] : opciones;
+      return `<select id="${id}" class="om-res-input" onchange="if(this.value==='__otro'){OM.escribirOtro('${id}',${i},${j == null ? 'null' : j});return;}${marca}">
+        <option value="">Elegir…</option>${lista.map(v => `<option${valor === v ? ' selected' : ''}>${h(v)}</option>`).join('')}
+        ${_omEsPositivoNegativo(ref) ? '' : '<option value="__otro">Otro (escribir)…</option>'}</select>`;
     }
-    return `<input type="text" id="${id}" class="om-res-input" value="${h(valor)}" autocomplete="off" ${evento} placeholder="Resultado">`;
+    return `<input type="text" id="${id}" class="om-res-input" value="${h(valor)}" autocomplete="off" oninput="${marca}" placeholder="Resultado">`;
+  }
+  function escribirOtro(id, i, j) {
+    const viejo = el(id);
+    if(!viejo) return;
+    viejo.outerHTML = `<input type="text" id="${id}" class="om-res-input" value="" autocomplete="off" oninput="OM.marcar(${i},${j == null ? 'null' : j})" placeholder="Escribe el resultado">`;
+    el(id)?.focus();
+    marcar(i, j);
   }
   function abrirResultados(id) {
     const o = C.ordenes.find(x => x.id === id);
@@ -548,7 +602,9 @@ const OM = (() => {
           cuerpo += `<div class="om-grupo" id="omi-${i}">`;
           if(it.parametros?.length) {
             cuerpo += `<div class="om-tr om-tr-perfil" role="row">${nombre}</div>`;
+            let secc = null;
             it.parametros.forEach((p, j) => {
+              if((p.seccion || null) !== secc) { secc = p.seccion || null; if(secc) cuerpo += `<div class="om-tr om-tr-seccion" role="row"><span>${h(secc)}</span></div>`; }
               cuerpo += `<div class="om-tr om-tr-param" role="row"><span class="om-td-n">${h(p.nombre)}</span>
                 <span class="om-td-r" data-etq="Resultado">${opcionResultado(it, p.resultado || '', i, j)}<b class="om-flag" id="omf-${i}-${j}"></b></span>
                 <span class="om-td-u" data-etq="Unidad">${aux(`ompu-${i}-${j}`, p.unidad, 'Unidad')}</span>
@@ -605,7 +661,13 @@ const OM = (() => {
   }
   async function guardarResultados(imprimir) {
     if(!resultados) return;
-    const items = resultados.items.map((_, i) => leerItem(i));
+    const ahora = new Date().toISOString(), quien = currentUser?.name || '';
+    const items = resultados.items.map((antes, i) => {
+      const it = leerItem(i);
+      const firma = x => JSON.stringify([x.resultado, x.observacion, x.unidad, x.referencia, (x.parametros || []).map(p => [p.resultado, p.unidad, p.referencia])]);
+      if(firma(it) !== firma(antes) && _omItemEmpezado(it)) { it.validadoPor = quien; it.validadoEn = ahora; }
+      return it;
+    });
     const estado = _omEstadoPorItems(items, resultados.tipo);
     const o = C.ordenes.find(x => x.id === resultados.id);
     const fila = { items, estado, resultado_fecha:estado === 'completada' ? (o?.resultadoFecha || hoy()) : null, actualizado_en:new Date().toISOString() };
@@ -652,35 +714,112 @@ const OM = (() => {
         ${conCodigo ? `<div class="sig-role">${escAttr(o.solicitanteCodigo)}</div>` : (cfg.registro ? `<div class="sig-role">Reg. Med. ${escAttr(cfg.registro)}</div>` : '')}</div></div>`;
     pdfAbrir(`${t.nombre} - Orden ${_omNumero(o)}`, body, cfg);
   }
-  function filaResultado(nombre, valor, unidad, ref, indent) {
-    const f = _omFueraDeRango(valor, ref);
+  // ── Informe de resultados: mismo formato de un laboratorio clínico ──
+  // (encabezado de la clínica, datos de la petición, ficha del paciente y, por
+  // área, EXAMEN · RESULTADO · U. MEDIDA · V. REFERENCIA · OBSERVACIONES, con
+  // «**» en lo que sale del rango y quién validó cada área).
+  const INFORME_CSS = `<style>
+    .inf-banda{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin:-10px 0 12px}
+    .inf-titulo{font-size:15px;font-weight:900;letter-spacing:.04em;color:#0F172A;text-transform:uppercase}
+    .inf-titulo small{display:block;font-size:10.5px;font-weight:600;letter-spacing:0;color:#64748B;text-transform:none;margin-top:2px}
+    .inf-peticion{display:grid;grid-template-columns:auto auto;gap:1px 10px;font-size:10.5px;color:#334155;text-align:left}
+    .inf-peticion b{font-style:italic;font-weight:700;color:#0F172A}
+    .inf-num{grid-column:1/-1;margin-top:4px;padding:3px 8px;border:1.5px solid #0F172A;font-size:12px;font-weight:900;text-align:center;letter-spacing:.03em}
+    .inf-urg{color:#B91C1C}
+    .inf-pac{display:grid;grid-template-columns:1fr 1fr;gap:3px 22px;padding:10px 0 9px;border-top:2.5px solid #0F172A;border-bottom:2.5px solid #0F172A;margin-bottom:12px;font-size:11.5px}
+    .inf-pac div{display:flex;gap:6px;min-width:0}.inf-pac b{white-space:nowrap;color:#0F172A}
+    .inf-pac span{color:#1E293B;overflow-wrap:anywhere}.inf-pac .inf-ancho{grid-column:1/-1}
+    .inf-area{margin:0 0 12px;break-inside:auto}
+    .inf-area-t{background:#E5E7EB;border-top:2.5px solid #0F172A;padding:3px 6px 0;font-size:12px;font-weight:900;text-decoration:underline;text-transform:uppercase;color:#0F172A}
+    .inf-tabla{width:100%;border-collapse:collapse;margin:0;font-size:11px}
+    .inf-tabla thead tr{background:#E5E7EB}
+    .inf-tabla th{padding:2px 6px 4px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.02em;color:#1F2937;text-align:left;border-bottom:1.2px solid #0F172A;border-radius:0!important}
+    .inf-tabla td{padding:3px 6px;border:0;font-size:11px;color:#111827;vertical-align:top}
+    .inf-tabla tbody tr:nth-child(even){background:transparent}
+    .inf-tabla .inf-res{text-align:right;white-space:nowrap;font-weight:600;width:16%}
+    .inf-tabla .inf-um{width:13%;padding-left:14px}.inf-tabla .inf-ref{width:22%;text-align:center;color:#1F2937}
+    .inf-tabla .inf-obs{width:20%;color:#334155;font-size:10.5px}
+    .inf-fuera{font-weight:900}.inf-fuera sup{font-size:10px;margin-left:1px}
+    .inf-pend{color:#94A3B8;font-weight:400;font-style:italic}
+    .inf-perfil td{font-weight:800;font-style:italic;text-decoration:underline;padding-top:6px}
+    .inf-secc td{font-weight:700;font-style:italic;text-decoration:underline;font-size:10.5px;padding-top:4px}
+    .inf-param td:first-child{padding-left:14px}
+    .inf-valida{text-align:right;font-size:10px;color:#334155;margin:6px 4px 0}.inf-valida b{font-weight:600;margin-right:8px}
+    .inf-estudio-t{background:#E5E7EB;border-top:2.5px solid #0F172A;padding:4px 8px;font-size:12.5px;font-weight:900;text-transform:uppercase;color:#0F172A}
+    .inf-estudio-t small{font-weight:600;text-transform:none;color:#475569;margin-left:6px}
+    .inf-bloque{padding:8px 4px 2px}.inf-bloque h4{font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#334155;margin-bottom:4px}
+    .inf-bloque p{white-space:pre-wrap;font-size:12px;line-height:1.7;color:#111827}
+    .inf-nota{font-size:10px;color:#64748B;margin-top:10px;border-top:1px solid #CBD5E1;padding-top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  </style>`;
+  const _fh = iso => { if(!iso) return ''; const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('es-NI', { day:'2-digit', month:'2-digit', year:'numeric' }) + ' ' + d.toLocaleTimeString('es-NI', { hour:'2-digit', minute:'2-digit', hour12:false }); };
+  const _fd = f => { const m = String(f || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
+  function bandaInforme(o, titulo) {
+    const valid = o.items.map(i => i.validadoEn).filter(Boolean).sort().pop();
+    return `<div class="inf-banda"><div class="inf-titulo">${titulo}</div>
+      <div class="inf-peticion"><b>Fecha de solicitud:</b><span>${_fd(o.fecha)}</span>
+        ${valid ? `<b>Última validación:</b><span>${_fh(valid)}</span>` : ''}
+        <b>Prioridad:</b><span class="${o.prioridad === 'urgente' ? 'inf-urg' : ''}">${o.prioridad === 'urgente' ? 'URGENTE' : 'RUTINA'}</span>
+        <div class="inf-num">N.° de petición: ${_omNumero(o)}</div></div></div>`;
+  }
+  function fichaPaciente(p, o) {
+    const sexo = p?.sexo === 'M' ? 'MASCULINO' : p?.sexo === 'F' ? 'FEMENINO' : (p?.sexo || '');
+    const exp = p && typeof getExpedienteNum === 'function' ? getExpedienteNum(p.id) : '';
+    const campo = (et, v, ancho) => v ? `<div${ancho ? ' class="inf-ancho"' : ''}><b>${et}:</b><span>${escAttr(v)}</span></div>` : '';
+    return `<div class="inf-pac">
+      ${campo('Apellidos', (p?.apellidos || '').toUpperCase())}${campo('Nombres', (p?.nombre || 'Paciente no registrado').toUpperCase())}
+      ${campo('Cédula', p?.identificacion)}${campo('Edad', p?.fechaNac ? calcEdad(p.fechaNac) : '')}
+      ${campo('F. Nacimiento', _fd(p?.fechaNac))}${campo('Sexo', sexo)}
+      ${campo('Expediente', exp)}${campo('Teléfono', p?.telefono)}
+      ${campo('Médico', (o.solicitanteNombre || '').toUpperCase(), true)}
+      ${campo('Indicación clínica', o.diagnostico, true)}</div>`;
+  }
+  function celdaResultado(valor, ref) {
     const val = String(valor || '').trim();
-    return `<tr><td style="${indent ? 'padding-left:22px;' : 'font-weight:600;'}">${escAttr(nombre)}</td>
-      <td style="white-space:nowrap;${f ? 'font-weight:800;color:#B91C1C' : (val ? 'font-weight:700' : 'color:#94A3B8')}">${val ? escAttr(val) : 'Pendiente'}${f ? ' ' + (f === 'alto' ? '↑' : '↓') : ''}</td>
-      <td>${escAttr(unidad || '')}</td><td style="font-size:11px;color:#475569">${escAttr(ref && ref !== _OM_REF_PENDIENTE ? ref : '')}</td></tr>`;
+    if(!val) return '<td class="inf-res"><span class="inf-pend">Pendiente</span></td>';
+    const f = _omFueraDeRango(val, ref);
+    return `<td class="inf-res${f ? ' inf-fuera' : ''}">${escAttr(val)}${f ? '<sup>**</sup>' : ''}</td>`;
+  }
+  const refTexto = ref => escAttr(ref && ref !== _OM_REF_PENDIENTE ? ref : '');
+  function filasPrueba(i) {
+    if(!i.parametros?.length) return `<tr><td>${escAttr(i.nombre.toUpperCase())}</td>${celdaResultado(i.resultado, i.referencia)}
+      <td class="inf-um">${escAttr(i.unidad || '')}</td><td class="inf-ref">${refTexto(i.referencia)}</td><td class="inf-obs">${escAttr(i.observacion || '')}</td></tr>`;
+    let secc = null, out = `<tr class="inf-perfil"><td colspan="4">${escAttr(i.nombre.toUpperCase())}</td><td class="inf-obs" style="font-weight:400;font-style:normal;text-decoration:none">${escAttr(i.observacion || '')}</td></tr>`;
+    i.parametros.forEach(pa => {
+      if((pa.seccion || null) !== secc) { secc = pa.seccion || null; if(secc) out += `<tr class="inf-secc"><td colspan="5">${escAttr(secc)}</td></tr>`; }
+      out += `<tr class="inf-param"><td>${escAttr(pa.nombre.toUpperCase())}</td>${celdaResultado(pa.resultado, pa.referencia)}
+        <td class="inf-um">${escAttr(pa.unidad || '')}</td><td class="inf-ref">${refTexto(pa.referencia)}</td><td class="inf-obs"></td></tr>`;
+    });
+    return out;
+  }
+  function validadoPor(xs) {
+    const v = xs.filter(i => i.validadoEn).sort((a, b) => a.validadoEn.localeCompare(b.validadoEn)).pop();
+    return v ? `<div class="inf-valida"><b>Validado:</b>${escAttr(v.validadoPor || '')} - ${_fh(v.validadoEn)}</div>` : '';
   }
   function imprimirResultados(id) {
     const o = C.ordenes.find(x => x.id === id);
     if(!o) return;
     const p = C.p.find(x => x.id === o.pacienteId), cfg = getClinicaConfig(), t = OM_TIPOS[o.tipo];
+    const rad = o.tipo === 'radiologia';
     let cuerpo;
-    if(o.tipo === 'radiologia') {
-      cuerpo = o.items.map(i => `<div class="section-title">🩻 ${escAttr(i.nombre)}</div>
-        <div class="note-box"><div class="note-body">${i.resultado ? escAttr(i.resultado) : '<span style="color:#94A3B8">Pendiente</span>'}</div></div>
-        ${i.observacion ? `<div style="font-size:13px;margin:6px 0 14px"><strong>Conclusión:</strong> ${escAttr(i.observacion)}</div>` : ''}`).join('');
+    if(rad) {
+      cuerpo = o.items.map(i => `<div class="inf-area"><div class="inf-estudio-t">${escAttr(i.nombre)}${i.metodo ? `<small>${escAttr(i.metodo)}</small>` : ''}</div>
+        <div class="inf-bloque"><h4>Hallazgos</h4><p>${i.resultado ? escAttr(i.resultado) : '<span class="inf-pend">Pendiente</span>'}</p></div>
+        ${i.observacion ? `<div class="inf-bloque"><h4>Conclusión / impresión diagnóstica</h4><p><strong>${escAttr(i.observacion)}</strong></p></div>` : ''}
+        ${validadoPor([i])}</div>`).join('');
+      const firmante = currentUser?.name || cfg.nombreDoctor || '';
+      cuerpo += `<div class="sig-wrap"><div class="sig-box">${_firmaImgUrlHTML(currentUser?.firmaUrl || cfg.firmaUrl, 46)}<div class="sig-line"></div>
+        <div class="sig-name">${escAttr(firmante || 'Médico que informa')}</div>${especialidadFirma(cfg) ? `<div class="sig-role">${escAttr(especialidadFirma(cfg))}</div>` : ''}</div></div>`;
     } else {
       const grupos = new Map();
       o.items.forEach(i => { const c = i.categoria || 'Otras'; if(!grupos.has(c)) grupos.set(c, []); grupos.get(c).push(i); });
-      cuerpo = [...grupos.entries()].map(([c, xs]) => `<div class="section-title">${escAttr(c)}</div>
-        <table style="font-size:12px"><thead><tr><th>Prueba</th><th>Resultado</th><th>Unidad</th><th>Valores de referencia</th></tr></thead><tbody>
-        ${xs.map(i => (i.parametros?.length
-          ? `<tr><td colspan="4" style="font-weight:800;background:#F1F5F9">${escAttr(i.nombre)}</td></tr>` + i.parametros.map(pa => filaResultado(pa.nombre, pa.resultado, pa.unidad, pa.referencia, true)).join('')
-          : filaResultado(i.nombre, i.resultado, i.unidad, i.referencia, false)) + (i.observacion ? `<tr><td colspan="4" style="font-size:11px;color:#475569;padding-left:22px">Obs.: ${escAttr(i.observacion)}</td></tr>` : '')).join('')}
-        </tbody></table>`).join('');
+      cuerpo = [...grupos.entries()].map(([c, xs]) => `<div class="inf-area"><div class="inf-area-t">${escAttr(c)}</div>
+        <table class="inf-tabla"><thead><tr><th>Examen</th><th style="text-align:right">Resultado</th><th style="padding-left:14px">U. medida</th><th style="text-align:center">Valores de referencia</th><th>Observaciones</th></tr></thead>
+        <tbody>${xs.map(filasPrueba).join('')}</tbody></table>${validadoPor(xs)}</div>`).join('');
     }
-    const body = `<div class="badge-tipo" style="background:${o.tipo === 'radiologia' ? '#0891B2' : '#059669'}">${t.icono} ${o.tipo === 'radiologia' ? 'INFORME DE ESTUDIO RADIOLÓGICO' : 'RESULTADOS DE LABORATORIO'}</div>
-      ${cajaPaciente(p)}${datosOrden(o)}${cuerpo}
-      <p style="font-size:11px;color:#64748B;margin-top:16px">Resultados registrados por ${escAttr(currentUser?.name || 'el personal de la clínica')}${o.resultadoFecha ? ' · ' + formatFecha(o.resultadoFecha) : ''}. Los valores de referencia son orientativos y los interpreta el médico.</p>`;
+    const body = `${INFORME_CSS}${bandaInforme(o, rad ? 'INFORME DE ESTUDIO RADIOLÓGICO' : 'RESULTADOS DE LABORATORIO')}
+      ${fichaPaciente(p, o)}${cuerpo}
+      <div class="inf-nota"><span>${rad ? 'Informe sujeto a correlación clínica.' : '** Valor fuera del rango de referencia. Los valores de referencia son orientativos; los interpreta el médico.'}</span>
+        <span>Usuario: ${escAttr(currentUser?.name || '')} · Fecha de impresión: ${_fh(new Date().toISOString())}</span></div>`;
     pdfAbrir(`${t.nombre} - Resultados ${_omNumero(o)}`, body, cfg);
   }
 
@@ -706,7 +845,16 @@ const OM = (() => {
     const q = _lumiNormal(cat.q);
     const todas = C.catExamenes.filter(x => x.tipo === cat.tipo);
     const lista = todas.filter(x => !q || _lumiNormal(`${x.nombre} ${x.categoria} ${x.metodo} ${x.reactivo}`).includes(q));
-    if(!todas.length) { caja.innerHTML = `<div class="empty-state"><div class="empty-icon">📚</div><p>Aún no hay ${cat.tipo === 'radiologia' ? 'estudios' : 'pruebas'} en el listado.<br>Agrégalos uno por uno con <strong>+ Agregar</strong> o importa el listado que te envió la doctora con <strong>📥 Importar Excel</strong>.</p></div>`; return; }
+    if(!todas.length) {
+      const base = listadoBase(cat.tipo);
+      const porCat = new Map();
+      base.forEach(x => porCat.set(x.categoria, (porCat.get(x.categoria) || 0) + 1));
+      caja.innerHTML = `<div class="om-base-card"><div class="om-base-card-t">📋 Esta clínica usa el <strong>listado base del sistema</strong>: ${base.length} ${cat.tipo === 'radiologia' ? 'estudios' : 'pruebas'} listas para pedir.</div>
+        <div class="om-import-cats">${[...porCat.entries()].map(([c, n]) => `<span class="tag tag-blue">${h(c)} · ${n}</span>`).join(' ')}</div>
+        <p>Para quitar lo que no se hace aquí o cambiar valores de referencia según sus reactivos, cópialo a esta clínica y edítalo. También puedes importar el Excel propio de la clínica.</p>
+        <button type="button" class="btn btn-primary btn-sm" onclick="OM.usarBase()">📋 Copiar el listado base a esta clínica</button></div>`;
+      return;
+    }
     if(!lista.length) { caja.innerHTML = '<div class="om-vacio">Nada coincide con tu búsqueda.</div>'; return; }
     const grupos = new Map();
     lista.forEach(x => { if(!grupos.has(x.categoria)) grupos.set(x.categoria, []); grupos.get(x.categoria).push(x); });
@@ -814,6 +962,13 @@ const OM = (() => {
       <div class="om-import-botones"><button type="button" class="btn btn-secondary btn-sm" onclick="OM.cancelarImportacion()">Cancelar</button><button type="button" class="btn btn-primary btn-sm" onclick="OM.confirmarImportacion()">📥 Cargar al listado</button></div></div>`;
   }
   function cancelarImportacion() { cat.importacion = null; pintarImportacion(); }
+  function usarBase() {
+    const pruebas = listadoBase(cat.tipo).map(({ id, base, activo, orden, ...x }) => x);
+    if(!pruebas.length) { toast_('No hay listado base para este tipo', 'info'); return; }
+    cat.importacion = { pruebas, categorias:[...new Set(pruebas.map(x => x.categoria))], pendientes:0, archivo:'Listado base del sistema' };
+    pintarImportacion();
+    el('omc-importacion')?.scrollIntoView({ block:'nearest' });
+  }
   async function confirmarImportacion() {
     const imp = cat.importacion;
     if(!imp || !_exigeClinica()) return;
@@ -853,7 +1008,7 @@ const OM = (() => {
     if(vista) vista.innerHTML = '';
   }
 
-  return { render, filtro, buscar, limpiar, nueva, editar, guardar, anular, quitar, filtrarExamenes, alternarExamen, agregarLibre,
+  return { render, filtro, buscar, limpiar, escribirOtro, usarBase, nueva, editar, guardar, anular, quitar, filtrarExamenes, alternarExamen, agregarLibre,
     abrirResultados, marcar, guardarResultados, imprimirOrden, imprimirResultados,
     abrirCatalogo, catTipo, catBuscar, editarExamen, guardarExamen, eliminarExamen, importar, cancelarImportacion, confirmarImportacion };
 })();

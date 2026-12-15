@@ -270,7 +270,7 @@ const FILAS = [
     for(const t of ['María González Pérez', 'Glucosa', 'Química', 'Hormona tiroidea', 'Dr. Pablo Soto', 'Control de diabetes', 'ORDEN DE LABORATORIO']) assert.ok(imp.body.includes(t), 'La orden impresa debe decir ' + t);
     await p.evaluate(() => OM.imprimirResultados(C.ordenes[0].id));
     imp = await p.evaluate(() => window.__pdf);
-    assert.match(imp.body, /RESULTADOS DE LABORATORIO/); assert.match(imp.body, /Hematocrito/); assert.match(imp.body, /Valores de referencia/);
+    assert.match(imp.body, /RESULTADOS DE LABORATORIO/); assert.match(imp.body, /HEMATOCRITO/); assert.match(imp.body, /Valores de referencia/);
 
     // 7. Estudio radiológico: solicitud y luego hallazgos.
     await p.evaluate(() => OM.nueva('radiologia', 2));
@@ -366,6 +366,93 @@ const FILAS = [
     assert.equal(await p.$eval('#nota-botonera', e => e.style.display), 'none');
     await ctx.close();
 
+    {
+    // 8b. Listado base: una clínica sin listado propio pide de él y el informe sale como el de un laboratorio.
+    ({ctx, p} = await abrir());
+    await p.evaluate(() => cargarOrdenesMedicas());
+    await p.evaluate(() => OM.nueva('laboratorio', 1));
+    assert.match(await texto(p, '#om-picker-lista'), /Listado base del sistema/);
+    assert.match(await texto(p, '#om-picker-lista'), /Química.*Uroanálisis.*Hematología/);
+    const idsBase = await p.evaluate(() => ['Glucosa', 'Examen general de orina (EGO)', 'Biometría hemática completa (BHC)', 'VIH']
+      .map(n => CATALOGO_EXAMENES_BASE.laboratorio.findIndex(x => x.nombre === n)).map(i => 'base-laboratorio-' + i));
+    for(const id of idsBase) await p.evaluate(i => OM.alternarExamen(i), id);
+    assert.equal(await texto(p, '#om-contador'), '4 elegidas');
+    await p.evaluate(() => { document.getElementById('om-solicitante').value = 'Dra. Laura Mendoza'; document.getElementById('om-diagnostico').value = 'Chequeo general'; });
+    await p.evaluate(() => OM.guardar(false)); await p.waitForTimeout(300);
+    const ob = await p.evaluate(() => C.ordenes[0]);
+    const ego = ob.items.find(i => /EGO/.test(i.nombre));
+    assert.equal(ego.parametros[0].seccion, 'Características físicas', 'La orden copia las secciones del perfil');
+    assert.ok(ego.parametros[0].opciones.includes('Amarillo'), 'y sus opciones');
+    await p.evaluate(id => OM.abrirResultados(id), ob.id);
+    const form = await p.evaluate(() => ({
+      secciones:[...document.querySelectorAll('#omr-cuerpo .om-tr-seccion')].map(e => e.textContent.trim()),
+      color:(() => { const e = [...document.querySelectorAll('#omr-cuerpo .om-tr-param')].find(r => r.textContent.includes('Color')).querySelector('.om-res-input'); return [e.tagName, [...e.options].map(o => o.textContent)]; })(),
+      vih:(() => { const r = [...document.querySelectorAll('#omr-cuerpo .om-tr')].find(x => x.querySelector('.om-td-n')?.textContent.startsWith('VIH')); return [...r.querySelector('select').options].map(o => o.textContent); })()
+    }));
+    assert.ok(form.secciones.includes('Serie roja') && form.secciones.includes('Examen microscópico'), 'Los perfiles muestran sus secciones: ' + form.secciones.join(', '));
+    assert.equal(form.color[0], 'SELECT', 'El color de la orina se elige de una lista');
+    assert.ok(form.color[1].includes('Amarillo') && form.color[1].includes('Otro (escribir)…'));
+    assert.deepEqual(form.vih.slice(1, 3), ['No reactor', 'Reactor'], 'VIH ofrece No reactor / Reactor');
+    // «Otro…» deja escribir un resultado que no está en la lista.
+    const idColor = await p.evaluate(() => [...document.querySelectorAll('#omr-cuerpo .om-tr-param')].find(r => r.textContent.includes('Color')).querySelector('.om-res-input').id);
+    await p.selectOption('#' + idColor, '__otro');
+    assert.equal(await p.$eval('#' + idColor, e => e.tagName), 'INPUT');
+    await p.fill('#' + idColor, 'Amarillo verdoso');
+    await p.fill('#omr-0', '130');
+    await p.evaluate(() => { const r = [...document.querySelectorAll('#omr-cuerpo .om-tr-param')].find(x => x.textContent.includes('Hematocrito')); r.querySelector('.om-res-input').value = '41'; });
+    await p.evaluate(() => OM.guardarResultados(false)); await p.waitForTimeout(300);
+    const guardada = await p.evaluate(id => C.ordenes.find(o => o.id === id), ob.id);
+    assert.equal(guardada.items[0].validadoPor, 'Dr. Pablo Soto', 'Queda quién validó cada prueba');
+    assert.ok(guardada.items[0].validadoEn);
+    assert.equal(guardada.items.find(i => /EGO/.test(i.nombre)).parametros.find(x => x.nombre === 'Color').resultado, 'Amarillo verdoso');
+    assert.equal(guardada.items.find(i => i.nombre === 'VIH').validadoPor, undefined, 'Lo que no se tocó no se marca como validado');
+    await p.evaluate(id => OM.imprimirResultados(id), ob.id);
+    const inf = await p.evaluate(() => window.__pdf);
+    for(const t of ['RESULTADOS DE LABORATORIO', 'N.° de petición', 'Apellidos', 'GONZÁLEZ PÉREZ', 'Cédula', '001-150390-0004K', 'F. Nacimiento', '15/03/1990', 'FEMENINO',
+      'DRA. LAURA MENDOZA', 'Chequeo general', 'Química', 'U. medida', 'Observaciones', 'GLUCOSA', '<sup>**</sup>', 'Validado:', 'Dr. Pablo Soto',
+      'EXAMEN GENERAL DE ORINA (EGO)', 'Características físicas', 'AMARILLO VERDOSO'.toLowerCase().replace(/^./, c => c.toUpperCase()), 'Serie roja', 'HEMATOCRITO', 'Pendiente', 'Fecha de impresión'])
+      assert.ok(inf.body.includes(t), 'El informe debe incluir: ' + t);
+    if(salida) {
+      const html = await p.evaluate(() => _armarDocumentoPdf(window.__pdf.titulo, window.__pdf.body).html);
+      const hoja = await ctx.newPage(); await hoja.setViewportSize({width:880, height:1100});
+      await hoja.setContent(html); await hoja.waitForTimeout(300);
+      await hoja.screenshot({path:path.join(salida, '12-informe-laboratorio.png'), fullPage:true});
+      await hoja.close();
+    }
+    // Copiar el listado base a la clínica para poder editarlo: guarda secciones y opciones.
+    await p.evaluate(() => { OM.abrirCatalogo('laboratorio'); });
+    assert.match(await texto(p, '#omc-lista'), /listado base del sistema/);
+    await p.evaluate(() => OM.usarBase());
+    assert.match(await texto(p, '#omc-importacion'), /55 pruebas/);
+    await p.evaluate(() => OM.confirmarImportacion()); await p.waitForTimeout(300);
+    const copiado = await p.evaluate(() => ({n:__tablas.catalogo_examenes.length, bhc:__tablas.catalogo_examenes.find(x => /BHC/.test(x.nombre)).parametros.filter(x => x.seccion === 'Serie roja').length}));
+    assert.deepEqual(copiado, {n:55, bhc:6});
+    assert.equal(await p.evaluate(() => _omParametrosATexto(_omParametrosDesdeTexto('# Serie roja\nHematocrito | 35-45 | %\nColor | Amarillo |  | Amarillo / Ámbar'))),
+      '# Serie roja\nHematocrito | 35-45 | %\nColor | Amarillo |  | Amarillo / Ámbar', 'Secciones y opciones se editan como texto y vuelven igual');
+    await ctx.close();
+
+    // Informe de imagen con el mismo formato.
+    ({ctx, p} = await abrir());
+    await p.evaluate(() => cargarOrdenesMedicas());
+    await p.evaluate(() => { OM.nueva('radiologia', 2); OM.alternarExamen('base-radiologia-0'); });
+    await p.evaluate(() => OM.guardar(false)); await p.waitForTimeout(300);
+    await p.evaluate(() => OM.abrirResultados(C.ordenes[0].id));
+    await p.fill('#omr-0', 'Campos pulmonares bien ventilados. Silueta cardíaca de tamaño normal. Senos costofrénicos libres.');
+    await p.fill('#omc-0', 'Estudio de tórax sin alteraciones.');
+    await p.evaluate(() => OM.guardarResultados(false)); await p.waitForTimeout(300);
+    await p.evaluate(() => OM.imprimirResultados(C.ordenes[0].id));
+    const infRad = await p.evaluate(() => window.__pdf);
+    for(const t of ['INFORME DE ESTUDIO RADIOLÓGICO', 'Tórax PA', 'Hallazgos', 'Conclusión', 'RUIZ MEJÍA', 'Validado:']) assert.ok(infRad.body.includes(t), 'El informe de imagen debe incluir: ' + t);
+    if(salida) {
+      const html = await p.evaluate(() => _armarDocumentoPdf(window.__pdf.titulo, window.__pdf.body).html);
+      const hoja = await ctx.newPage(); await hoja.setViewportSize({width:880, height:1100});
+      await hoja.setContent(html); await hoja.waitForTimeout(300);
+      await hoja.screenshot({path:path.join(salida, '13-informe-imagen.png'), fullPage:true});
+      await hoja.close();
+    }
+    await ctx.close();
+
+    }
     // 9. Teléfono: 360, 390 y 430 px, sin desbordes y con botones tocables.
     for(const ancho of [360, 390, 430]) {
       ({ctx, p} = await abrir({viewport:{width:ancho, height:800}, movil:true, dsf:salida ? 2 : 1}));
