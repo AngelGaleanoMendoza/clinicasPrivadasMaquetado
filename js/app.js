@@ -20423,6 +20423,11 @@ async function eliminarClinica(id) {
     'expediente','citas','historial_expediente','mascotas','clientes','pacientes','actividad_usuarios'];
   // Una tabla que no existe en esta instalación (módulo sin migrar) se salta.
   const noExiste = e => ['PGRST205','42P01'].includes(e?.code) || /does not exist|could not find the table/i.test(e?.message||'');
+  // El historial de importaciones de Excel es de solo lectura para la app (lo
+  // escribe el servidor). Sus filas se borran solas, en cascada, al borrar la
+  // clínica, así que un «permission denied» en ellas no es un fallo.
+  const SOLO_CASCADA = new Set(['importaciones_excel_filas','importaciones_excel']);
+  const sinPermiso = e => e?.code === '42501' || /permission denied/i.test(e?.message||'');
   const borradas = [];
   let fallo = null;
   for(const tabla of TABLAS) {
@@ -20437,7 +20442,10 @@ async function eliminarClinica(id) {
     } else {
       r = await sb.from(tabla).delete().eq('clinica_id', id);
     }
-    if(r.error) { if(noExiste(r.error)) continue; fallo = {tabla, error:r.error}; break; }
+    if(r.error) {
+      if(noExiste(r.error) || (SOLO_CASCADA.has(tabla) && sinPermiso(r.error))) continue;
+      fallo = {tabla, error:r.error}; break;
+    }
     borradas.push(tabla);
   }
   if(!fallo) {
