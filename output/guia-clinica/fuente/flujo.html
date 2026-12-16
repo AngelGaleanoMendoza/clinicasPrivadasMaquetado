@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Inter', 'Segoe UI', Arial, sans-serif; background: #fff; color: #0F172A; }
+  #lienzo { width: 1100px; padding: 28px 30px 30px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: #64748B; font-size: 14px; margin: 0 0 22px; }
+  .fila { display: grid; grid-template-columns: 1fr 34px 1fr 34px 1fr 34px 1fr; align-items: stretch; }
+  .paso { border: 2px solid var(--c); border-radius: 14px; padding: 14px 14px 12px; background: var(--f); position: relative; }
+  .num { position: absolute; top: -13px; left: 12px; background: var(--c); color: #fff; font-weight: 800; font-size: 13px; border-radius: 999px; padding: 2px 10px; }
+  .paso h2 { font-size: 16px; margin: 6px 0 6px; color: var(--t); }
+  .paso p { font-size: 12.5px; line-height: 1.45; margin: 0; color: #334155; }
+  .paso .donde { margin-top: 8px; font-size: 11.5px; color: var(--t); font-weight: 700; }
+  .flecha { display: flex; align-items: center; justify-content: center; color: #94A3B8; font-size: 26px; font-weight: 800; }
+  .vuelta { display: flex; justify-content: flex-end; padding: 6px 12% 10px; color: #94A3B8; font-size: 26px; font-weight: 800; height: 46px; align-items: center; }
+  .fila2 { direction: rtl; } .fila2 > * { direction: ltr; }
+  .azul { --c: #2563EB; --f: #EFF6FF; --t: #1D4ED8; }
+  .cian { --c: #0891B2; --f: #ECFEFF; --t: #0E7490; }
+  .verde { --c: #059669; --f: #ECFDF5; --t: #047857; }
+  .naranja { --c: #EA580C; --f: #FFF7ED; --t: #C2410C; }
+  .morado { --c: #7C3AED; --f: #F5F3FF; --t: #6D28D9; }
+  .rojo { --c: #DB2777; --f: #FDF2F8; --t: #BE185D; }
+  .gris { --c: #0F172A; --f: #F8FAFC; --t: #0F172A; }
+  .alertas { margin-top: 22px; border: 2px dashed #0891B2; background: #ECFEFF; border-radius: 14px; padding: 12px 16px; font-size: 12.5px; color: #164E63; line-height: 1.5; }
+  .alertas strong { color: #0E7490; }
+</style></head>
+<body><div id="lienzo">
+  <h1>El recorrido del paciente en la clínica</h1>
+  <p class="sub">Cada paso deja su registro en el expediente: lo que se hace en uno se ve en los demás.</p>
+  <div class="fila">
+    <div class="paso azul"><span class="num">1</span><h2>Registrar</h2><p>Datos del paciente, foto, alergias y antecedentes. Recibe su número de expediente.</p><div class="donde">Pacientes · Expedientes</div></div>
+    <div class="flecha">→</div>
+    <div class="paso cian"><span class="num">2</span><h2>Agendar</h2><p>Cita con médico, fecha, hora y motivo. Se confirma y se marca «Acudió» al llegar.</p><div class="donde">Citas · Agendas</div></div>
+    <div class="flecha">→</div>
+    <div class="paso verde"><span class="num">3</span><h2>Consultar</h2><p>Nota clínica con signos vitales e historial a la vista. Borrador o finalizada.</p><div class="donde">Notas clínicas</div></div>
+    <div class="flecha">→</div>
+    <div class="paso naranja"><span class="num">4</span><h2>Indicar</h2><p>Desde la misma nota: receta, orden de laboratorio o estudio de imagen.</p><div class="donde">Botonera de la consulta</div></div>
+  </div>
+  <div class="vuelta">↓</div>
+  <div class="fila fila2">
+    <div class="paso morado"><span class="num">5</span><h2>Resultados</h2><p>Se llenan campo por campo; lo fuera de rango se marca solo, por sexo y edad.</p><div class="donde">Órdenes médicas</div></div>
+    <div class="flecha">←</div>
+    <div class="paso rojo"><span class="num">6</span><h2>Entregar</h2><p>Informe con el logo de la clínica: imprimir, PDF o WhatsApp al paciente.</p><div class="donde">🖨️ Resultados · 💬 WhatsApp</div></div>
+    <div class="flecha">←</div>
+    <div class="paso gris"><span class="num">7</span><h2>Seguimiento</h2><p>Historial de resultados, exámenes digitalizados, procedimientos y atendidos por día.</p><div class="donde">📈 Historial · Ficha del paciente</div></div>
+    <div class="flecha"></div>
+    <div></div>
+  </div>
+  <div class="alertas"><strong>🔒 En todo el recorrido:</strong> cada persona ve solo los módulos que su rol o sus permisos le dan · cada clínica ve solo sus pacientes ·
+    los impresos llevan el logo y los datos de la clínica · todo funciona también desde el teléfono.</div>
+</div></body></html>

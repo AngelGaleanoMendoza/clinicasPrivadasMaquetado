@@ -840,7 +840,7 @@ const OM = (() => {
     const campo = (et, v, ancho) => v ? `<div${ancho ? ' class="inf-ancho"' : ''}><b>${et}:</b><span>${escAttr(v)}</span></div>` : '';
     return `<div class="inf-pac">
       ${campo('Apellidos', (p?.apellidos || '').toUpperCase())}${campo('Nombres', (p?.nombre || 'Paciente no registrado').toUpperCase())}
-      ${campo('Cédula', p?.identificacion)}${campo('Edad', p?.fechaNac ? calcEdad(p.fechaNac) : '')}
+      ${(() => { const m = String(p?.identificacion || '').match(/^([^:]{2,30}):\s*(.+)$/); return m ? campo(m[1].trim(), m[2].trim()) : campo('Cédula', p?.identificacion); })()}${campo('Edad', p?.fechaNac ? calcEdad(p.fechaNac) : '')}
       ${campo('F. Nacimiento', _fd(p?.fechaNac))}${campo('Sexo', sexo)}
       ${campo('Expediente', exp)}${campo('Teléfono', p?.telefono)}
       ${campo('Médico', (o.solicitanteNombre || '').toUpperCase(), true)}

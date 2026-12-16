@@ -1,0 +1,48 @@
+
+(async () => {
+  for(const [de, a] of [['70-tel-dashboard.jpg', 'tel-dashboard.jpg'], ['71-tel-nota.jpg', 'tel-nota.jpg'], ['72-tel-resultados.jpg', 'tel-resultados.jpg'],
+    ['54-informe-laboratorio.jpg', 'informe.jpg'], ['55-historial.jpg', 'historial.jpg']]) {
+    const f = path.join(aqui, '..', 'img', de);
+    if(fs.existsSync(f)) fs.copyFileSync(f, path.join(aqui, a));
+  }
+  if(CUADROS) fs.mkdirSync(CUADROS, {recursive:true});
+  ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'mjpeg', '-i', '-',
+    '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', salida], {stdio:['pipe', 'inherit', 'inherit']});
+  const terminado = new Promise((ok, ko) => ff.on('close', c => c === 0 ? ok() : ko(new Error('ffmpeg terminó con ' + c))));
+
+  const browser = await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM, args:['--lang=es-419'], env:{...process.env, LANGUAGE:'es', LANG:'es_NI.UTF-8'}});
+  const ctx = await browser.newContext({locale:'es-419', timezoneId:'America/Managua', viewport:{width:1536, height:864}, deviceScaleFactor:1.25});
+  page = await ctx.newPage();
+  const errores = [];
+  page.on('pageerror', e => errores.push(e.message));
+  await rutas(page, raiz, origen, {prefijo:'/__video/', carpeta:aqui});
+  await page.clock.setFixedTime(new Date('2026-12-15T09:10:00-06:00'));
+  await page.goto(origen + '/__video/escenario.html');
+  await page.evaluate(() => { document.getElementById('app').src = '/'; });
+  await page.waitForTimeout(300);
+  app = page.frame({name:'app'});
+  await app.waitForLoadState('load');
+  await page.waitForTimeout(700);
+  await iniciarSesion(app, {sinAnimaciones:true});
+  await page.waitForTimeout(400);
+
+  await page.evaluate(() => { window.totalCap = 8; window.tituloIntro = 'Módulos clínicos paso a paso'; window.bajadaIntro = 'Del registro del paciente al informe de resultados'; capitulos(0); });
+  // Sin la intro (prueba de unos capítulos), la escena inicial no debe tapar la app.
+  if(SOLO.length && !SOLO.includes('intro')) { S.escena.o = 0; S.escena.nombre = ''; }
+  try {
+    for(const [nombre, fn] of Object.entries(CAPITULOS)) {
+      if(SOLO.length && !SOLO.includes(nombre)) continue;
+      const antes = nCuadro;
+      if(zoomDestino !== 1) await camara(1, null, 0.6);
+      await fn();
+      console.log(`🎬 ${nombre}: ${((nCuadro - antes) / FPS).toFixed(1)} s`);
+    }
+    anim(S.escena, 'o', 1, 0.01);
+  } finally {
+    ff.stdin.end();
+    await terminado.catch(e => console.error(e.message));
+    await browser.close();
+    console.log(`Total: ${(nCuadro / FPS).toFixed(1)} s · ${nCuadro} cuadros`);
+    if(errores.length) console.log('Errores de la página:', errores);
+  }
+})().catch(e => { console.error(e); process.exit(1); });

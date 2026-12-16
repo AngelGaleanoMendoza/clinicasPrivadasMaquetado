@@ -1,0 +1,192 @@
+// ── Capítulos ──
+const ir = (vista, codigo) => enApp(async ([v, c]) => {
+  document.querySelectorAll('.modal-overlay.open').forEach(m => { m.classList.remove('open'); m.style.zIndex = ''; });
+  if(v) await navigate(v);
+  if(c) await (0, eval)('(async () => { ' + c + ' })()');
+  window.scrollTo(0, 0);
+}, [vista, codigo || '']);
+const hacer = codigo => enApp(c => (0, eval)('(async () => { ' + c + ' })()'), codigo);
+
+const CAPITULOS = {
+  async intro() {
+    await escena('intro', 4.6, 0.5);
+  },
+  async recorrido() {
+    await capitulo(1);
+    await escena('recorrido', 11.5);
+  },
+  async paciente() {
+    await capitulo(2);
+    await ir('pacientes');
+    await esperar(0.2);
+    await rotulo('Paso 1', 'Registrar al paciente', 'En <em>Pacientes › + Nuevo Paciente</em> se registra una sola vez.');
+    const boton = '#view-pacientes [onclick="openModalPaciente()"]';
+    await enfocar(boton, 0.4, 4);
+    await esperar(1);
+    soltarFoco(0.15);
+    await clic(boton, () => hacer('openModalPaciente()'));
+    await camara(1.35, '#p-nombre');
+    await rotulo('Paso 1', 'Registrar al paciente', 'Primero busca la <em>cédula</em>: si ya existe, no se duplica.');
+    await escribir('#p-nombre', 'Jorge Luis', 18);
+    await escribir('#p-apellidos', 'Pérez Castillo', 18);
+    await clic('#p-id', null, {despues:0.1});
+    await escribir('#p-id', '041-100798-0001B', 16);
+    await rotulo('Paso 1', 'Registrar al paciente', 'Con la <em>fecha de nacimiento</em> se calcula la edad; el <em>sexo</em> afina los valores de referencia.');
+    await clic('#p-fechanac', () => hacer("_setFechaNacInput('1998-07-10'); actualizarEdadCalculada();"), {despues:0.3});
+    await enfocar(['#p-fechanac', '#p-edad-calc'], 0.4, 6);
+    await esperar(1.2);
+    await elegir('#p-sexo', 'M');
+    soltarFoco();
+    await clic('#p-telefono', null, {despues:0.1});
+    await escribir('#p-telefono', '8555 1122', 12);
+    await rotulo('Paso 1', 'Registrar al paciente', 'El <em>teléfono</em> completo sirve para mandarle sus resultados por WhatsApp.');
+    await esperar(1.6);
+    await desplazar('#modal-paciente .modal-footer .btn-primary', 0.5);
+    await clic('#modal-paciente .modal-footer .btn-primary', () => hacer('closeModal("modal-paciente"); renderPacientes && renderPacientes();'));
+    await camara(1, null, 0.6);
+    await aviso('✅ Paciente registrado con su número de expediente.', 2.4);
+    ocultarCursor();
+  },
+  async cita() {
+    await capitulo(3);
+    await ir('citas', "switchCitasTab('dia')");
+    await esperar(0.2);
+    await rotulo('Paso 2', 'Agendar la cita', 'En <em>Citas › + Nueva Cita</em>: paciente, médico, fecha y una hora libre.');
+    const boton = '#view-citas [onclick="openModalCita()"]';
+    await enfocar(boton, 0.4, 4);
+    await esperar(0.8);
+    soltarFoco(0.15);
+    await clic(boton, () => hacer('openModalCita()'));
+    await camara(1.3, '#c-pac-txt');
+    await escribir('#c-pac-txt', 'Jorge', 10);
+    await hacer("setPacienteSelect('c-paciente', 4)");
+    await esperar(0.5);
+    await elegir('#c-medico', 'u1', "onCitaHorarioChange && onCitaHorarioChange()");
+    await rotulo('Paso 2', 'Agendar la cita', 'Solo aparecen las <em>horas libres</em> de la jornada de ese médico.');
+    const hora = await enApp(() => { const o = [...document.querySelectorAll('#c-hora option')].find(x => x.value && x.value >= '11:00'); return o ? o.value : ''; });
+    if(hora) await elegir('#c-hora', hora);
+    await enfocar(['#c-hora', '#c-hora-hint'], 0.4, 6);
+    await esperar(1.4);
+    soltarFoco();
+    await clic('#c-motivo', null, {despues:0.1});
+    await escribir('#c-motivo', 'Primera consulta', 14);
+    await esperar(0.6);
+    await desplazar('[onclick="guardarCita()"]', 0.4);
+    await clic('[onclick="guardarCita()"]', () => hacer('closeModal("modal-cita")'));
+    await camara(1, null, 0.6);
+    await aviso('✅ Cita agendada. El día de la consulta, marca «Acudió» al llegar.', 2.6);
+    ocultarCursor();
+  },
+  async consulta() {
+    await capitulo(4);
+    await ir('notas');
+    await hacer("openModalNota(); setPacienteSelect('n-paciente', 1);");
+    await esperar(0.3);
+    await rotulo('Paso 3', 'La consulta', 'Al elegir al paciente aparece su <em>historial</em>: alergias y notas anteriores.');
+    await enfocar('#n-historial', 0.5, 4);
+    await esperar(3);
+    soltarFoco();
+    await camara(1.12, '#n-contenido');
+    await clic('#n-titulo', null, {despues:0.1});
+    await escribir('#n-titulo', 'Control de hipertensión', 20);
+    await clic('#n-contenido', null, {despues:0.1});
+    await escribir('#n-contenido', 'Refiere cefalea matutina ocasional. PA 138/88 mmHg. Se ajusta tratamiento y se piden exámenes de control.', 34);
+    await esperar(0.8);
+    await camara(1, null, 0.6);
+    await rotulo('Paso 4', 'Indicar sin salir de la nota', 'La botonera: <em>💊 Receta · 🧪 Laboratorio · 🩻 Rayos X</em>, con el paciente ya puesto.');
+    await desplazar('#nota-botonera', 0.4, 'start');
+    await enfocar('#nota-botonera', 0.4, 4);
+    await esperar(1.6);
+    soltarFoco(0.15);
+    await clic('#nbt-lab', () => hacer("notaAbrirOrden('laboratorio')"));
+    await rotulo('Paso 4', 'Indicar sin salir de la nota', 'Marca las pruebas del listado; el buscador filtra al escribir.');
+    await camara(1.3, '#om-buscar-examen');
+    await escribir('#om-buscar-examen', 'gluc', 8);
+    await hacer('OM.filtrarExamenes()');
+    await esperar(0.4);
+    const glucosa = await enApp(() => { const b = CATALOGO_EXAMENES_BASE.laboratorio; return 'base-laboratorio-' + b.findIndex(x => x.nombre === 'Glucosa'); });
+    await clic('#om-picker-lista .om-ex', () => hacer(`OM.alternarExamen('${glucosa}')`));
+    await hacer("document.getElementById('om-buscar-examen').value=''; OM.filtrarExamenes(); for(const n of ['Biometría hemática completa (BHC)','Examen general de orina (EGO)']) { const b = CATALOGO_EXAMENES_BASE.laboratorio; OM.alternarExamen('base-laboratorio-' + b.findIndex(x => x.nombre === n)); }");
+    await enfocar(['#om-contador', '#om-elegidos'], 0.4, 6);
+    await esperar(1.6);
+    soltarFoco();
+    await clic('#om-diagnostico', null, {despues:0.1});
+    await escribir('#om-diagnostico', 'Control de hipertensión', 18);
+    await camara(1, null, 0.6);
+    await clic('#modal-orden .modal-footer .btn-primary', () => hacer('await OM.guardar(false)'), {despues:0.6});
+    await rotulo('Paso 4', 'Indicar sin salir de la nota', 'Vuelves a la nota y el contador muestra <em>lo pedido hoy</em>.');
+    await enfocar('#nota-botonera-estado', 0.4, 6);
+    await esperar(2);
+    soltarFoco();
+    await rotulo('Paso 3', 'La consulta', 'Al terminar, <em>✅ Finalizar nota</em>: queda firmada con tu nombre.');
+    await desplazar('#btn-nota-finalizar', 0.4);
+    await clic('#btn-nota-finalizar', () => hacer('closeModal("modal-nota")'));
+    await aviso('✅ Nota finalizada. La orden quedó en Órdenes médicas.', 2.4);
+    ocultarCursor();
+  },
+  async resultados() {
+    await capitulo(5);
+    await ir('ordenes', "OM.filtro('estado','pendientes')");
+    await esperar(0.2);
+    await rotulo('Paso 5', 'Registrar resultados', 'En <em>Órdenes médicas</em>, la orden pendiente › <em>✍️ Resultados</em>.');
+    const boton = '#om-lista [onclick="OM.abrirResultados(603)"]';
+    await enfocar(boton, 0.4, 4);
+    await esperar(1);
+    soltarFoco(0.15);
+    await clic(boton, () => hacer('OM.abrirResultados(603)'));
+    await rotulo('Paso 5', 'Registrar resultados', 'La misma tabla del informe: <em>Prueba · Resultado · Unidad · Referencia</em>.');
+    await camara(1.3, '#omr-0');
+    await escribir('#omr-0', '128', 6);
+    await rotulo('Paso 5', 'Registrar resultados', 'Fuera de rango se marca solo: <em>↑ Alto / ↓ Bajo</em>, también por sexo y edad.');
+    await enfocar(['#omr-0', '#omf-0'], 0.4, 6);
+    await esperar(2);
+    soltarFoco();
+    await rotulo('Paso 5', 'Registrar resultados', 'Los perfiles traen sus <em>secciones</em>. Con <em>Enter</em> pasas al siguiente campo.');
+    for(const [j, v] of [[0, '7,800'], [1, '30'], [2, '62']]) {
+      await desplazar(`#omp-1-${j}`, 0.35);
+      await clic(`#omp-1-${j}`, null, {despues:0.05, segs:0.4});
+      await escribir(`#omp-1-${j}`, v, 10);
+    }
+    await esperar(0.5);
+    await rotulo('Paso 5', 'Registrar resultados', 'Lo cualitativo se <em>elige de una lista</em>; si es otro valor, «Otro (escribir)…».');
+    await desplazar('#omp-2-0', 0.6);
+    await elegir('#omp-2-0', 'Amarillo');
+    await elegir('#omp-2-1', 'Claro');
+    await enfocar(['#omp-2-0', '#omp-2-1'], 0.4, 6);
+    await esperar(1.4);
+    soltarFoco();
+    await camara(1, null, 0.6);
+    await desplazar('#modal-orden-resultados .modal-footer .btn-primary', 0.5);
+    await clic('#modal-orden-resultados .modal-footer .btn-primary', () => hacer('await OM.guardarResultados(false)'), {despues:0.5});
+    await aviso('💾 Guardado: la orden pasa a «En proceso». Se completa después.', 2.4);
+    await hacer("OM.filtro('estado','todas')");
+    await rotulo('Paso 6', 'Entregar', 'Con todo lleno: <em>🖨️ Resultados</em>, <em>💬 WhatsApp</em> y <em>📈 Historial</em>.');
+    await enfocar('#om-lista [onclick="OM.imprimirResultados(601)"]', 0.4, 4);
+    await esperar(1);
+    await enfocar('#om-lista [onclick="OM.enviarWhatsApp(601)"]', 0.4, 4);
+    await esperar(1);
+    await enfocar('#om-lista [onclick="OM.historial(3)"]', 0.4, 4);
+    await esperar(1.2);
+    soltarFoco(); ocultarCursor();
+  },
+  async informe() {
+    await capitulo(6);
+    anim(S.rotulo, 'o', 0, 0.3);
+    // Sin salida propia: la escena siguiente (mejora continua) la reemplaza.
+    await escena('informe', 10, 0);
+  },
+  async mejora() {
+    await capitulo(7);
+    anim(S.rotulo, 'o', 0, 0.3);
+    await escena('mejora', 10.5);
+  },
+  async telefono() {
+    anim(S.rotulo, 'o', 0, 0.3);
+    await escena('telefono', 9, 0);
+  },
+  async final() {
+    await capitulo(8);
+    anim(S.rotulo, 'o', 0, 0.3);
+    await escena('final', 9, 0);
+  },
+};

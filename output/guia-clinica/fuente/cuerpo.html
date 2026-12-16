@@ -1,0 +1,440 @@
+<!-- ═══════════════════ PORTADA ═══════════════════ -->
+<section class="portada">
+  <div>
+    <div class="marca">Lumea Med · Manual de usuario</div>
+    <h1>Guía paso a paso de los módulos clínicos</h1>
+    <p class="bajada">Pacientes, expedientes, citas, consulta, recetas, órdenes de laboratorio e imagen, resultados y seguimiento: cómo se hace cada cosa y en qué orden.</p>
+  </div>
+  <figure class="sin-borde"><img src="img/00-flujo.png" alt="Recorrido del paciente en siete pasos" style="width:100%"></figure>
+  <div class="bloque">
+    <div><strong>Para quién es</strong>Médicos, recepción, enfermería y administración de la clínica.</div>
+    <div><strong>Qué necesitas</strong>Un usuario de la clínica con los permisos de los módulos que vas a usar (ver 1.3).</div>
+    <div><strong>Pantallas de ejemplo</strong>Datos ficticios de la «Clínica Santa Lucía». En tu sistema verás tu clínica, tu logo y tus pacientes.</div>
+    <div><strong>Versión</strong>Diciembre de 2026.</div>
+  </div>
+</section>
+
+<!-- ═══════════════════ ÍNDICE ═══════════════════ -->
+<h1 id="indice">Contenido</h1>
+<div class="indice">
+<ol start="0">
+  <li><a href="#s0">Cómo usar esta guía</a></li>
+  <li><a href="#s1">Antes de empezar</a>
+    <ol><li>El recorrido completo</li><li>Dónde está cada cosa</li><li>Quién ve qué (roles y permisos)</li><li>Reglas de oro</li></ol></li>
+  <li><a href="#s2">Pacientes</a>
+    <ol><li>Registrar un paciente</li><li>La ficha del paciente</li><li>Buscar y editar</li></ol></li>
+  <li><a href="#s3">Expediente clínico</a></li>
+  <li><a href="#s4">Citas y agendas</a>
+    <ol><li>Agendar una cita</li><li>Ver el día, la semana y el mes</li><li>Estados de la cita</li><li>Agenda de cada médico</li></ol></li>
+  <li><a href="#s5">La consulta: notas clínicas</a>
+    <ol><li>Abrir una nota</li><li>Historial a la vista</li><li>Escribir, guardar borrador y finalizar</li><li>La botonera de la consulta</li><li>Machotes (plantillas)</li></ol></li>
+  <li><a href="#s6">Recetas (medicaciones)</a></li>
+  <li><a href="#s7">Órdenes médicas: laboratorio e imagen</a>
+    <ol><li>Pedir una orden de laboratorio</li><li>Pedir un estudio de imagen</li><li>Registrar resultados</li><li>Valores de referencia y «**»</li><li>Informe impreso</li><li>Enviar por WhatsApp</li><li>Historial de resultados</li><li>El listado de pruebas</li></ol></li>
+  <li><a href="#s8">Exámenes digitalizados</a></li>
+  <li><a href="#s9">Procedimientos clínicos</a></li>
+  <li><a href="#s10">Atendidos por día</a></li>
+  <li><a href="#s11">Desde el teléfono</a></li>
+  <li><a href="#s12">Mejora continua</a></li>
+  <li><a href="#s13">Problemas frecuentes</a></li>
+  <li><a href="#s14">Resumen de una página</a></li>
+</ol>
+</div>
+
+<!-- ═══════════════════ 0. CÓMO USAR ═══════════════════ -->
+<h1 id="s0">Cómo usar esta guía</h1>
+<p class="entrada">No hace falta leerla completa. Busca lo que necesitas hacer y ve directo a esa sección. Si es tu primera vez en el sistema, lee la sección 1.</p>
+<table>
+  <thead><tr><th style="width:58%">Si necesitas…</th><th>Ve a…</th></tr></thead>
+  <tbody>
+    <tr><td>Registrar un paciente nuevo o corregir sus datos</td><td>2.1 Registrar · 2.3 Buscar y editar</td></tr>
+    <tr><td>Anotar antecedentes, alergias, peso, talla o presión</td><td>3 Expediente clínico</td></tr>
+    <tr><td>Darle cita a un paciente o ver la agenda de un médico</td><td>4 Citas y agendas</td></tr>
+    <tr><td>Escribir la nota de la consulta</td><td>5 Notas clínicas</td></tr>
+    <tr><td>Hacer una receta durante la consulta</td><td>5.4 Botonera · 6 Recetas</td></tr>
+    <tr><td>Pedir exámenes de laboratorio o un estudio de imagen</td><td>7.1 · 7.2</td></tr>
+    <tr><td>Teclear los resultados que trajo el laboratorio</td><td>7.3 Registrar resultados</td></tr>
+    <tr><td>Imprimir o mandar los resultados al paciente</td><td>7.5 Informe · 7.6 WhatsApp</td></tr>
+    <tr><td>Comparar la glucosa (u otra prueba) de varias fechas</td><td>7.7 Historial de resultados</td></tr>
+    <tr><td>Quitar pruebas que la clínica no hace o cambiar valores de referencia</td><td>7.8 El listado de pruebas</td></tr>
+    <tr><td>Guardar el PDF o la foto de un examen hecho afuera</td><td>8 Exámenes digitalizados</td></tr>
+    <tr><td>Registrar una infiltración, sutura u otro procedimiento</td><td>9 Procedimientos clínicos</td></tr>
+  </tbody>
+</table>
+<blockquote class="sistema"><p><strong>Cómo leer los pasos</strong>Los botones se escriben así: <span class="boton">+ Nueva nota</span>. La ruta de menús se escribe así: <span class="ruta">Órdenes médicas › 📚 Listado de pruebas</span>. Los recuadros verdes explican lo que el sistema hace solo; los ámbar, lo que conviene no olvidar.</p></blockquote>
+
+<!-- ═══════════════════ 1. ANTES DE EMPEZAR ═══════════════════ -->
+<h1 id="s1"><span class="num">1</span>Antes de empezar</h1>
+<p class="entrada">Cómo está organizado el sistema, qué puede hacer cada persona y las pocas reglas que evitan la mayoría de los problemas.</p>
+
+<h2>1.1 El recorrido completo</h2>
+<p>Todo gira alrededor del <strong>paciente</strong>: se registra una vez, se le agenda, se le atiende, se le indican recetas y exámenes, y sus resultados quedan en su expediente para la próxima consulta. La portada resume el recorrido en siete pasos.</p>
+
+<h2>1.2 Dónde está cada cosa</h2>
+<div class="dos"><figure><img src="img/02-menu.jpg" alt="Menú lateral" style="max-height:120mm"><figcaption>Menú lateral de un médico administrador.</figcaption></figure>
+<div>
+<table class="compacta">
+  <thead><tr><th>Menú</th><th>Para qué sirve</th></tr></thead>
+  <tbody>
+    <tr><td>Dashboard</td><td>Pacientes del día, calendario y actividad reciente.</td></tr>
+    <tr><td>Expedientes</td><td>Lista de expedientes con número, edad y última cita.</td></tr>
+    <tr><td>Exámenes digitalizados</td><td>PDF y fotos de exámenes hechos afuera.</td></tr>
+    <tr><td>Procedimientos clínicos</td><td>Infiltraciones, curaciones, EKG y demás.</td></tr>
+    <tr><td>Pacientes</td><td>Registro y ficha de cada paciente.</td></tr>
+    <tr><td>Citas · Agendas</td><td>Agendar y ver la agenda de cada médico.</td></tr>
+    <tr><td>Medicaciones</td><td>Recetas emitidas.</td></tr>
+    <tr><td>Notas clínicas</td><td>Notas de evolución de cada consulta.</td></tr>
+    <tr><td>Órdenes médicas</td><td>Laboratorio e imagen: pedir, resultados, informe.</td></tr>
+    <tr><td>Atendidos por día</td><td>Quién vino cada día y qué se le hizo.</td></tr>
+  </tbody>
+</table>
+</div></div>
+<figure><img src="img/01-dashboard.jpg" alt="Dashboard"><figcaption>El Dashboard: los pacientes del día con su hora, estado y el botón ✅ para marcar que llegó.</figcaption></figure>
+
+<h2>1.3 Quién ve qué (roles y permisos)</h2>
+<p>Cada usuario tiene un rol y, si el administrador los configuró, una lista de permisos. <strong>Los permisos guardados mandan sobre el rol</strong>: si a alguien se le quitan todos, no ve nada aunque su rol sea médico.</p>
+<table class="compacta">
+  <thead><tr><th>Rol</th><th>Módulos que trae por defecto</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Médico</strong></td><td>Pacientes, exámenes, citas, agendas, medicaciones, notas, órdenes médicas, procedimientos.</td></tr>
+    <tr><td><strong>Médico administrador / Admin</strong></td><td>Todo lo del médico, más atendidos por día, estadísticas y exportar.</td></tr>
+    <tr><td><strong>Recepción</strong></td><td>Pacientes, citas y órdenes médicas (registra la solicitud; no cambia el listado de pruebas).</td></tr>
+    <tr><td><strong>Enfermería</strong></td><td>Pacientes, medicaciones, notas y órdenes médicas.</td></tr>
+    <tr><td><strong>Odontólogo, oftalmólogo, dermatólogo</strong></td><td>Lo clínico de su especialidad, con sus propios procedimientos.</td></tr>
+  </tbody>
+</table>
+<blockquote class="sistema"><p><strong>Permiso general de los médicos</strong>Un médico que escribe notas clínicas puede también pedir órdenes y teclear o analizar sus resultados, aunque en su lista no esté marcado «Órdenes médicas». No hace falta configurarlo.</p></blockquote>
+
+<h2>1.4 Reglas de oro</h2>
+<ol class="pasos">
+  <li><strong>Busca antes de registrar.</strong> Escribe la cédula en «¿El paciente ya existe?» para no duplicar expedientes.</li>
+  <li><strong>Completa sexo y fecha de nacimiento.</strong> Sin ellos no se calculan la edad ni los valores de referencia por sexo y edad.</li>
+  <li><strong>Atiende desde la cita.</strong> Marca «Acudió» y abre la nota desde ahí: queda ligada a esa visita.</li>
+  <li><strong>Finaliza la nota al terminar.</strong> Un borrador no es la nota oficial de la consulta.</li>
+  <li><strong>Pide desde la nota.</strong> Las recetas y órdenes que salen de la botonera ya llevan al paciente y a la consulta.</li>
+  <li><strong>Revisa lo marcado con «**».</strong> Es un valor fuera de rango; el sistema avisa, el médico interpreta.</li>
+</ol>
+
+<!-- ═══════════════════ 2. PACIENTES ═══════════════════ -->
+<h1 id="s2"><span class="num">2</span>Pacientes</h1>
+<p class="entrada">El paciente se registra una sola vez. Desde su ficha se llega a todo lo demás: citas, notas, recetas, exámenes y órdenes.</p>
+<figure><img src="img/10-pacientes.jpg" alt="Registro de pacientes"><figcaption>Pacientes: búsqueda por nombre, cédula o teléfono, filtros de estado y el botón «Acudió» de cada uno.</figcaption></figure>
+
+<h2>2.1 Registrar un paciente</h2>
+<ol class="pasos">
+  <li>Entra a <span class="ruta">Pacientes</span> y pulsa <span class="boton">+ Nuevo Paciente</span> (o <span class="boton">🚶 Nuevo paciente</span> en el Dashboard).</li>
+  <li>En <strong>«¿El paciente ya existe?»</strong> escribe su cédula o pasaporte. Si ya está registrado, el sistema te lo dice y no se duplica.</li>
+  <li>Llena <strong>nombre y apellidos</strong> (obligatorios), tipo y número de identificación, <strong>fecha de nacimiento</strong> (la edad se calcula sola) y <strong>sexo</strong>.</li>
+  <li>Agrega tipo de sangre, teléfono, correo, dirección, alergias y contacto de emergencia.</li>
+  <li>Si quieres, pulsa <span class="boton">📷 Foto</span> para tomarla con la cámara (PC o celular) o <span class="boton">Subir imagen</span>.</li>
+  <li>Pulsa <span class="boton">Guardar</span>. El paciente recibe su <strong>número de expediente</strong> (por ejemplo <code>CSL2026-004</code>).</li>
+</ol>
+<figure><img src="img/11-paciente-nuevo.jpg" alt="Nuevo paciente" style="max-height:120mm"><figcaption>Formulario de nuevo paciente: la edad aparece debajo de la fecha de nacimiento.</figcaption></figure>
+<blockquote class="importante"><p><strong>El teléfono importa</strong>Escríbelo completo (8 dígitos). Es el que se usa para mandar los resultados por WhatsApp.</p></blockquote>
+
+<h2>2.2 La ficha del paciente</h2>
+<p>Pulsa el nombre de un paciente (en Pacientes, Dashboard o la búsqueda de arriba) para abrir su ficha. Arriba tiene sus datos y los botones <span class="boton">🖨️ Imprimir</span>, <span class="boton">⬇️ Descargar</span>, <span class="boton">✅ Paciente acudió</span> y <span class="boton">✏️ Editar</span>; abajo, pestañas con todo su historial.</p>
+<figure><img src="img/12-ficha.jpg" alt="Ficha del paciente"><figcaption>Ficha del paciente: Información, Citas, Medicaciones, Notas, Expediente, Exámenes digitalizados y más.</figcaption></figure>
+<figure><img src="img/14-ficha-notas.jpg" alt="Notas en la ficha"><figcaption>Pestaña Notas: cada consulta con sus signos vitales, en orden de fecha.</figcaption></figure>
+
+<h2>2.3 Buscar y editar</h2>
+<ul>
+  <li>La barra <strong>«Buscar paciente…»</strong> de arriba encuentra por nombre, cédula, teléfono o número de expediente desde cualquier pantalla.</li>
+  <li>Para corregir datos: ficha › <span class="boton">✏️ Editar</span> › cambia › <span class="boton">Guardar</span>. La fecha de registro original se conserva.</li>
+  <li>Un paciente que ya no se atiende se marca <strong>Inactivo</strong>: no se borra su historial.</li>
+</ul>
+
+<!-- ═══════════════════ 3. EXPEDIENTE ═══════════════════ -->
+<h1 id="s3"><span class="num">3</span>Expediente clínico</h1>
+<p class="entrada">Antecedentes, hábitos y signos vitales de base del paciente. Se llena una vez y se actualiza cuando algo cambia.</p>
+<ol class="pasos">
+  <li>Abre la ficha del paciente y entra a la pestaña <span class="boton">📁 Expediente</span>.</li>
+  <li>Registra <strong>peso, talla</strong> (el IMC se calcula solo), presión arterial y temperatura.</li>
+  <li>Completa enfermedades crónicas, cirugías previas, antecedentes familiares y vacunas.</li>
+  <li>Marca hábitos (tabaco, alcohol, actividad física), ocupación y estado civil.</li>
+  <li>Pulsa <span class="boton">💾 Guardar</span>. Cada cambio queda en el historial del expediente con fecha y usuario.</li>
+</ol>
+<figure><img src="img/13-expediente.jpg" alt="Expediente médico"><figcaption>Expediente médico: tarjetas de signos vitales (peso, talla, presión, temperatura, IMC) y antecedentes.</figcaption></figure>
+<figure><img src="img/15-expedientes.jpg" alt="Lista de expedientes"><figcaption><span class="ruta">Expedientes</span>: todos los expedientes con su número, edad y última cita; <span class="boton">PDF</span> imprime el expediente completo.</figcaption></figure>
+
+<!-- ═══════════════════ 4. CITAS ═══════════════════ -->
+<h1 id="s4"><span class="num">4</span>Citas y agendas</h1>
+<p class="entrada">Recepción y médicos agendan; el sistema evita que dos citas choquen en el horario del mismo médico.</p>
+
+<h2>4.1 Agendar una cita</h2>
+<ol class="pasos">
+  <li>Entra a <span class="ruta">Citas</span> y pulsa <span class="boton">+ Nueva Cita</span> (o <span class="boton">+ Cita</span> desde la ficha del paciente).</li>
+  <li>Busca al <strong>paciente</strong> por nombre, expediente o cédula y elígelo.</li>
+  <li>Elige el <strong>médico</strong>, la <strong>fecha</strong> y la <strong>hora</strong>: solo aparecen las horas libres de la jornada de ese médico.</li>
+  <li>Escribe el <strong>motivo de consulta</strong>, el tipo y, si hace falta, notas.</li>
+  <li>Pulsa <span class="boton">💾 Guardar Cita</span>.</li>
+</ol>
+<figure><img src="img/22-cita-nueva.jpg" alt="Nueva cita" style="max-height:115mm"><figcaption>Nueva cita: debajo de la hora se ve la jornada del médico ese día.</figcaption></figure>
+
+<h2>4.2 Ver el día, la semana y el mes</h2>
+<figure><img src="img/20-citas-dia.jpg" alt="Citas del día"><figcaption>Vista <strong>Día</strong>: una columna por médico, con cada cita en su hora.</figcaption></figure>
+<figure><img src="img/21-citas-calendario.jpg" alt="Calendario de citas"><figcaption>Vista <strong>Mes</strong>: los días con punto tienen citas; al tocar un día se listan abajo con sus botones.</figcaption></figure>
+
+<h2>4.3 Estados de la cita</h2>
+<table class="compacta">
+  <thead><tr><th>Estado</th><th>Qué significa</th><th>Cómo se llega</th></tr></thead>
+  <tbody>
+    <tr><td><span class="tag t-ambar">Pendiente</span></td><td>Agendada, sin confirmar.</td><td>Al crearla.</td></tr>
+    <tr><td><span class="tag t-azul">Confirmada</span></td><td>El paciente confirmó que viene.</td><td>Editar › Estado.</td></tr>
+    <tr><td><span class="tag t-verde">Completada</span></td><td>El paciente fue atendido.</td><td>Botón <span class="boton">✅ Acudió</span>.</td></tr>
+    <tr><td><span class="tag t-rojo">Cancelada</span></td><td>No se realizará; se guarda el motivo.</td><td>Cancelar cita.</td></tr>
+    <tr><td><span class="tag t-naranja">No asistió</span></td><td>No vino y no avisó.</td><td>Editar › Estado.</td></tr>
+  </tbody>
+</table>
+
+<h2>4.4 Agenda de cada médico</h2>
+<p>En <span class="ruta">Agendas</span> elige un médico para ver su calendario, sus citas del día y cuántos espacios le quedan libres.</p>
+<figure><img src="img/23-agendas.jpg" alt="Agendas"><figcaption>Agenda de la Dra. Méndez: citas de hoy, pendientes, ocupadas y disponibles.</figcaption></figure>
+
+<!-- ═══════════════════ 5. NOTAS ═══════════════════ -->
+<h1 id="s5"><span class="num">5</span>La consulta: notas clínicas</h1>
+<p class="entrada">La nota es el registro oficial de cada consulta. La pantalla es grande para escribir con comodidad y, desde ella, se piden recetas y exámenes sin salir.</p>
+<figure><img src="img/30-notas.jpg" alt="Notas clínicas"><figcaption><span class="ruta">Notas clínicas</span>: las notas por fecha, con su estado (borrador o evolución finalizada).</figcaption></figure>
+
+<h2>5.1 Abrir una nota</h2>
+<ol class="pasos">
+  <li>Lo mejor: desde la cita del paciente, pulsa <span class="boton">✅ Acudió</span> y luego el botón <span class="boton">Nota</span> de esa cita (en Citas o en Atendidos por día). La nota queda ligada a esa visita.</li>
+  <li>También: <span class="ruta">Notas clínicas</span> › <span class="boton">+ Nueva Nota</span>, o ficha del paciente › Notas › <span class="boton">+ Nueva</span>.</li>
+  <li>Elige al <strong>paciente</strong>, el <strong>tipo de nota</strong> (evolución, primera vez, interconsulta…) y la fecha.</li>
+</ol>
+
+<h2>5.2 Historial a la vista</h2>
+<p>Al elegir al paciente aparece su <strong>historial</strong>: alergias y notas anteriores, que se despliegan para leerlas sin cerrar la nota nueva. <span class="boton">Ver expediente completo ↗</span> abre su ficha.</p>
+<figure><img src="img/31-nota-nueva.jpg" alt="Nota clínica nueva"><figcaption>Nota nueva: botonera de la consulta arriba; paciente, tipo y fecha en una fila; el historial a todo el ancho; y el cuadro de la nota, grande.</figcaption></figure>
+
+<h2>5.3 Escribir, guardar borrador y finalizar</h2>
+<ol class="pasos">
+  <li>Escribe el título y la <strong>nota de evolución</strong>. El cuadro crece; se puede agrandar más arrastrando su esquina.</li>
+  <li>Registra los <strong>signos vitales</strong> si el tipo de nota los pide (PA, FC, FR, temperatura, peso, talla, SpO₂).</li>
+  <li>Si te interrumpen, pulsa <span class="boton">💾 Guardar borrador</span>: queda pendiente y se retoma después.</li>
+  <li>Al terminar, pulsa <span class="boton">✅ Finalizar nota</span>. Queda firmada con tu nombre y especialidad.</li>
+</ol>
+<blockquote class="importante"><p><strong>Borrador ≠ nota oficial</strong>Los borradores aparecen marcados en la lista. Revisa al final del día que no quede ninguno.</p></blockquote>
+
+<h2>5.4 La botonera de la consulta</h2>
+<p>Arriba de la nota está <strong>«Durante la consulta»</strong>: <span class="boton">💊 Receta</span>, <span class="boton">🧪 Laboratorio</span> y <span class="boton">🩻 Rayos X</span>. Abren su formulario <strong>encima de la nota, con el paciente ya puesto</strong>. Al guardar, vuelves a la nota y el contador muestra lo pedido hoy (por ejemplo «✓ Hoy: 1 receta · 1 orden»).</p>
+<figure><img src="img/32-nota-botonera.jpg" alt="Botonera"><figcaption>Botonera de la consulta con el contador de lo pedido hoy.</figcaption></figure>
+<figure><img src="img/33-nota-orden.jpg" alt="Orden desde la nota"><figcaption>🧪 Laboratorio desde la nota: la orden se abre encima, con el paciente de la consulta.</figcaption></figure>
+
+<h2>5.5 Machotes (plantillas)</h2>
+<p>Si la clínica usa formatos fijos (por ejemplo una historia clínica de primera vez), súbelos en <strong>«Machote / plantilla de esta nota» › 📄 Subir machote</strong> (PDF, Word o TXT). Un Word conserva sus tablas e imágenes y se llena directamente sobre el documento.</p>
+
+<!-- ═══════════════════ 6. RECETAS ═══════════════════ -->
+<h1 id="s6"><span class="num">6</span>Recetas (medicaciones)</h1>
+<p class="entrada">Una receta puede llevar varios medicamentos. Se imprime en el talonario de la clínica con la firma del médico.</p>
+<ol class="pasos">
+  <li>Desde la nota, pulsa <span class="boton">💊 Receta</span> (o entra a <span class="ruta">Medicaciones</span> › <span class="boton">+ Nueva Medicación</span>).</li>
+  <li>Revisa el <strong>paciente</strong>, la fecha de inicio y fin, y el <strong>médico prescriptor</strong>.</li>
+  <li>Escribe el <strong>diagnóstico</strong> y las indicaciones generales.</li>
+  <li>Para cada medicamento: búscalo, pon la <strong>dosis</strong>, la <strong>frecuencia</strong> y la vía. Agrega otro con <span class="boton">+ Agregar medicamento</span>.</li>
+  <li>Si hace falta, indica la <strong>próxima cita</strong>.</li>
+  <li>Guarda e imprime la receta.</li>
+</ol>
+<figure><img src="img/41-receta-nueva.jpg" alt="Nueva receta" style="max-height:120mm"><figcaption>Nueva receta: paciente, fechas, médico prescriptor, diagnóstico y medicamentos.</figcaption></figure>
+<figure><img src="img/40-medicaciones.jpg" alt="Medicaciones"><figcaption>Medicaciones: cada medicamento con su estado (activa o completada) y botones para imprimir.</figcaption></figure>
+
+<!-- ═══════════════════ 7. ÓRDENES ═══════════════════ -->
+<h1 id="s7"><span class="num">7</span>Órdenes médicas: laboratorio e imagen</h1>
+<p class="entrada">Se pide la orden, el laboratorio o el radiólogo llena los resultados campo por campo, y el informe sale con el formato de un laboratorio clínico y el logo de la clínica.</p>
+<figure><img src="img/50-ordenes.jpg" alt="Órdenes médicas"><figcaption><span class="ruta">Órdenes médicas</span>: indicadores (esperando resultado, de laboratorio, de imagen, pedidas hoy), filtros y cada orden con sus botones.</figcaption></figure>
+<table class="compacta">
+  <thead><tr><th>Estado</th><th>Qué significa</th></tr></thead>
+  <tbody>
+    <tr><td><span class="tag t-ambar">Solicitada</span></td><td>Pedida, sin ningún resultado todavía.</td></tr>
+    <tr><td><span class="tag t-azul">En proceso</span></td><td>Tiene algunos resultados; faltan otros.</td></tr>
+    <tr><td><span class="tag t-verde">Completada</span></td><td>Todos los resultados están llenos.</td></tr>
+    <tr><td><span class="tag t-rojo">Anulada</span></td><td>Se canceló; queda en el historial.</td></tr>
+  </tbody>
+</table>
+<p class="nota-pie">El estado cambia solo según los resultados que se van llenando.</p>
+
+<h2>7.1 Pedir una orden de laboratorio</h2>
+<ol class="pasos">
+  <li>Desde la nota, <span class="boton">🧪 Laboratorio</span>; o en <span class="ruta">Órdenes médicas</span> › <span class="boton">🧪 Orden de laboratorio</span>.</li>
+  <li>Revisa el <strong>paciente</strong>, la fecha, la <strong>prioridad</strong> (normal o urgente) y el <strong>médico que solicita</strong>.</li>
+  <li>Escribe el <strong>diagnóstico o indicación clínica</strong> y, si hace falta, notas para quien hace el examen (por ejemplo «en ayunas»).</li>
+  <li>Marca las <strong>pruebas</strong> del listado: están agrupadas por área (Química, Uroanálisis, Hematología…) y el buscador filtra al escribir.</li>
+  <li>¿No está en el listado? Escríbela en «Otra que no está en el listado» y pulsa <span class="boton">+ Agregar</span>. Si su nombre coincide con una del listado, se elige esa, con su unidad y referencia.</li>
+  <li>Pulsa <span class="boton">💾 Guardar orden</span> o <span class="boton">🖨️ Guardar e imprimir</span> para entregarle la orden al paciente.</li>
+</ol>
+<figure><img src="img/51-orden-nueva.jpg" alt="Nueva orden de laboratorio"><figcaption>Nueva orden: datos a la izquierda; pruebas a la derecha, con las elegidas abajo.</figcaption></figure>
+<figure><img src="img/58-orden-impresa.jpg" alt="Orden impresa" style="max-height:120mm"><figcaption>Orden impresa con el logo de la clínica y la firma del médico que solicita.</figcaption></figure>
+
+<h2>7.2 Pedir un estudio de imagen</h2>
+<p>Igual que el laboratorio, con <span class="boton">🩻 Rayos X</span> en la nota o <span class="boton">🩻 Estudio radiológico</span> en Órdenes médicas. El listado trae Rayos X, Ultrasonido, Tomografía y Mamografía.</p>
+
+<h2>7.3 Registrar resultados</h2>
+<ol class="pasos">
+  <li>En la orden, pulsa <span class="boton">✍️ Resultados</span>.</li>
+  <li>Se abre la <strong>misma tabla del informe</strong>: Prueba · Resultado · Unidad · Valores de referencia, por área.</li>
+  <li>Escribe cada resultado. Con <strong>Enter</strong> pasas al siguiente campo.</li>
+  <li>Los resultados cualitativos se <strong>eligen de una lista</strong> (Negativo/Positivo, No reactor/Reactor, color, aspecto, grupo y Rh…). Si el valor es otro, elige <strong>«Otro (escribir)…»</strong>.</li>
+  <li>Los perfiles (BHC, EGO, EGH, TORCH…) muestran cada parámetro con sus <strong>secciones</strong> (Serie blanca, Serie roja; Características físicas, químicas, microscópicas).</li>
+  <li>Escribe una <strong>observación</strong> en el renglón «Obs.:» de la prueba que lo necesite.</li>
+  <li>Pulsa <span class="boton">💾 Guardar resultados</span> (o <span class="boton">🖨️ Guardar e imprimir</span>). Puedes guardar a medias y completar después.</li>
+</ol>
+<figure><img src="img/52-resultados.jpg" alt="Registrar resultados"><figcaption>Resultados: la glucosa de 128 se marca <strong>↑ Alto</strong> al escribirla; la BHC con sus secciones.</figcaption></figure>
+<figure><img src="img/53-resultados-ego.jpg" alt="EGO"><figcaption>EGO: los resultados cualitativos se eligen de una lista; los numéricos se escriben.</figcaption></figure>
+<blockquote class="sistema"><p><strong>Quién validó</strong>Al guardar, cada prueba que se llenó o cambió queda con el nombre de quien la registró y la hora. Sale en el informe como «Validado: …».</p></blockquote>
+
+<h2>7.4 Valores de referencia y «**»</h2>
+<p>Cuando un resultado sale del rango, el sistema lo marca <strong>↑ Alto</strong> o <strong>↓ Bajo</strong> en pantalla y con <strong>«**»</strong> en el informe. Entiende:</p>
+<ul>
+  <li>Rangos simples: «75-115», «Menor de 200», «Hasta 1.2».</li>
+  <li><strong>Por sexo</strong>: «Mujeres 0.6-1.1 / Hombres 0.7-1.4» (creatinina, TGO, TGP…).</li>
+  <li><strong>Por edad</strong>: «Adultos 8.5-10.5 / Niños 10-12 / Recién nacidos 8-13» (calcio), urea por edad, VSG por sexo y edad.</li>
+  <li>De interpretación: «Normal: menor de 99», «Sospechoso: mayor de 150», «Riesgo: menor de 40».</li>
+</ul>
+<blockquote class="importante"><p><strong>Necesita sexo y fecha de nacimiento</strong>Si la ficha del paciente no los tiene, los rangos por sexo o edad no se marcan. El sistema avisa; el médico interpreta.</p></blockquote>
+
+<h2>7.5 Informe impreso</h2>
+<p><span class="boton">🖨️ Resultados</span> imprime o descarga el informe con el formato de un laboratorio clínico: el <strong>logo y los datos de la clínica</strong>, la petición (número, fecha, última validación, prioridad), la ficha del paciente y una tabla por área con <strong>Examen · Resultado · U. medida · V. referencia · Observaciones</strong>.</p>
+<figure><img src="img/54-informe-laboratorio.jpg" alt="Informe de laboratorio"><figcaption>Informe de laboratorio: «**» en lo fuera de rango y «Validado: quién – cuándo» al final de cada área.</figcaption></figure>
+<p>El estudio de imagen se llena con <strong>Hallazgos</strong> y <strong>Conclusión / impresión diagnóstica</strong>, y su informe lleva la firma de quien lo interpreta.</p>
+<div class="dos"><figure><img src="img/56-resultados-imagen.jpg" alt="Resultados de imagen"><figcaption>Llenar un estudio de imagen.</figcaption></figure>
+<figure><img src="img/57-informe-imagen.jpg" alt="Informe de imagen" style="max-height:110mm"><figcaption>Informe radiológico.</figcaption></figure></div>
+
+<h2>7.6 Enviar por WhatsApp</h2>
+<ol class="pasos">
+  <li>En una orden con resultados, pulsa <span class="boton">💬 WhatsApp</span>.</li>
+  <li><strong>En el teléfono:</strong> se prepara el PDF y se abre el menú de compartir; elige WhatsApp y el chat del paciente. El PDF va adjunto.</li>
+  <li><strong>En la computadora:</strong> se descarga el PDF y se abre el chat del paciente con el mensaje escrito. Arrastra el PDF al chat (o 📎 Adjuntar) y envía.</li>
+</ol>
+<p class="nota-pie">Si el teléfono del paciente tiene 8 dígitos, se le agrega el código de Nicaragua (505).</p>
+
+<h2>7.7 Historial de resultados</h2>
+<p><span class="boton">📈 Historial</span> muestra cada prueba del paciente en sus distintas fechas, de la más reciente a la más antigua, con ↑ ↓ en lo fuera de rango. Sirve para ver si la glucosa o la hemoglobina glicosilada mejoran entre controles.</p>
+<figure><img src="img/55-historial.jpg" alt="Historial de resultados"><figcaption>Historial: la glucosa bajó de 168 a 142, pero sigue alta.</figcaption></figure>
+
+<h2>7.8 El listado de pruebas</h2>
+<p>El sistema trae un <strong>listado base</strong> general: 55 pruebas de laboratorio con sus perfiles y 34 estudios de imagen. Una clínica sin listado propio pide directamente de él.</p>
+<ol class="pasos">
+  <li>Para ajustarlo (solo médicos y administradores): <span class="ruta">Órdenes médicas › 📚 Listado de pruebas</span>.</li>
+  <li>Pulsa <span class="boton">📋 Listado base</span> › <span class="boton">📥 Cargar al listado</span>. Se copia a tu clínica.</li>
+  <li>Con <span class="boton">✏️</span> cambia método, unidad, valores de referencia o reactivo de una prueba. Con <span class="boton">🗑️</span> quita lo que la clínica no hace.</li>
+  <li>Para un perfil, escribe un parámetro por línea: <code>nombre | referencia | unidad | opción1 / opción2</code>. Una línea que empieza con <code>#</code> abre una sección.</li>
+  <li>Si el laboratorio de la clínica tiene su propio Excel, usa <span class="boton">📥 Importar Excel</span>: se revisa antes de cargar y no duplica.</li>
+</ol>
+<blockquote class="importante"><p><strong>Las órdenes no cambian</strong>Cada orden guarda una copia de sus pruebas. Cambiar el listado después no altera órdenes ni informes ya hechos.</p></blockquote>
+<figure><img src="img/59-listado.jpg" alt="Listado de pruebas"><figcaption>Listado de pruebas: la clínica usa el listado base hasta que lo copie y lo ajuste.</figcaption></figure>
+
+<!-- ═══════════════════ 8. EXÁMENES DIGITALIZADOS ═══════════════════ -->
+<h1 id="s8"><span class="num">8</span>Exámenes digitalizados</h1>
+<p class="entrada">Para exámenes hechos fuera de la clínica: se guarda el PDF o la foto junto con sus datos y hallazgos.</p>
+<ol class="pasos">
+  <li>Entra a <span class="ruta">Exámenes digitalizados</span> y elige al <strong>paciente</strong> (o desde su ficha, pestaña Exámenes digitalizados).</li>
+  <li>Pulsa <span class="boton">+ Nuevo examen</span>.</li>
+  <li>Elige la <strong>categoría</strong> (laboratorio, imágenes, cardiología…) y el <strong>tipo</strong>; el sistema muestra qué incluye cada uno.</li>
+  <li>Pon la fecha, el origen (interno o externo), el centro y el profesional responsable.</li>
+  <li>Escribe los hallazgos y la conclusión, y adjunta el archivo (PDF, foto o imagen).</li>
+  <li>Guarda. El examen queda en el archivo diagnóstico del paciente, con buscador y filtros.</li>
+</ol>
+<div class="dos"><figure><img src="img/61-examen-subir.jpg" alt="Nuevo examen digitalizado"><figcaption>Nuevo examen digitalizado.</figcaption></figure>
+<figure><img src="img/60-examenes.jpg" alt="Exámenes digitalizados"><figcaption>Archivo diagnóstico del paciente.</figcaption></figure></div>
+
+<!-- ═══════════════════ 9. PROCEDIMIENTOS ═══════════════════ -->
+<h1 id="s9"><span class="num">9</span>Procedimientos clínicos</h1>
+<p class="entrada">Infiltraciones, curaciones, suturas, electrocardiogramas y demás procedimientos, con su consentimiento y seguimiento.</p>
+<ol class="pasos">
+  <li>Entra a <span class="ruta">Procedimientos clínicos</span> y pulsa <span class="boton">+ Nuevo procedimiento</span>.</li>
+  <li>Elige paciente, procedimiento, fecha, hora y profesional. Indica prioridad, sala y lateralidad si aplica.</li>
+  <li>Escribe el diagnóstico o indicación y marca el <strong>consentimiento informado</strong>.</li>
+  <li>Al realizarlo, registra lo realizado, la técnica, anestesia, hallazgos, complicaciones e indicaciones.</li>
+  <li>Si requiere control, marca el seguimiento y su fecha. Imprime el informe con la firma del profesional.</li>
+</ol>
+<figure><img src="img/62-procedimientos.jpg" alt="Procedimientos clínicos"><figcaption>Procedimientos: programados, en procedimiento, completados y con seguimiento pendiente.</figcaption></figure>
+
+<!-- ═══════════════════ 10. ATENDIDOS ═══════════════════ -->
+<h1 id="s10"><span class="num">10</span>Atendidos por día</h1>
+<p class="entrada">Quién vino cada día, en qué estado está su cita y qué se le hizo. Útil para el cierre del día.</p>
+<ul>
+  <li>Elige la fecha arriba (o <span class="boton">Hoy</span>).</li>
+  <li>Cada paciente muestra su hora, motivo, estado y botones para abrir su nota, ver su ficha o imprimir.</li>
+  <li><span class="boton">+ Nuevo paciente</span> registra a quien llegó sin cita.</li>
+</ul>
+<figure><img src="img/63-atendidos.jpg" alt="Atendidos por día"><figcaption>Atendidos por día: completados, pendientes y total de la jornada.</figcaption></figure>
+
+<!-- ═══════════════════ 11. TELÉFONO ═══════════════════ -->
+<h1 id="s11"><span class="num">11</span>Desde el teléfono</h1>
+<p class="entrada">Todo funciona igual en el celular. El menú está en ☰ y el inicio tiene accesos rápidos a cada módulo.</p>
+<div class="telefonos">
+  <figure><img src="img/70-tel-dashboard.jpg" alt="Inicio en el teléfono"><figcaption>Inicio con accesos rápidos.</figcaption></figure>
+  <figure><img src="img/71-tel-nota.jpg" alt="Nota en el teléfono"><figcaption>Nota con botonera e historial.</figcaption></figure>
+  <figure><img src="img/72-tel-resultados.jpg" alt="Resultados en el teléfono"><figcaption>Resultados en una columna.</figcaption></figure>
+</div>
+<ul>
+  <li>Los botones de abajo (Guardar, Finalizar) quedan siempre visibles al desplazarte.</li>
+  <li>En resultados, cada prueba ocupa su tarjeta con Unidad y Referencia debajo del resultado.</li>
+  <li>💬 WhatsApp desde el teléfono adjunta el PDF directamente.</li>
+</ul>
+
+<!-- ═══════════════════ 12. MEJORA CONTINUA ═══════════════════ -->
+<h1 id="s12"><span class="num">12</span>Mejora continua</h1>
+<p class="entrada">Pequeñas rutinas que mantienen los datos limpios y permiten mejorar la atención mes a mes.</p>
+<h2>Cada día</h2>
+<ul class="checklist">
+  <li>Marcar «Acudió» a cada paciente atendido y cancelar las citas que no se harán.</li>
+  <li>Finalizar todas las notas; que no quede ningún borrador del día.</li>
+  <li>Revisar en Órdenes médicas el filtro <strong>Pendientes</strong>: lo solicitado sin resultado.</li>
+  <li>Entregar o enviar por WhatsApp los resultados completados.</li>
+</ul>
+<h2>Cada semana</h2>
+<ul class="checklist">
+  <li>Revisar órdenes «En proceso» con más de 3 días: ¿falta algún resultado?</li>
+  <li>Revisar fichas sin sexo, fecha de nacimiento o teléfono y completarlas.</li>
+  <li>Revisar procedimientos con seguimiento pendiente.</li>
+</ul>
+<h2>Cada mes</h2>
+<ul class="checklist">
+  <li>Ajustar el listado de pruebas: quitar lo que no se hace y actualizar valores de referencia si cambió el reactivo.</li>
+  <li>Revisar en <span class="ruta">Estadísticas</span> pacientes nuevos, citas completadas y no asistidas.</li>
+  <li>Descargar un respaldo en <span class="ruta">Exportar</span> (incluye órdenes y listado de pruebas).</li>
+  <li>Anotar dudas o errores encontrados y reportarlos con <span class="boton">✦ Ayuda</span> (Lumi copia el detalle técnico).</li>
+</ul>
+<table class="compacta">
+  <thead><tr><th>Indicador</th><th>Dónde se ve</th><th>Meta sugerida</th></tr></thead>
+  <tbody>
+    <tr><td>Notas en borrador al cierre del día</td><td>Notas clínicas</td><td>0</td></tr>
+    <tr><td>Órdenes solicitadas con más de 3 días sin resultado</td><td>Órdenes médicas › Pendientes</td><td>0</td></tr>
+    <tr><td>Fichas sin sexo o fecha de nacimiento</td><td>Pacientes</td><td>0</td></tr>
+    <tr><td>Citas «No asistió» del mes</td><td>Citas · Estadísticas</td><td>Que baje mes a mes</td></tr>
+  </tbody>
+</table>
+
+<!-- ═══════════════════ 13. PROBLEMAS ═══════════════════ -->
+<h1 id="s13"><span class="num">13</span>Problemas frecuentes</h1>
+<table>
+  <thead><tr><th style="width:38%">Lo que pasa</th><th>Qué hacer</th></tr></thead>
+  <tbody>
+    <tr><td>No veo un módulo en el menú.</td><td>Tu usuario no tiene ese permiso. Pídeselo al administrador (Administración › Usuarios).</td></tr>
+    <tr><td>Un resultado fuera de rango no se marca.</td><td>Revisa que la ficha tenga sexo y fecha de nacimiento, y que la referencia tenga números.</td></tr>
+    <tr><td>La prueba que necesito no está en el listado.</td><td>Escríbela en «Otra que no está en el listado» › + Agregar, o pide que la agreguen al listado (7.8).</td></tr>
+    <tr><td>No aparecen horas al agendar.</td><td>El médico no tiene jornada ese día o ya está lleno. Elige otro día o revisa su horario en Agendas.</td></tr>
+    <tr><td>WhatsApp no adjunta el PDF en la computadora.</td><td>Es una limitación de WhatsApp Web: arrastra al chat el PDF que se descargó.</td></tr>
+    <tr><td>El informe sale sin logo.</td><td>Sube el logo en Configuración de la clínica.</td></tr>
+    <tr><td>Algo no se ve actualizado.</td><td>Recarga con Ctrl+F5 (en el teléfono, cierra y abre la página).</td></tr>
+  </tbody>
+</table>
+
+<!-- ═══════════════════ 14. RESUMEN ═══════════════════ -->
+<h1 id="s14"><span class="num">14</span>Resumen de una página</h1>
+<table class="compacta">
+  <thead><tr><th style="width:26%">Paso</th><th>Cómo</th></tr></thead>
+  <tbody>
+    <tr><td><strong>1 · Registrar</strong></td><td>Pacientes › + Nuevo Paciente. Busca la cédula primero; completa sexo, fecha de nacimiento y teléfono.</td></tr>
+    <tr><td><strong>2 · Expediente</strong></td><td>Ficha › Expediente: antecedentes, hábitos y signos de base › Guardar.</td></tr>
+    <tr><td><strong>3 · Agendar</strong></td><td>Citas › + Nueva Cita: paciente, médico, fecha, hora libre y motivo.</td></tr>
+    <tr><td><strong>4 · Atender</strong></td><td>✅ Acudió › Nota: lee el historial, escribe, registra signos › Finalizar nota.</td></tr>
+    <tr><td><strong>5 · Indicar</strong></td><td>En la nota: 💊 Receta · 🧪 Laboratorio · 🩻 Rayos X. Guardar e imprimir.</td></tr>
+    <tr><td><strong>6 · Resultados</strong></td><td>Órdenes médicas › ✍️ Resultados: llena la tabla, elige de las listas, Obs. si hace falta › Guardar.</td></tr>
+    <tr><td><strong>7 · Entregar</strong></td><td>🖨️ Resultados (informe con logo) o 💬 WhatsApp.</td></tr>
+    <tr><td><strong>8 · Seguimiento</strong></td><td>📈 Historial de resultados, exámenes digitalizados, procedimientos y atendidos por día.</td></tr>
+    <tr><td><strong>Al cerrar el día</strong></td><td>Sin borradores · citas marcadas · resultados entregados.</td></tr>
+  </tbody>
+</table>
+<blockquote class="sistema"><p><strong>¿Dudas?</strong>Pulsa <span class="boton">✦ Ayuda</span> arriba a la derecha en cualquier pantalla: Lumi explica el módulo en el que estás.</p></blockquote>

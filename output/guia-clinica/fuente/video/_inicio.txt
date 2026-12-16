@@ -1,0 +1,20 @@
+// Video con motion de los módulos clínicos: la app real (con datos de ejemplo)
+// dentro de un escenario animado, cuadro a cuadro, codificado con ffmpeg.
+// Uso: node video.cjs <raíz del repo> <salida.mp4>
+//   SOLO=paciente,consulta  → solo esos capítulos (para revisar)
+//   CUADROS=<carpeta>        → además guarda un cuadro de muestra cada 2 s
+// (Generado por construir-video.sh a partir de _inicio.txt, _motor.txt,
+//  _capitulos.txt y _fin.txt; edita esas partes, no este archivo.)
+const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const path = require('path');
+const fs = require('fs');
+const {spawn} = require('child_process');
+const {rutas, iniciarSesion} = require('../arranque.cjs');
+
+const raiz = process.argv[2], salida = process.argv[3];
+const aqui = __dirname;
+const FPS = 30;
+const SOLO = (process.env.SOLO || '').split(',').filter(Boolean);
+const CUADROS = process.env.CUADROS || '';
+const origen = 'http://lumea.test';
+

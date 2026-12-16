@@ -1,0 +1,177 @@
+// ── Animación: estado del escenario y transiciones calculadas en cada cuadro ──
+const S = { cursor:{x:600, y:360, o:0}, onda:{x:0, y:0, s:0.3, o:0}, foco:{x:0, y:0, w:0, h:0, o:0},
+  rotulo:{o:0, dy:14}, aviso:{o:0, dy:-12}, escena:{nombre:'intro', t:0, o:1, f0:0}, cam:{s:1, x:576, y:324} };
+const suave = p => p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+const salidaRapida = p => 1 - Math.pow(1 - p, 3);
+const lineal = p => p;
+let activos = [], nCuadro = 0, page, app, ff;
+
+function anim(obj, clave, hacia, segs, ease = suave) {
+  activos = activos.filter(a => !(a.obj === obj && a.clave === clave));
+  activos.push({obj, clave, desde:obj[clave], hacia, f0:nCuadro, dur:Math.max(1, Math.round(segs * FPS)), ease});
+}
+function avanzar() {
+  for(const a of activos) { const p = Math.min(1, (nCuadro - a.f0 + 1) / a.dur); a.obj[a.clave] = a.desde + (a.hacia - a.desde) * a.ease(p); }
+  activos = activos.filter(a => nCuadro - a.f0 + 1 < a.dur);
+  if(S.escena.nombre) S.escena.t = (nCuadro - S.escena.f0) / FPS;
+}
+// El resaltado sigue a su elemento en cada cuadro (si la página se desplaza o la
+// fila cambia de alto), salvo mientras viaja de un elemento a otro.
+let focoSel = null, focoMargen = 0;
+async function seguirFoco() {
+  if(!focoSel) return;
+  if(activos.some(a => a.obj === S.foco && a.clave !== 'o')) return;
+  if(S.foco.o < 0.01 && !activos.some(a => a.obj === S.foco)) { focoSel = null; return; }
+  try {
+    const r = await rect(focoSel);
+    Object.assign(S.foco, {x:r.x - focoMargen, y:r.y - focoMargen, w:r.w + 2 * focoMargen, h:r.h + 2 * focoMargen});
+  } catch(e) { focoSel = null; anim(S.foco, 'o', 0, 0.2); }
+}
+async function cuadro() {
+  avanzar();
+  await seguirFoco();
+  await page.evaluate(s => pintar(s), S);
+  const buf = await page.screenshot({type:'jpeg', quality:92});
+  if(CUADROS && nCuadro % (FPS * 2) === 0) fs.writeFileSync(path.join(CUADROS, `c${String(nCuadro).padStart(5, '0')}.jpg`), buf);
+  if(!ff.stdin.write(buf)) await new Promise(r => ff.stdin.once('drain', r));
+  nCuadro++;
+}
+async function esperar(segs, cada) {
+  const n = Math.round(segs * FPS);
+  for(let i = 0; i < n; i++) { if(cada) await cada(i / FPS); await cuadro(); }
+}
+
+// ── Acciones sobre la app ──
+const enApp = (codigo, arg) => app.evaluate(codigo, arg);
+// Rectángulo de un elemento (o la unión de varios) en coordenadas de la app.
+async function rect(sel) {
+  return app.evaluate(sels => {
+    let u = null;
+    for(const s of sels) {
+      const e = document.querySelector(s);
+      if(!e) continue;
+      const b = e.getBoundingClientRect();
+      u = u ? {l:Math.min(u.l, b.left), t:Math.min(u.t, b.top), r:Math.max(u.r, b.right), b:Math.max(u.b, b.bottom)} : {l:b.left, t:b.top, r:b.right, b:b.bottom};
+    }
+    if(!u) throw new Error('No existe: ' + sels.join(', '));
+    return {x:u.l, y:u.t, w:u.r - u.l, h:u.b - u.t};
+  }, Array.isArray(sel) ? sel : [sel]);
+}
+// Desplaza (suave) el contenedor que corresponda para que se vea el elemento.
+async function desplazar(sel, segs = 0.6, bloque = 'center') {
+  const info = await app.$eval(Array.isArray(sel) ? sel[0] : sel, (e, bloque) => {
+    let c = e.parentElement;
+    while(c && c !== document.body) { const st = getComputedStyle(c); if(/(auto|scroll)/.test(st.overflowY) && c.scrollHeight > c.clientHeight + 2) break; c = c.parentElement; }
+    const doc = !c || c === document.body;
+    if(doc) c = document.scrollingElement;
+    const r = e.getBoundingClientRect(), cr = doc ? {top:70, height:innerHeight - 70} : c.getBoundingClientRect();
+    let destino = c.scrollTop + (r.top - cr.top) - (bloque === 'center' ? Math.max(10, (cr.height - r.height) / 2) : 16);
+    destino = Math.max(0, Math.min(c.scrollHeight - c.clientHeight, destino));
+    window.__desplazable = c;
+    return {desde:c.scrollTop, destino};
+  }, bloque);
+  if(Math.abs(info.destino - info.desde) < 4) return;
+  const n = Math.max(1, Math.round(segs * FPS));
+  for(let i = 1; i <= n; i++) {
+    await app.evaluate(v => { window.__desplazable.scrollTop = v; }, info.desde + (info.destino - info.desde) * suave(i / n));
+    await cuadro();
+  }
+}
+// Cámara: acerca la ventana. Si el elemento está en una ventana emergente, se
+// centra en ella a lo ancho para no cortar sus textos por los lados.
+let zoomDestino = 1;
+function centroCamara() {
+  const W = 1152, H = 676, k = S.cam.s;
+  let tx = W / 2 - k * S.cam.x, ty = H / 2 - k * (28 + S.cam.y);
+  tx = Math.min(0, Math.max(W - k * W, tx)); ty = Math.min(0, Math.max(H - k * H, ty));
+  return {x:(W / 2 - tx) / k, y:(H / 2 - ty) / k - 28};
+}
+async function camara(escala, sel = null, segs = 0.8) {
+  zoomDestino = escala;
+  if(sel) {
+    const r = await rect(sel);
+    const modal = await app.evaluate(s => { const m = document.querySelector(s)?.closest('.modal'); if(!m) return null; const b = m.getBoundingClientRect(); return b.left + b.width / 2; }, Array.isArray(sel) ? sel[0] : sel);
+    anim(S.cam, 'x', modal ?? r.x + r.w / 2, segs); anim(S.cam, 'y', r.y + r.h / 2, segs);
+  } else if(escala === 1) { anim(S.cam, 'x', 576, segs); anim(S.cam, 'y', 324, segs); }
+  anim(S.cam, 's', escala, segs);
+}
+async function mover(sel, segs = 0.65, fx = 0.5, fy = 0.5) {
+  const r = await rect(sel);
+  const x = r.x + r.w * fx, y = r.y + r.h * fy;
+  if(S.cursor.o < 1) anim(S.cursor, 'o', 1, 0.25);
+  anim(S.cursor, 'x', x, segs); anim(S.cursor, 'y', y, segs);
+  // Zona muerta: la cámara solo se mueve si el punto se acerca al borde de lo visible.
+  if(zoomDestino > 1.02) {
+    const c = centroCamara(), mx = 1152 / (2 * zoomDestino), my = 648 / (2 * zoomDestino);
+    if(Math.abs(x - c.x) > mx * 0.72) anim(S.cam, 'x', x, segs * 1.15);
+    if(Math.abs(y - c.y) > my * 0.6) anim(S.cam, 'y', y, segs * 1.15);
+  }
+  await esperar(segs);
+  return {x, y};
+}
+async function clic(sel, accion, opciones = {}) {
+  const p = await mover(sel, opciones.segs ?? 0.65, opciones.fx ?? 0.5, opciones.fy ?? 0.5);
+  await esperar(0.12);
+  Object.assign(S.onda, {x:p.x, y:p.y, s:0.3, o:0.95});
+  anim(S.onda, 's', 1.7, 0.45, salidaRapida); anim(S.onda, 'o', 0, 0.45, lineal);
+  await esperar(0.22);
+  if(accion) await accion();
+  await esperar(opciones.despues ?? 0.4);
+}
+async function escribir(sel, texto, cps = 16) {
+  await app.$eval(sel, e => { e.focus({preventScroll:true}); e.value = ''; e.dispatchEvent(new Event('input', {bubbles:true})); });
+  let hechos = 0, acumulado = 0;
+  while(hechos < texto.length) {
+    acumulado += cps / FPS;
+    const n = Math.min(texto.length, Math.floor(acumulado));
+    if(n > hechos) {
+      hechos = n;
+      await app.$eval(sel, (e, v) => {
+        e.value = v; e.dispatchEvent(new Event('input', {bubbles:true}));
+        try { e.setSelectionRange(v.length, v.length); } catch(_) {}
+        e.scrollLeft = e.scrollWidth;
+      }, texto.slice(0, n));
+    }
+    await cuadro();
+  }
+}
+async function elegir(sel, valor, despues) {
+  await clic(sel, () => app.$eval(sel, (e, v) => { e.value = v; e.dispatchEvent(new Event('change', {bubbles:true})); }, valor), {despues:0.1});
+  if(despues) await enApp(despues);
+  await esperar(0.3);
+}
+async function enfocar(sel, segs = 0.45, margen = 0) {
+  const r = await rect(sel);
+  const d = {x:r.x - margen, y:r.y - margen, w:r.w + 2 * margen, h:r.h + 2 * margen};
+  // Con zoom, la cámara se centra en lo resaltado y se aleja lo justo para que quepa.
+  if(zoomDestino > 1.02) {
+    const cabe = Math.min(1152 * 0.92 / d.w, 648 * 0.86 / d.h);
+    if(cabe < zoomDestino) { zoomDestino = Math.max(1, cabe); anim(S.cam, 's', zoomDestino, segs + 0.2); }
+    anim(S.cam, 'x', d.x + d.w / 2, segs + 0.2); anim(S.cam, 'y', d.y + d.h / 2, segs + 0.2);
+  }
+  if(S.foco.o < 0.05) { Object.assign(S.foco, d); anim(S.foco, 'o', 1, segs); }
+  else for(const k of ['x', 'y', 'w', 'h']) anim(S.foco, k, d[k], segs);
+  focoSel = sel; focoMargen = margen;
+}
+const soltarFoco = (segs = 0.3) => anim(S.foco, 'o', 0, segs);
+const ocultarCursor = (segs = 0.3) => anim(S.cursor, 'o', 0, segs);
+async function rotulo(num, cap, txt) {
+  if(S.rotulo.o > 0.05) { anim(S.rotulo, 'o', 0, 0.2); await esperar(0.2); }
+  await page.evaluate(([a, b, c]) => rotular(a, b, c), [num, cap, txt]);
+  S.rotulo.dy = 14; anim(S.rotulo, 'o', 1, 0.35); anim(S.rotulo, 'dy', 0, 0.4, salidaRapida);
+}
+async function aviso(txt, segs = 2.2, ambar = false) {
+  await page.evaluate(([t, a]) => avisar(t, a), [txt, ambar]);
+  S.aviso.dy = -12; anim(S.aviso, 'o', 1, 0.3); anim(S.aviso, 'dy', 0, 0.35, salidaRapida);
+  await esperar(segs);
+  anim(S.aviso, 'o', 0, 0.3);
+}
+async function escena(nombre, segs, salidaSegs = 0.5) {
+  Object.assign(S.escena, {nombre, f0:nCuadro, t:0});
+  if(S.escena.o < 0.99) anim(S.escena, 'o', 1, 0.5);
+  await esperar(segs);
+  if(salidaSegs) { anim(S.escena, 'o', 0, salidaSegs); await esperar(salidaSegs); S.escena.nombre = ''; }
+}
+const capitulo = n => page.evaluate(n => capitulos(n), n);
+const cerrarModales = () => enApp(() => document.querySelectorAll('.modal-overlay.open').forEach(m => { m.classList.remove('open'); m.style.zIndex = ''; }));
+
