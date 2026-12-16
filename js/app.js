@@ -407,7 +407,7 @@ const toN     = x => ({ paciente_id:x.pacienteId||null, mascota_id:x.mascotaId||
 const fromPlantillaNota = r => ({ id:r.id, nombre:r.nombre, tipo:r.tipo_nota||'evolucion', contenido:r.contenido_modelo||'', campos:Array.isArray(r.campos)?r.campos:[], archivoNombre:r.archivo_nombre||'', archivoUrl:r.archivo_url||null, activa:r.activa!==false, formato:/\.docx$/i.test(r.archivo_nombre||'')?'docx':'texto' });
 const fromInv = r => ({ id:r.id, nombre:r.nombre, sku:r.sku||'', categoria:r.categoria||'general', unidad:r.unidad||'unidad', stock:Number(r.stock_actual||0), stockMin:Number(r.stock_minimo||0), precio:r.precio_unitario!=null?Number(r.precio_unitario):null, costo:r.costo_unitario!=null?Number(r.costo_unitario):null, descripcion:r.descripcion||null, codigoMinsa:r.codigo_minsa||null, fechaVenc:r.fecha_vencimiento||null, alertaMeses:r.alerta_meses_antes!=null?Number(r.alerta_meses_antes):1 });
 const toInv   = x => ({ nombre:x.nombre, categoria:x.categoria||'general', unidad:x.unidad||'unidad', stock_actual:Number(x.stock||0), stock_minimo:Number(x.stockMin||0), precio_unitario:x.precio||null, descripcion:x.descripcion||null, clinica_id:currentClinicaId, codigo_minsa:x.codigoMinsa||null, fecha_vencimiento:x.fechaVenc||null, alerta_meses_antes:Number(x.alertaMeses||1) });
-const fromProv    = r => ({ id:r.id, nombre:r.nombre||'', identificacion:r.identificacion||'', contacto:r.contacto||'', telefono:r.telefono||'', email:r.email||'', direccion:r.direccion||'', notas:r.notas||'', activo:r.activo!==false });
+const fromProv    = r => ({ id:r.id, codigo:r.codigo||'', nombre:r.nombre||'', identificacion:r.identificacion||'', contacto:r.contacto||'', telefono:r.telefono||'', email:r.email||'', direccion:r.direccion||'', notas:r.notas||'', activo:r.activo!==false });
 const fromCompra  = r => ({ id:r.id, proveedorId:r.proveedor_id||null, fecha:r.fecha, numeroFactura:r.numero_factura||'', metodoPago:r.metodo_pago||'efectivo',
   total:Number(r.total||0), subtotal:r.subtotal!=null?Number(r.subtotal):Number(r.total||0), iva:Number(r.iva||0), ivaPct:Number(r.iva_pct||0),
   retencionIr2:r.retencion_ir_2==null ? null : Number(r.retencion_ir_2),
@@ -421,7 +421,7 @@ const fromCompra  = r => ({ id:r.id, proveedorId:r.proveedor_id||null, fecha:r.f
     subtotal:Number(i.subtotal||0), ivaPct:i.iva_pct==null ? null : Number(i.iva_pct), iva:i.iva==null ? null : Number(i.iva) })),
   pagos:(r.compra_pagos||[]).map(p => ({ id:p.id, fecha:p.fecha, monto:Number(p.monto||0), metodoPago:p.metodo_pago||'efectivo', referencia:p.referencia||'', finanzasId:p.finanzas_id||null, creadoPor:p.creado_por||'' }))
     .sort((a, b) => (a.fecha||'').localeCompare(b.fecha||'') || a.id - b.id) });
-const fromCliCom  = r => ({ id:r.id, nombre:r.nombre||'', identificacion:r.identificacion||'', contacto:r.contacto||'', telefono:r.telefono||'', email:r.email||'', direccion:r.direccion||'', diasCredito:r.dias_credito!=null?Number(r.dias_credito):30, notas:r.notas||'', activo:r.activo!==false });
+const fromCliCom  = r => ({ id:r.id, codigo:r.codigo||'', nombre:r.nombre||'', identificacion:r.identificacion||'', contacto:r.contacto||'', telefono:r.telefono||'', email:r.email||'', direccion:r.direccion||'', diasCredito:r.dias_credito!=null?Number(r.dias_credito):30, notas:r.notas||'', activo:r.activo!==false });
 const fromLote    = r => ({ id:r.id, invId:r.inventario_id, proveedorId:r.proveedor_id||null, compraId:r.compra_id||null, lote:r.lote||'', fecha:r.fecha_ingreso,
   inicial:Number(r.cantidad_inicial||0), disponible:Number(r.cantidad_disponible||0), costo:Number(r.costo_unitario||0) });
 const fromVenta   = r => ({ id:r.id, clienteId:r.cliente_id||null, numero:r.numero||'', fecha:r.fecha, subtotal:Number(r.subtotal||0), ivaPct:Number(r.iva_pct||0), iva:Number(r.iva||0),
@@ -13076,14 +13076,58 @@ function _elegirProductoBuscador(tipo, lineaId, prodId, enfocar = true) {
   if(cantidad) { cantidad.focus(); cantidad.select?.(); }
 }
 
+// ── Códigos de clientes y proveedores ──
+// Cada cliente (CLI-0001…) y proveedor (PRV-0001…) tiene un código único por
+// empresa. Lo asigna la base de datos (migracion_codigos_clientes_proveedores.sql)
+// al guardar sin código; también se puede escribir uno propio, que no se repite.
+let _codigosDisponibles = true;
+const _CODIGO_VALIDO = /^[A-Z0-9][A-Z0-9._\-\/]{0,19}$/;
+const _numCodigo = c => { const m = String(c || '').match(/(\d+)$/); return m ? Number(m[1]) : Infinity; };
+// Orden de las listas: activos primero, luego por código (CLI-0002 antes que CLI-0010).
+function _ordenPorCodigo(a, b) {
+  return (b.activo - a.activo) || (a.codigo && b.codigo ? (a.codigo.replace(/\d+$/, '').localeCompare(b.codigo.replace(/\d+$/, '')) || _numCodigo(a.codigo) - _numCodigo(b.codigo)) : 0)
+    || (!!b.codigo - !!a.codigo) || a.nombre.localeCompare(b.nombre, 'es');
+}
+const _chipCodigo = c => c ? `<span class="codigo-chip">${escAttr(c)}</span>` : '';
+const _conCodigo = x => x ? (x.codigo ? `${x.codigo} · ${x.nombre}` : x.nombre) : '';
+// Lee y valida el código escrito. null = no se toca (vacío: lo asigna el sistema
+// o se conserva el que tenía); false = inválido o repetido (ya avisó).
+function _codigoDelFormulario(idCampo, lista, idActual, nombreEntidad) {
+  const campo = document.getElementById(idCampo);
+  const codigo = (campo?.value || '').trim().toUpperCase();
+  if(!codigo) return null;
+  const actual = lista.find(x => x.id === idActual);
+  if(actual && actual.codigo === codigo) return null;
+  if(!_CODIGO_VALIDO.test(codigo)) { toast('El código solo admite letras, números, guion, punto o barra (máximo 20).','error'); campo?.focus(); return false; }
+  const otro = lista.find(x => x.id !== idActual && (x.codigo || '').toUpperCase() === codigo);
+  if(otro) { toast(`El código ${escAttr(codigo)} ya es de «${escAttr(otro.nombre)}». Los códigos no se repiten.`,'error'); campo?.focus(); return false; }
+  return codigo;
+}
+// Guarda (insert o update) y, si la columna codigo todavía no existe en la base,
+// reintenta sin ella y avisa que falta la migración.
+async function _guardarConCodigo(tabla, id, datos, codigo, extrasAlta) {
+  const fila = codigo ? { ...datos, codigo } : datos;
+  const enviar = f => id ? sb.from(tabla).update(f).eq('id', id).select().single()
+    : sb.from(tabla).insert({ ...f, ...extrasAlta }).select().single();
+  let r = await enviar(fila);
+  if(r.error && codigo && _faltaColumna(r.error, 'codigo')) {
+    _codigosDisponibles = false;
+    r = await enviar(datos);
+    if(!r.error) toast('Se guardó sin el código: falta ejecutar migracion_codigos_clientes_proveedores.sql en Supabase.','warning');
+  }
+  if(r.error && /duplicate key|unique/i.test(r.error.message || '') && /codigo/i.test(`${r.error.message} ${r.error.details || ''}`))
+    r.error = { ...r.error, message:`el código ${codigo || ''} ya está en uso. Los códigos no se repiten.` };
+  return r;
+}
+
 // ── Proveedores ──
 function renderProveedores() {
   const el = document.getElementById('tabla-proveedores');
   if(!el) return;
   document.getElementById('proveedores-aviso').innerHTML = _comprasDisponibles ? '' : _AVISO_MIGRACION_COMPRAS;
   const q = _lumiNormal(document.getElementById('prov-buscar')?.value || '');
-  const lista = C.prov.filter(p => !q || _lumiNormal(`${p.nombre} ${p.identificacion} ${p.contacto} ${p.telefono}`).includes(q))
-    .sort((a, b) => (b.activo - a.activo) || a.nombre.localeCompare(b.nombre, 'es'));
+  const lista = C.prov.filter(p => !q || _lumiNormal(`${p.codigo} ${p.nombre} ${p.identificacion} ${p.contacto} ${p.telefono}`).includes(q))
+    .sort(_ordenPorCodigo);
   if(!lista.length) {
     el.innerHTML = `<div class="empty-state"><div class="empty-icon">🚚</div><p>${C.prov.length ? 'Ningún proveedor coincide con la búsqueda' : 'Aún no hay proveedores.<br>Agrega el primero con <strong>+ Proveedor</strong>'}</p></div>`;
     return;
@@ -13096,7 +13140,7 @@ function renderProveedores() {
     const ultima = compras.map(c => c.fecha).sort().pop();
     return `<div class="prov-item${p.activo ? '' : ' prov-inactivo'}">
       <div class="prov-item-info">
-        <div class="prov-item-nombre">${escAttr(p.nombre)}${p.activo ? '' : ' <span class="tag tag-gray">Inactivo</span>'}</div>
+        <div class="prov-item-nombre">${_chipCodigo(p.codigo)}${escAttr(p.nombre)}${p.activo ? '' : ' <span class="tag tag-gray">Inactivo</span>'}</div>
         <div class="prov-item-sub">${[p.identificacion && 'RUC ' + p.identificacion, p.contacto, p.telefono].filter(Boolean).map(escAttr).join(' · ') || 'Sin datos de contacto'}</div>
         <div class="prov-item-sub">${compras.length} compra${compras.length === 1 ? '' : 's'} · ${fmtC(total)}${ultima ? ' · última ' + formatFecha(ultima) : ''}${debe ? ` · <span class="compra-vencido">le debes ${fmtC(debe)}</span>` : ''}</div>
       </div>
@@ -13116,7 +13160,7 @@ function abrirProveedor(id = null, desdeCompra = false) {
   _proveedorDesdeCompra = desdeCompra;
   const p = id ? C.prov.find(x => x.id === id) : null;
   document.getElementById('modal-proveedor-title').textContent = p ? '✏️ Editar proveedor' : '🚚 Nuevo proveedor';
-  for(const [campo, valor] of Object.entries({ nombre:p?.nombre, identificacion:p?.identificacion, contacto:p?.contacto, telefono:p?.telefono, email:p?.email, direccion:p?.direccion, notas:p?.notas }))
+  for(const [campo, valor] of Object.entries({ nombre:p?.nombre, codigo:p?.codigo, identificacion:p?.identificacion, contacto:p?.contacto, telefono:p?.telefono, email:p?.email, direccion:p?.direccion, notas:p?.notas }))
     document.getElementById('prov-' + campo).value = valor || '';
   openModalOverlay('modal-proveedor');
   setTimeout(() => document.getElementById('prov-nombre')?.focus(), 60);
@@ -13129,16 +13173,16 @@ async function guardarProveedor() {
   if(!datos.nombre) { toast('Escribe el nombre del proveedor','error'); return; }
   const repetido = C.prov.find(p => p.id !== editingProveedorId && _lumiNormal(p.nombre) === _lumiNormal(datos.nombre));
   if(repetido) { toast(`Ya existe un proveedor llamado «${escAttr(repetido.nombre)}»`,'error'); return; }
+  const codigo = _codigoDelFormulario('prov-codigo', C.prov, editingProveedorId, 'proveedor');
+  if(codigo === false) return;
   setLoading(true);
-  const r = editingProveedorId
-    ? await sb.from('proveedores').update(datos).eq('id', editingProveedorId).select().single()
-    : await sb.from('proveedores').insert({ ...datos, clinica_id:currentClinicaId, activo:true }).select().single();
+  const r = await _guardarConCodigo('proveedores', editingProveedorId, datos, codigo, { clinica_id:currentClinicaId, activo:true });
   setLoading(false);
   if(r.error) { toast('No se pudo guardar el proveedor: ' + r.error.message,'error'); return; }
   const nuevo = fromProv(r.data);
   C.prov = [...C.prov.filter(p => p.id !== nuevo.id), nuevo];
   closeModal('modal-proveedor');
-  toast(editingProveedorId ? 'Proveedor actualizado' : 'Proveedor agregado ✅');
+  toast(editingProveedorId ? 'Proveedor actualizado' : `Proveedor agregado${nuevo.codigo ? ' con el código ' + escAttr(nuevo.codigo) : ''} ✅`);
   if(_proveedorDesdeCompra) { _llenarProveedoresCompra(nuevo.id); }
   renderProveedores();
 }
@@ -13254,7 +13298,7 @@ function _llenarProveedoresCompra(elegido = null) {
   const actual = elegido != null ? String(elegido) : sel.value;
   sel.innerHTML = '<option value="">Elige el proveedor…</option>' + C.prov.filter(p => p.activo || String(p.id) === actual)
     .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
-    .map(p => `<option value="${p.id}"${String(p.id) === actual ? ' selected' : ''}>${escAttr(p.nombre)}</option>`).join('');
+    .map(p => `<option value="${p.id}"${String(p.id) === actual ? ' selected' : ''}>${escAttr(_conCodigo(p))}</option>`).join('');
 }
 
 function abrirNuevaCompra() {
@@ -14680,7 +14724,7 @@ function limpiarBusquedaVentas() {
 }
 function _llenarSelectClientes(sel, actual, primera) {
   sel.innerHTML = primera + [...C.cliCom].filter(c => c.activo || String(c.id) === actual).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
-    .map(c => `<option value="${c.id}"${String(c.id) === actual ? ' selected' : ''}>${escAttr(c.nombre)}</option>`).join('');
+    .map(c => `<option value="${c.id}"${String(c.id) === actual ? ' selected' : ''}>${escAttr(_conCodigo(c))}</option>`).join('');
 }
 function renderVentas() {
   const el = document.getElementById('tabla-ventas');
@@ -15873,8 +15917,8 @@ function renderClientesCom() {
   const el = document.getElementById('tabla-clientes-com');
   if(!el) return;
   const q = _lumiNormal(document.getElementById('cli-com-buscar')?.value || '');
-  const lista = C.cliCom.filter(c => !q || _lumiNormal(`${c.nombre} ${c.identificacion} ${c.contacto} ${c.telefono}`).includes(q))
-    .sort((a, b) => (b.activo - a.activo) || a.nombre.localeCompare(b.nombre, 'es'));
+  const lista = C.cliCom.filter(c => !q || _lumiNormal(`${c.codigo} ${c.nombre} ${c.identificacion} ${c.contacto} ${c.telefono}`).includes(q))
+    .sort(_ordenPorCodigo);
   if(!lista.length) {
     el.innerHTML = `<div class="empty-state"><div class="empty-icon">🏥</div><p>${C.cliCom.length ? 'Ningún cliente coincide con la búsqueda' : 'Aún no hay clientes.<br>Agrega el primero con <strong>+ Cliente</strong>'}</p></div>`;
     return;
@@ -15885,7 +15929,7 @@ function renderClientesCom() {
     const vencido = vs.filter(v => _estadoCobroVenta(v) === 'vencida').reduce((s, v) => s + _saldoVenta(v), 0);
     return `<div class="prov-item${c.activo ? '' : ' prov-inactivo'}">
       <div class="prov-item-info">
-        <div class="prov-item-nombre">${escAttr(c.nombre)}${c.activo ? '' : ' <span class="tag tag-gray">Inactivo</span>'}</div>
+        <div class="prov-item-nombre">${_chipCodigo(c.codigo)}${escAttr(c.nombre)}${c.activo ? '' : ' <span class="tag tag-gray">Inactivo</span>'}</div>
         <div class="prov-item-sub">${[c.identificacion && 'RUC ' + c.identificacion, c.contacto, c.telefono].filter(Boolean).map(escAttr).join(' · ') || 'Sin datos de contacto'} · ${c.diasCredito} días de crédito</div>
         <div class="prov-item-sub">${vs.length} venta${vs.length === 1 ? '' : 's'} · ${fmtC(total)}${debe ? ` · <span class="compra-vencido">debe ${fmtC(debe)}${vencido ? ` (${fmtC(vencido)} vencido)` : ''}</span>` : ''}</div>
       </div>
@@ -15905,7 +15949,7 @@ function abrirClienteCom(id = null, desdeVenta = false) {
   _clienteDesdeVenta = desdeVenta;
   const c = id ? C.cliCom.find(x => x.id === id) : null;
   document.getElementById('modal-cliente-com-title').textContent = c ? '✏️ Editar cliente' : '🏥 Nuevo cliente';
-  for(const [campo, valor] of Object.entries({ nombre:c?.nombre, identificacion:c?.identificacion, contacto:c?.contacto, telefono:c?.telefono, email:c?.email, direccion:c?.direccion, notas:c?.notas }))
+  for(const [campo, valor] of Object.entries({ nombre:c?.nombre, codigo:c?.codigo, identificacion:c?.identificacion, contacto:c?.contacto, telefono:c?.telefono, email:c?.email, direccion:c?.direccion, notas:c?.notas }))
     document.getElementById('cli-com-' + campo).value = valor || '';
   document.getElementById('cli-com-dias').value = c ? c.diasCredito : 30;
   openModalOverlay('modal-cliente-com');
@@ -15920,16 +15964,16 @@ async function guardarClienteCom() {
   if(!datos.nombre) { toast('Escribe el nombre del cliente','error'); return; }
   const repetido = C.cliCom.find(c => c.id !== editingClienteComId && _lumiNormal(c.nombre) === _lumiNormal(datos.nombre));
   if(repetido) { toast(`Ya existe un cliente llamado «${escAttr(repetido.nombre)}»`,'error'); return; }
+  const codigo = _codigoDelFormulario('cli-com-codigo', C.cliCom, editingClienteComId, 'cliente');
+  if(codigo === false) return;
   setLoading(true);
-  const r = editingClienteComId
-    ? await sb.from('clientes_comerciales').update(datos).eq('id', editingClienteComId).select().single()
-    : await sb.from('clientes_comerciales').insert({ ...datos, clinica_id:currentClinicaId, activo:true }).select().single();
+  const r = await _guardarConCodigo('clientes_comerciales', editingClienteComId, datos, codigo, { clinica_id:currentClinicaId, activo:true });
   setLoading(false);
   if(r.error) { toast('No se pudo guardar el cliente: ' + r.error.message,'error'); return; }
   const nuevo = fromCliCom(r.data);
   C.cliCom = [...C.cliCom.filter(c => c.id !== nuevo.id), nuevo];
   closeModal('modal-cliente-com');
-  toast(editingClienteComId ? 'Cliente actualizado' : 'Cliente agregado ✅');
+  toast(editingClienteComId ? 'Cliente actualizado' : `Cliente agregado${nuevo.codigo ? ' con el código ' + escAttr(nuevo.codigo) : ''} ✅`);
   if(_clienteDesdeVenta) {
     _llenarSelectClientes(document.getElementById('venta-cliente'), String(nuevo.id), '<option value="">Venta de mostrador (sin cliente)</option>');
     _ajustarCondicionVenta(true);
@@ -16234,7 +16278,7 @@ function imprimirEstadoCuenta(clienteId) {
   const vendido = _r2(vs.reduce((s, v) => s + v.total, 0)), aplicado = _r2(movs.reduce((s, m) => s + m.abono, 0));
   const debe = _r2(vs.reduce((s, v) => s + _saldoVenta(v), 0));
   const vencido = _r2(vs.filter(v => _estadoCobroVenta(v) === 'vencida').reduce((s, v) => s + _saldoVenta(v), 0));
-  const body = `${_pdfEncabezado('Estado de cuenta', `${escAttr(c.nombre)}${c.identificacion ? ' · RUC ' + escAttr(c.identificacion) : ''} · al ${formatFecha(hoy())}`)}
+  const body = `${_pdfEncabezado('Estado de cuenta', `${c.codigo ? escAttr(c.codigo) + ' · ' : ''}${escAttr(c.nombre)}${c.identificacion ? ' · RUC ' + escAttr(c.identificacion) : ''} · al ${formatFecha(hoy())}`)}
     <div class="kpi-grid">
       <div class="kpi blue"><div class="kpi-val">${fmtC(vendido)}</div><div class="kpi-lbl">Total facturado</div></div>
       <div class="kpi green"><div class="kpi-val">${fmtC(aplicado)}</div><div class="kpi-lbl">Cobros y retenciones</div></div>
@@ -16319,7 +16363,7 @@ function imprimirVenta(id) {
   const columnas = desglose ? 5 : 4;
   const body = `${_pdfEncabezado(`Comprobante de venta ${escAttr(v.numero)}`, v.estado === 'anulada' ? '<span style="color:#B91C1C">ANULADA</span>' : (v.condicion === 'credito' ? 'Al crédito' : 'De contado'))}
     <table style="margin-bottom:14px"><tbody>
-      <tr><td style="font-weight:700;width:150px">Cliente</td><td>${escAttr(_nombreCliente(v.clienteId))}${c?.identificacion ? ' · RUC ' + escAttr(c.identificacion) : ''}</td></tr>
+      <tr><td style="font-weight:700;width:150px">Cliente</td><td>${c?.codigo ? escAttr(c.codigo) + ' · ' : ''}${escAttr(_nombreCliente(v.clienteId))}${c?.identificacion ? ' · RUC ' + escAttr(c.identificacion) : ''}</td></tr>
       ${c?.direccion ? `<tr><td style="font-weight:700">Dirección</td><td>${escAttr(c.direccion)}</td></tr>` : ''}
       <tr><td style="font-weight:700">Fecha</td><td>${formatFecha(v.fecha)}</td></tr>
       ${v.condicion === 'credito' ? `<tr><td style="font-weight:700">Vence</td><td>${v.vencimiento ? formatFecha(v.vencimiento) : '—'}</td></tr>` : ''}

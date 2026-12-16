@@ -20,7 +20,7 @@
 <!-- Lectura local de machotes. El archivo se procesa en el navegador antes de
      guardarlo; Mammoth extrae DOCX y PDF.js se carga al elegir un PDF. -->
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js" defer></script>
-<link rel="stylesheet" href="css/styles.css?v=20261215whatsapp">
+<link rel="stylesheet" href="css/styles.css?v=20261216codigos">
 <link rel="stylesheet" href="css/calendario.css?v=20261211">
 </head>
 <body>
@@ -1374,6 +1374,7 @@
     <h2 id="modal-proveedor-title">🚚 Nuevo proveedor</h2>
     <div class="form-grid">
       <div class="form-group full"><label>Nombre o razón social *</label><input type="text" id="prov-nombre" placeholder="Distribuidora Ejemplo, S.A." autocomplete="off"></div>
+      <div class="form-group"><label>Código</label><input type="text" id="prov-codigo" placeholder="Se genera solo: PRV-0001" maxlength="20" autocomplete="off" style="text-transform:uppercase"><small class="campo-ayuda">Único por proveedor. Déjalo vacío para que el sistema lo asigne.</small></div>
       <div class="form-group"><label>RUC o cédula</label><input type="text" id="prov-identificacion" placeholder="J0310000000000"></div>
       <div class="form-group"><label>Persona de contacto</label><input type="text" id="prov-contacto" placeholder="Nombre del vendedor"></div>
       <div class="form-group"><label>Teléfono</label><input type="tel" id="prov-telefono" placeholder="+505 0000 0000"></div>
@@ -1498,6 +1499,7 @@
     <h2 id="modal-cliente-com-title">🏥 Nuevo cliente</h2>
     <div class="form-grid">
       <div class="form-group full"><label>Nombre o razón social *</label><input type="text" id="cli-com-nombre" placeholder="Clínica, farmacia u hospital" autocomplete="off"></div>
+      <div class="form-group"><label>Código de cliente</label><input type="text" id="cli-com-codigo" placeholder="Se genera solo: CLI-0001" maxlength="20" autocomplete="off" style="text-transform:uppercase"><small class="campo-ayuda">Único por cliente. Déjalo vacío para que el sistema lo asigne.</small></div>
       <div class="form-group"><label>RUC o cédula</label><input type="text" id="cli-com-identificacion" placeholder="J0310000000000"></div>
       <div class="form-group"><label>Días de crédito</label><input type="number" id="cli-com-dias" min="0" step="1" value="30"></div>
       <div class="form-group"><label>Persona de contacto</label><input type="text" id="cli-com-contacto" placeholder="Quien compra"></div>
@@ -3481,7 +3483,7 @@
   </section>
 </div>
 <script src="js/calendario.js?v=20261211" defer></script>
-<script src="js/app.js?v=20261215expediente" defer></script>
+<script src="js/app.js?v=20261216codigos" defer></script>
 <script src="js/camara-paciente.js?v=20261214" defer></script>
 <script src="js/laboratorio.js?v=20261211" defer></script>
 <script src="js/reportes-zip.js?v=20261207retencionescobros" defer></script>

@@ -3097,3 +3097,7 @@ body.dark .om-hist td.om-flag-alto{color:#FCA5A5}body.dark .om-hist td.om-flag-b
   .om-cat-fila{padding:9px 8px}
   .om-cat-lista,.om-picker-lista{max-height:none;overflow:visible}
 }
+
+/* ════ Códigos de clientes y proveedores (CLI-0001, PRV-0001) ════ */
+.codigo-chip{display:inline-block;margin-right:8px;padding:1px 8px;border-radius:7px;background:var(--primary-light);color:var(--primary);font-family:'JetBrains Mono',ui-monospace,Consolas,monospace;font-size:11.5px;font-weight:700;letter-spacing:.02em;vertical-align:1px;white-space:nowrap}
+body.dark .codigo-chip{background:rgba(37,99,235,.22);color:#93C5FD}

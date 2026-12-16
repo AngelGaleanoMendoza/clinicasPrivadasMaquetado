@@ -170,7 +170,14 @@ WITH requisitos(orden, migracion, clase, objeto) AS (VALUES
   (22, 'ordenes_medicas',            'tabla',       'ordenes_medicas'),
   (22, 'ordenes_medicas',            'politica',    'catalogo_examenes_clinica'),
   (22, 'ordenes_medicas',            'politica',    'ordenes_medicas_clinica'),
-  (22, 'ordenes_medicas',            'indice',      'idx_ordenes_medicas_clinica')
+  (22, 'ordenes_medicas',            'indice',      'idx_ordenes_medicas_clinica'),
+
+  (23, 'codigos_clientes_proveedores', 'columna',   'clientes_comerciales.codigo'),
+  (23, 'codigos_clientes_proveedores', 'columna',   'proveedores.codigo'),
+  (23, 'codigos_clientes_proveedores', 'indice',    'clientes_comerciales_codigo_unico'),
+  (23, 'codigos_clientes_proveedores', 'indice',    'proveedores_codigo_unico'),
+  (23, 'codigos_clientes_proveedores', 'disparador','codigo_cliente_comercial'),
+  (23, 'codigos_clientes_proveedores', 'disparador','codigo_proveedor')
 
 ),
 
