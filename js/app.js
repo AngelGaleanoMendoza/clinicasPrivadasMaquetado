@@ -21580,6 +21580,38 @@ function imprimirReporteInventario() {
 // costo por unidad (promedio actual) y, en empresa privada, el costo y la venta
 // sin IVA de lo vendido en el mes según las facturas.
 const _CATEGORIAS_INV_TXT = { medicamento:'Medicamentos', material:'Material', insumo:'Insumos', equipo:'Equipo', papeleria:'Papelería', general:'General' };
+// Una venta o compra anulada no es ni salida ni entrada para el control: cada
+// «Anulación de venta N» (o «Corrección de venta N») se empareja con la salida
+// de esa venta, y cada «Anulación de compra…» (o «Corrección de compra…») con
+// la entrada de esa compra, y los dos se dejan fuera. Así no cuenta la salida
+// en el mes de la venta y la devolución en el mes en que se anuló. Devuelve los
+// ids a excluir; una anulación sin su original queda visible.
+function _anulacionesEmparejadas(movs) {
+  const fuera = new Set();
+  const orden = [...movs].sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
+  const igual = (a, b) => Math.abs(a - b) < 0.0005;
+  for(const m of orden) {
+    const motivo = String(m.motivo || '');
+    let esOriginal = null;
+    const venta = motivo.match(/^(?:Anulación|Corrección) de venta (.+)$/);
+    if(venta && m.tipo === 'entrada') esOriginal = x => x.tipo === 'salida' && String(x.motivo || '').startsWith(`Venta ${venta[1]} ·`);
+    const compra = motivo.match(/^Anulación de compra a (.+)$/);
+    if(compra && m.tipo === 'salida') esOriginal = x => x.tipo === 'entrada' && x.motivo === `Compra a ${compra[1]}`;
+    const correccion = motivo.match(/^Corrección de compra(?: · Fact\. (.+))?$/);
+    if(correccion && m.tipo === 'salida') esOriginal = x => x.tipo === 'entrada' && /^Compra a /.test(x.motivo || '')
+      && (correccion[1] ? String(x.motivo).endsWith(` · Fact. ${correccion[1]}`) : !/ · Fact\. /.test(x.motivo));
+    if(!esOriginal) continue;
+    const candidatos = orden.filter(x => !fuera.has(x.id) && x.invId === m.invId && (x.id ?? 0) < (m.id ?? 0) && esOriginal(x));
+    if(!candidatos.length) continue;
+    // La más reciente de igual cantidad; si la compra entró en varias líneas, todas las que suman lo anulado.
+    const exacta = [...candidatos].reverse().find(x => igual(x.cantidad, m.cantidad));
+    const grupo = exacta ? [exacta] : (igual(candidatos.reduce((s, x) => s + x.cantidad, 0), m.cantidad) ? candidatos : []);
+    if(!grupo.length) continue;
+    fuera.add(m.id);
+    grupo.forEach(x => fuera.add(x.id));
+  }
+  return fuera;
+}
 function _datosControlInventario(mes) {
   const [y, m] = mes.split('-').map(Number);
   const desde = mes + '-01', hasta = fechaLocal(new Date(y, m, 0));
@@ -21592,8 +21624,11 @@ function _datosControlInventario(mes) {
       x.costo += _costoLineaInventario(i.cantidad, i.costo); x.venta += i.subtotal;
       vendido.set(i.invId, x);
     }));
+  // Solo lo vendido y lo comprado: las anulaciones y lo que anularon no cuentan.
+  const anuladas = _anulacionesEmparejadas(C.mov);
+  const vigentes = C.mov.filter(x => !anuladas.has(x.id));
   const movs = new Map();
-  C.mov.forEach(x => { if(x.fecha >= desde) (movs.get(x.invId) || movs.set(x.invId, []).get(x.invId)).push(x); });
+  vigentes.forEach(x => { if(x.fecha >= desde) (movs.get(x.invId) || movs.set(x.invId, []).get(x.invId)).push(x); });
   const filas = C.inv.map(p => {
     const lista = movs.get(p.id) || [];
     const suma = (f, tipo) => _r4(lista.filter(x => x.tipo === tipo && f(x.fecha)).reduce((s, x) => s + x.cantidad, 0));
@@ -21613,12 +21648,13 @@ function _datosControlInventario(mes) {
   // posterior al mes (aunque el producto ya estuviera en bodega) o una venta
   // descontada dos veces lo dejan en negativo. Se explica con sus movimientos.
   const fechaCorta = f => f ? f.split('-').reverse().join('/') : '';
-  const revisar = filas.filter(f => f.saldo < 0 || f.anterior < 0).map(f => {
+  const revisar = filas.map(f => {
+    const negativo = f.saldo < 0 || f.anterior < 0;
     const p = C.inv.find(x => x.nombre === f.nombre && (x.sku || x.codigoMinsa || '') === f.codigo);
     const lista = p ? (movs.get(p.id) || []) : [];
     const causas = [], acciones = [];
     const posteriores = lista.filter(x => x.tipo === 'entrada' && x.fecha > hasta).sort((a, b) => a.fecha.localeCompare(b.fecha) || a.id - b.id);
-    if(posteriores.length) {
+    if(negativo && posteriores.length) {
       const total = _r4(posteriores.reduce((s, x) => s + x.cantidad, 0));
       causas.push(`Tiene ${_cantTexto(total)} en entradas con fecha posterior al mes: ${posteriores.slice(0, 3).map(x => `${_cantTexto(x.cantidad)} el ${fechaCorta(x.fecha)}${x.motivo ? ' (' + x.motivo + ')' : ''}`).join('; ')}${posteriores.length > 3 ? '…' : ''}. El control del mes no las cuenta porque, según su fecha, todavía no habían entrado.`);
       acciones.push('Si esas unidades ya estaban en bodega durante el mes, corrige la fecha de esa compra o carga (Inventario › Compras o Cargas) a su fecha real.');
@@ -21631,25 +21667,30 @@ function _datosControlInventario(mes) {
       causas.push(`La misma venta descontó el producto más de una vez: ${repetidas.slice(0, 3).map(r => `${r.motivo.replace(/ ·.*$/, '')} el ${fechaCorta(r.fecha)}, ${r.n} veces ${_cantTexto(r.cantidad)}`).join('; ')}${repetidas.length > 3 ? '…' : ''}.`);
       acciones.push('Revisa el Kardex del producto: si la factura vendió una sola vez, la salida que sobra se debe quitar.');
     }
+    if(!negativo && !repetidas.length) return null;
     if(!causas.length) {
       causas.push('Se vendió más de lo que había: no hay entradas suficientes registradas antes de esas ventas.');
       acciones.push('Registra la compra o la carga inicial que falta con su fecha real, anterior a la venta.');
     }
-    return { codigo:f.codigo, nombre:f.nombre, saldo:f.saldo, causa:causas.join(' '), accion:acciones.join(' ') };
-  });
+    return { codigo:f.codigo, nombre:f.nombre, saldo:f.saldo, negativo, causa:causas.join(' '), accion:acciones.join(' ') };
+  }).filter(Boolean);
+  const negativos = revisar.filter(x => x.negativo).length;
   const nombres = new Map(C.inv.map(p => [p.id, p]));
-  const movimientos = C.mov.filter(x => x.fecha >= desde && x.fecha <= hasta)
+  const movimientos = vigentes.filter(x => x.fecha >= desde && x.fecha <= hasta)
     .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.id - b.id)
     .map(x => ({ fecha:x.fecha, codigo:nombres.get(x.invId)?.sku || '', producto:nombres.get(x.invId)?.nombre || 'Producto eliminado',
       tipo:x.tipo === 'entrada' ? 'Entrada' : 'Salida', cantidad:x.cantidad, motivo:x.motivo || '' }));
   const etiqueta = new Date(y, m - 1, 1).toLocaleDateString('es-NI', { month:'long', year:'numeric' }).replace(' de ', ' - ');
   const notas = [
     'Saldo anterior y saldo del mes se calculan con los movimientos registrados en el sistema.',
+    'Solo cuentan las ventas y compras vigentes: una venta o compra anulada no aparece como salida ni como entrada, ni tampoco su anulación.',
     'Costo x unidad: costo promedio actual de cada producto. Las celdas vacías son costos pendientes de valorar.',
     empresa ? 'Costo de venta y venta (sin IVA): según las ventas del mes, con el costo del lote del que salió cada unidad.'
       : 'Costo de venta: salidas del mes por el costo promedio. Los establecimientos de salud no registran ventas aquí.'
   ];
-  if(revisar.length) notas.push(`${revisar.length} producto${revisar.length === 1 ? ' cierra' : 's cierran'} el mes en negativo: la hoja «Revisar saldos» dice por qué y qué corregir.`);
+  if(revisar.length) notas.push(negativos
+    ? `${negativos} producto${negativos === 1 ? ' cierra' : 's cierran'} el mes en negativo: la hoja «Revisar saldos» dice por qué y qué corregir.`
+    : 'Hay ventas descontadas más de una vez: la hoja «Revisar saldos» dice cuáles.');
   return { mes:etiqueta.charAt(0).toUpperCase() + etiqueta.slice(1), filas, movimientos, notas, revisar };
 }
 const _cantTexto = n => `${Number(n).toLocaleString('es-NI', { maximumFractionDigits:3 })} ${Math.abs(n) === 1 ? 'unidad' : 'unidades'}`;
@@ -21673,8 +21714,9 @@ async function exportarControlInventarioExcel() {
     });
     _descargarArchivo(new Blob([archivo], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
       `Control de inventario - ${empresa.replace(/[\\/:*?"<>|]/g, '-')} - ${mes}.xlsx`);
+    const negativos = datos.revisar.filter(x => x.negativo).length;
     toast(datos.revisar.length
-      ? `Control de inventario de ${escAttr(datos.mes.toLowerCase())} descargado. ${datos.revisar.length} producto${datos.revisar.length === 1 ? ' cierra' : 's cierran'} en negativo: la hoja «Revisar saldos» dice por qué.`
+      ? `Control de inventario de ${escAttr(datos.mes.toLowerCase())} descargado. ${negativos ? `${negativos} producto${negativos === 1 ? ' cierra' : 's cierran'} en negativo` : 'Hay ventas descontadas más de una vez'}: la hoja «Revisar saldos» dice por qué.`
       : `Control de inventario de ${escAttr(datos.mes.toLowerCase())} descargado en Excel ✅`, datos.revisar.length ? 'warning' : 'success');
   } catch(e) {
     toast(escAttr(e.message || 'No se pudo generar el Excel.'),'error');
