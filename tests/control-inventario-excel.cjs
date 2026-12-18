@@ -23,6 +23,7 @@ vm.runInContext([
   'const _r2 = n => Math.round((Number(n) || 0) * 100) / 100;',
   'const _r4 = n => Math.round((Number(n) || 0) * 10000) / 10000;',
   lineaConst('_CATEGORIAS_INV_TXT'),
+  lineaConst('_cantTexto'),
   ...['fechaLocal', '_costoLineaInventario', '_datosControlInventario'].map(extraer)
 ].join('\n'), ctx);
 
@@ -90,6 +91,37 @@ assert.equal(v('A14'), 'Total general');
 assert.deepEqual([v('H14'), v('I14'), v('J14')], [2800, 5600, 2800]);
 assert.equal(hoja.H14.f, 'ROUND(SUM(H8:H12),2)', 'Desde la primera fila de datos; las filas de categoría están vacías en esa columna');
 assert.equal(libro.Sheets['Movimientos del mes'].A2.t, 'n', 'Las fechas van como fecha de Excel');
+
+// Saldos negativos: la hoja «Revisar saldos» explica la causa con los movimientos.
+// Camilla: se vendieron 15 en noviembre y su entrada quedó con fecha de diciembre.
+// Balanza: la misma venta descontó 3 veces la unidad que se facturó.
+ctx.currentClinica.tipo = 'empresa_medica';
+ctx.C.inv.push({ id:4, nombre:'Camilla reclinable', sku:'', categoria:'equipo', unidad:'unidad', stock:0, costo:10100 },
+  { id:5, nombre:'Balanza', sku:'EQ-1', categoria:'equipo', unidad:'unidad', stock:0, costo:21682 });
+ctx.C.mov.push({ id:10, invId:4, tipo:'salida', cantidad:10, fecha:'2026-11-10', motivo:'Venta 4858 · MINSA' },
+  { id:11, invId:4, tipo:'salida', cantidad:5, fecha:'2026-11-17', motivo:'Venta 4881 · MINSA' },
+  { id:12, invId:4, tipo:'entrada', cantidad:15, fecha:'2026-12-05', motivo:'Compra a Proveedor B · Fact. 77' },
+  { id:13, invId:5, tipo:'entrada', cantidad:1, fecha:'2026-11-03', motivo:'Compra a Proveedor C' },
+  ...[20, 21, 22].map(id => ({ id, invId:5, tipo:'salida', cantidad:1, fecha:'2026-11-04', motivo:'Venta 4840 · Hospital' })),
+  { id:23, invId:5, tipo:'entrada', cantidad:1, fecha:'2026-12-01', motivo:'Anulación de venta 4840' });
+const datos2 = JSON.parse(JSON.stringify(ctx._datosControlInventario('2026-11')));
+const camilla = datos2.filas.find(f => f.nombre === 'Camilla reclinable');
+assert.deepEqual([camilla.anterior, camilla.entrada, camilla.salida, camilla.saldo], [0, 0, 15, -15], 'Como en el Excel de Medicsa: la entrada de diciembre no cuenta en noviembre');
+const rc = datos2.revisar.find(x => x.nombre === 'Camilla reclinable');
+assert.match(rc.causa, /15 unidades en entradas con fecha posterior al mes: 15 unidades el 05\/12\/2026 \(Compra a Proveedor B · Fact\. 77\)/);
+assert.match(rc.accion, /corrige la fecha de esa compra o carga/);
+const rb = datos2.revisar.find(x => x.nombre === 'Balanza');
+assert.match(rb.causa, /Venta 4840 el 04\/11\/2026, 3 veces 1 unidad/);
+assert.match(rb.causa, /fecha posterior al mes: 1 unidad el 01\/12\/2026/);
+assert.equal(datos2.revisar.length, 2, 'Solo los productos en negativo');
+assert.ok(datos2.notas.some(n => /2 productos cierran el mes en negativo/.test(n)));
+worker.onmessage({ data:{ ...datos2, empresa:'Distribuidora Demo', generado:'18/12/2026 13:34' } });
+assert(!salida.error, salida.error);
+const libro2 = XLSX.read(salida.archivo, { type:'array' });
+assert.deepEqual(libro2.SheetNames, ['Maestro de inventario', 'Movimientos del mes', 'Revisar saldos']);
+const rev = libro2.Sheets['Revisar saldos'];
+assert.deepEqual(['A4', 'B4', 'C4', 'D4', 'E4'].map(r => rev[r]?.v), ['CÓDIGO', 'PRODUCTO', 'SALDO DEL MES', 'POR QUÉ', 'QUÉ HACER']);
+assert.deepEqual([rev.B5.v, rev.C5.v], ['Balanza', -1]);
 
 // Botón en Inventario → Reportes, con su mes.
 assert.match(html, /id="ctrl-inv-mes"/);

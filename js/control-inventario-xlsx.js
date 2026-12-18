@@ -101,12 +101,30 @@ function movimientos({ movimientos: lista }) {
   return ws;
 }
 
+// Productos que cierran el mes en negativo (o con algo raro), con la causa que
+// muestran sus propios movimientos: entradas con fecha posterior al mes, la
+// misma venta descontada más de una vez o ventas sin existencia registrada.
+function revisar({ revisar: lista, mes }) {
+  const util = XLSX.utils;
+  const filas = [['Revisar saldos · ' + (mes || '')], ['Productos que cierran el mes en negativo y por qué, según sus movimientos en el sistema.'], [],
+    ['CÓDIGO', 'PRODUCTO', 'SALDO DEL MES', 'POR QUÉ', 'QUÉ HACER']];
+  (lista || []).forEach(x => filas.push([x.codigo || '', x.nombre, x.saldo, x.causa, x.accion]));
+  if(!(lista || []).length) filas.push(['', 'Ningún producto cierra el mes en negativo.', '', '', '']);
+  const ws = util.aoa_to_sheet(filas);
+  (lista || []).forEach((x, i) => { const c = util.encode_cell({ r:i + 4, c:2 }); if(ws[c] && typeof x.saldo === 'number') ws[c].z = FORMATOS.cantidad; });
+  ws['!cols'] = [{ wch:16 }, { wch:44 }, { wch:12 }, { wch:80 }, { wch:60 }];
+  ws['!merges'] = [{ s:{ r:0, c:0 }, e:{ r:0, c:4 } }, { s:{ r:1, c:0 }, e:{ r:1, c:4 } }];
+  if((lista || []).length) ws['!autofilter'] = { ref:util.encode_range({ s:{ r:3, c:0 }, e:{ r:3 + lista.length, c:4 } }) };
+  return ws;
+}
+
 self.onmessage = ({ data }) => {
   try {
     const libro = XLSX.utils.book_new();
     libro.Props = { Title:'Control de inventario · ' + data.empresa + ' · ' + data.mes, Author:data.empresa };
     XLSX.utils.book_append_sheet(libro, maestro(data), 'Maestro de inventario');
     XLSX.utils.book_append_sheet(libro, movimientos(data), 'Movimientos del mes');
+    if(data.revisar?.length) XLSX.utils.book_append_sheet(libro, revisar(data), 'Revisar saldos');
     const archivo = XLSX.write(libro, { bookType:'xlsx', type:'array', compression:true });
     self.postMessage({ archivo }, [archivo]);
   } catch(error) {
