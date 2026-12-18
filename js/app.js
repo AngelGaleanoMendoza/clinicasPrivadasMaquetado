@@ -21704,6 +21704,9 @@ async function exportarControlInventarioExcel() {
   const mes = campo?.value || hoy().slice(0, 7);
   if(!/^\d{4}-\d{2}$/.test(mes)) { toast('Elige el mes del control de inventario.','error'); return; }
   if(!C.inv.length) { toast('Aún no hay productos en el inventario.','warning'); return; }
+  // Una pestaña abierta desde antes de una actualización exporta con la lógica
+  // vieja: si ya hay otra versión publicada, se pide recargar primero.
+  if(await window.lumeaHayVersionNueva?.()) { toast('Hay una versión nueva del sistema: recarga la página antes de exportar el control.','warning'); return; }
   const btn = document.getElementById('btn-ctrl-inv-excel');
   if(btn) btn.disabled = true;
   setLoading(true);
