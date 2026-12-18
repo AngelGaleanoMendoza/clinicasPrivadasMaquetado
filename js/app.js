@@ -21506,8 +21506,12 @@ function imprimirReporteInventario() {
   const now = new Date();
   const mesActual = hoy().slice(0,7);
   const yrActual = now.getFullYear().toString();
-  const movMes = C.mov.filter(m=>m.fecha.startsWith(mesActual));
-  const movYear = C.mov.filter(m=>m.fecha.startsWith(yrActual));
+  // Igual que en el control en Excel: una venta o compra anulada no cuenta
+  // como salida ni como entrada, ni tampoco su anulación.
+  const anuladas = _anulacionesEmparejadas(C.mov);
+  const vigentes = C.mov.filter(m => !anuladas.has(m.id));
+  const movMes = vigentes.filter(m=>m.fecha.startsWith(mesActual));
+  const movYear = vigentes.filter(m=>m.fecha.startsWith(yrActual));
   const totEntMes = movMes.filter(m=>m.tipo==='entrada').reduce((s,m)=>s+m.cantidad,0);
   const totSalMes = movMes.filter(m=>m.tipo==='salida').reduce((s,m)=>s+m.cantidad,0);
   const totEntYear = movYear.filter(m=>m.tipo==='entrada').reduce((s,m)=>s+m.cantidad,0);
@@ -21520,6 +21524,7 @@ function imprimirReporteInventario() {
   const body=`
     <div style="font-size:22px;font-weight:900;color:#0F172A;margin-bottom:4px">Control de Inventario</div>
     <div style="font-size:13px;color:#64748B;font-weight:600;margin-bottom:20px">${escAttr(cfg.nombreClinica||'Lumea Med')} · Generado: ${new Date().toLocaleString('es-ES')}</div>
+    ${anuladas.size?`<div style="font-size:11px;color:#64748B;margin:-12px 0 16px">Solo cuentan las ventas y compras vigentes: las anuladas no aparecen como salida ni como entrada, ni tampoco su anulación.</div>`:''}
 
     <div class="kpi-grid">
       <div class="kpi blue"><div class="kpi-val">${C.inv.length}</div><div class="kpi-lbl">Total productos</div></div>
