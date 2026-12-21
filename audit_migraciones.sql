@@ -177,7 +177,14 @@ WITH requisitos(orden, migracion, clase, objeto) AS (VALUES
   (23, 'codigos_clientes_proveedores', 'indice',    'clientes_comerciales_codigo_unico'),
   (23, 'codigos_clientes_proveedores', 'indice',    'proveedores_codigo_unico'),
   (23, 'codigos_clientes_proveedores', 'disparador','codigo_cliente_comercial'),
-  (23, 'codigos_clientes_proveedores', 'disparador','codigo_proveedor')
+  (23, 'codigos_clientes_proveedores', 'disparador','codigo_proveedor'),
+
+  (24, 'sala_espera',                'columna',     'clinicas.sala_espera'),
+  (24, 'sala_espera',                'columna',     'clinicas.sala_espera_token'),
+  (24, 'sala_espera',                'columna',     'citas.llegada_at'),
+  (24, 'sala_espera',                'columna',     'citas.consulta_at'),
+  (24, 'sala_espera',                'disparador',  'sala_espera_horas'),
+  (24, 'sala_espera',                'funcion',     'sala_espera_publica')
 
 ),
 

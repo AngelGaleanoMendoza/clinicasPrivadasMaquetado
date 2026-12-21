@@ -50,6 +50,8 @@ const preambulo=`
   const _lumiDiaAplica=()=>false, _pintarLumiDia=()=>{};
   // Las órdenes médicas viven en js/ordenes-medicas.js (tests/ordenes-medicas.cjs).
   const puedeUsarOrdenes=()=>false, puedeUsarLaboratorio=()=>false;
+  // La sala de espera vive en js/sala-espera.js (tests/sala-espera.cjs).
+  const SalaEspera={puede:()=>false,activa:()=>false};
   ${permisos}
   ${empresa}
   ${['_etiquetaRol','_contextoEstablecimiento','_textoEstablecimiento','actualizarIdentidadEstablecimiento','permisosEfectivos','hasPermiso','puedeVerBalance','puedeAbrirFarmacia','puedeGestionarProcedimientosClinicos','applyRoleMenu','_syncBuscadorGlobal',

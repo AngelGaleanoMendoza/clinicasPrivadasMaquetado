@@ -20,7 +20,7 @@
 <!-- Lectura local de machotes. El archivo se procesa en el navegador antes de
      guardarlo; Mammoth extrae DOCX y PDF.js se carga al elegir un PDF. -->
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js" defer></script>
-<link rel="stylesheet" href="css/styles.css?v=20261218aviso">
+<link rel="stylesheet" href="css/styles.css?v=20261221sala">
 <link rel="stylesheet" href="css/calendario.css?v=20261211">
 </head>
 <body>
@@ -155,6 +155,7 @@
       <div class="menu-item" id="menu-hospitalizacion" onclick="navigate('hospitalizacion')" style="display:none"><span class="icon">🏥</span> Hospitalización <span class="badge" id="badge-hosp">0</span></div>
       <div class="menu-item" id="menu-pacientes" onclick="navigate('pacientes')"><span class="icon">👥</span> Pacientes <span class="badge" id="badge-pacientes">0</span></div>
       <div class="menu-item" id="menu-citas" onclick="navigate('citas')"><span class="icon">📅</span> Citas <span class="badge" id="badge-citas">0</span></div>
+      <div class="menu-item" id="menu-sala-espera" onclick="navigate('sala-espera')" style="display:none"><span class="icon">🪑</span> Sala de espera</div>
       <div class="menu-item" id="menu-agendas" onclick="navigate('agendas')"><span class="icon">🗓️</span> Agendas</div>
       <div class="menu-item" id="menu-medicaciones" onclick="navigate('medicaciones')"><span class="icon">💊</span> Medicaciones</div>
       <div class="menu-item" id="menu-notas" onclick="navigate('notas')"><span class="icon">📝</span> Notas Clínicas</div>
@@ -306,6 +307,7 @@
       <!-- EXÁMENES DIGITALIZADOS -->
       <div id="view-examenes-digitalizados" class="view"></div>
       <div id="view-ordenes" class="view"></div>
+      <div id="view-sala-espera" class="view"></div>
       <div id="view-laboratorio" class="view"></div>
 
       <!-- CLIENTES (VETERINARIA) -->
@@ -603,6 +605,14 @@
             <div id="config-cats-ingreso" class="cats-fin-bloque"></div>
             <div id="config-cats-egreso" class="cats-fin-bloque"></div>
             <p class="text-light" style="font-size:12px;margin-top:14px">Se guardan con el botón <strong>💾 Guardar Configuración</strong> de arriba.</p>
+          </div>
+          <div class="card" id="config-sala-card" hidden>
+            <div class="card-header"><h3>🪑 Sala de espera</h3></div>
+            <label class="sala-activar"><input type="checkbox" id="config-sala-activa" onchange="SalaEspera.pintarConfig()">
+              <span><strong>Usar la sala de espera en esta clínica</strong>
+              <small>Agrega el módulo al menú y una pantalla para el televisor con el logo de la clínica, los pacientes en espera, su médico, su especialidad y cuánto llevan esperando.</small></span></label>
+            <div id="config-sala-enlace" class="sala-enlace"></div>
+            <p class="text-light" style="font-size:12px;margin-top:12px">Se guarda con el botón <strong>💾 Guardar Configuración</strong>.</p>
           </div>
           <div class="card" id="config-red-card" hidden>
             <div class="card-header"><h3>🌐 Red de la clínica</h3></div>
@@ -3483,13 +3493,14 @@
   </section>
 </div>
 <script src="js/calendario.js?v=20261211" defer></script>
-<script src="js/app.js?v=20261218aviso" defer></script>
+<script src="js/app.js?v=20261221sala" defer></script>
 <script src="js/aviso-version.js?v=20261218" defer></script>
 <script src="js/camara-paciente.js?v=20261214" defer></script>
 <script src="js/laboratorio.js?v=20261211" defer></script>
 <script src="js/reportes-zip.js?v=20261207retencionescobros" defer></script>
 <script src="js/importar-excel.js?v=20261202fecha" defer></script>
 <script src="js/catalogo-examenes-base.js?v=20261215base" defer></script>
+<script src="js/sala-espera.js?v=20261221" defer></script>
 <script src="js/ordenes-medicas.js?v=20261216cedula" defer></script>
 <script src="js/libro-diario.js?v=20261119libro" defer></script>
 <script src="js/caja-empresa.js?v=20261211calendario" defer></script>

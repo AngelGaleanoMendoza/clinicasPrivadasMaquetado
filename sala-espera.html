@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Pacientes en espera</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/sala-espera.css?v=20261221">
+</head>
+<body>
+<header class="cab">
+  <div class="cab-marca">
+    <img id="logo" class="cab-logo" alt="" hidden>
+    <div id="clinica" class="cab-nombre"></div>
+  </div>
+  <div class="cab-hora"><time id="reloj"></time><span id="fecha"></span></div>
+</header>
+
+<main id="tablero" hidden>
+  <div class="tit">
+    <h1>Pacientes en espera</h1>
+    <dl class="cifras">
+      <div><dt>En espera</dt><dd id="n-espera">0</dd></div>
+      <div><dt>En consulta</dt><dd id="n-consulta">0</dd></div>
+      <div><dt>Atendidos hoy</dt><dd id="n-atendidos">0</dd></div>
+      <div><dt>Espera promedio</dt><dd id="n-promedio">—</dd></div>
+    </dl>
+  </div>
+  <div class="lista" role="table" aria-label="Pacientes en espera">
+    <div class="fila fila-cab" role="row">
+      <span role="columnheader">Paciente</span><span role="columnheader">Médico y especialidad</span>
+      <span role="columnheader">Cita</span><span role="columnheader">Estado</span><span role="columnheader" class="der">Tiempo de espera</span>
+    </div>
+    <div id="filas" role="rowgroup"></div>
+    <p id="vacio" class="vacio" hidden>No hay pacientes en espera en este momento.</p>
+  </div>
+</main>
+
+<section id="mensaje" class="mensaje"><h1 id="msj-titulo">Cargando…</h1><p id="msj-texto"></p></section>
+
+<footer class="pie">
+  <span id="aviso" role="status"></span>
+  <span id="paginas" class="paginas" aria-hidden="true"></span>
+  <button type="button" id="pantalla" class="pie-btn">Pantalla completa</button>
+</footer>
+<script src="js/sala-espera-pantalla.js?v=20261221"></script>
+</body>
+</html>

@@ -55,7 +55,7 @@ const MODULOS_EMPRESA = ['inventario','finanzas','contabilidad','estadisticas','
 const ROLES_EMPRESA = ['admin_empresa'];
 const VISTAS_CLINICAS = ['pacientes','expedientes','paciente-detalle','examenes-digitalizados','laboratorio','citas','agendas',
   'medicaciones','notas','ordenes','atendidos','procedimientos','procedimientos-oftalmo','farmacia','clientes','mascotas',
-  'mascota-detalle','hospitalizacion'];
+  'mascota-detalle','hospitalizacion','sala-espera'];
 function esEmpresaMedica(clinica = currentClinica) { return clinica?.tipo === 'empresa_medica'; }
 function esClinicaLaboratorio() {
   return !!currentClinica && !['empresa_medica','farmacia','veterinaria'].includes(currentClinica.tipo);
@@ -377,8 +377,10 @@ const fromP = r => ({ id:r.id, nombre:r.nombre, apellidos:r.apellidos, identific
 const toP   = x => ({ nombre:x.nombre, apellidos:x.apellidos, identificacion:x.identificacion||null, fecha_nac:x.fechaNac||null, sexo:x.sexo||null, sangre:x.sangre||null, telefono:x.telefono||null, email:x.email||null, direccion:x.direccion||null, alergias:x.alergias||null, estado:x.estado||'activo', emergencia:x.emergencia||null, observaciones:x.observaciones||null, fecha_registro:x.fechaRegistro||hoy(), foto_url:x.fotoUrl||null, clinica_id:currentClinicaId });
 const fromE = r => ({ id:r.id, pacienteId:r.paciente_id, peso:r.peso, talla:r.talla, presion:r.presion, temperatura:r.temperatura, enfermedadesCronicas:r.enfermedades_cronicas, cirugias:r.cirugias_previas, antecedentesFamiliares:r.antecedentes_familiares, vacunas:r.vacunas, tabaco:r.habito_tabaco||'no', alcohol:r.habito_alcohol||'no', actividadFisica:r.actividad_fisica||'sedentario', ocupacion:r.ocupacion, estadoCivil:r.estado_civil, observacionesMedicas:r.observaciones_medicas });
 const toE   = x => ({ paciente_id:x.pacienteId, peso:x.peso?Number(x.peso):null, talla:x.talla?Number(x.talla):null, presion:x.presion||null, temperatura:x.temperatura?Number(x.temperatura):null, enfermedades_cronicas:x.enfermedadesCronicas||null, cirugias_previas:x.cirugias||null, antecedentes_familiares:x.antecedentesFamiliares||null, vacunas:x.vacunas||null, habito_tabaco:x.tabaco||'no', habito_alcohol:x.alcohol||'no', actividad_fisica:x.actividadFisica||'sedentario', ocupacion:x.ocupacion||null, estado_civil:x.estadoCivil||null, observaciones_medicas:x.observacionesMedicas||null, clinica_id:currentClinicaId });
-const fromC = r => ({ id:r.id, pacienteId:r.paciente_id, mascotaId:r.mascota_id||null, medicoId:r.medico_id||null, fecha:r.fecha, hora:(r.hora||'').slice(0,5), duracionMin:r.duracion_min||30, motivo:r.motivo, tipo:r.tipo, estado:r.estado, notas:r.notas, motivoCancelacion:r.motivo_cancelacion||null });
-const toC   = x => ({ paciente_id:x.pacienteId||null, mascota_id:x.mascotaId||null, medico_id:x.medicoId||null, fecha:x.fecha, hora:x.hora, duracion_min:x.duracionMin||30, motivo:x.motivo, tipo:x.tipo||'consulta', estado:x.estado||'pendiente', notas:x.notas||null, motivo_cancelacion:x.motivoCancelacion||null, clinica_id:currentClinicaId });
+const fromC = r => ({ id:r.id, pacienteId:r.paciente_id, mascotaId:r.mascota_id||null, medicoId:r.medico_id||null, fecha:r.fecha, hora:(r.hora||'').slice(0,5), duracionMin:r.duracion_min||30, motivo:r.motivo, tipo:r.tipo, estado:r.estado, notas:r.notas, motivoCancelacion:r.motivo_cancelacion||null,
+  // Sala de espera: solo se leen aquí; toC no las lleva para que editar la cita no las borre.
+  llegadaAt:r.llegada_at||null, consultaAt:r.consulta_at||null });
+const toC  = x => ({ paciente_id:x.pacienteId||null, mascota_id:x.mascotaId||null, medico_id:x.medicoId||null, fecha:x.fecha, hora:x.hora, duracion_min:x.duracionMin||30, motivo:x.motivo, tipo:x.tipo||'consulta', estado:x.estado||'pendiente', notas:x.notas||null, motivo_cancelacion:x.motivoCancelacion||null, clinica_id:currentClinicaId });
 const fromM = r => ({
   id:r.id, pacienteId:r.paciente_id, mascotaId:r.mascota_id||null,
   recetaId:r.receta_id||null, fechaEmision:r.fecha_emision||r.inicio||null,
@@ -2677,6 +2679,7 @@ async function navigate(view, patientId) {
   if(mi) mi.classList.add('active');
   const titles={dashboard:'Dashboard',expedientes:'Expedientes Clínicos','examenes-digitalizados':'Exámenes digitalizados',pacientes:'Pacientes',citas:'Citas',agendas:'Agendas',medicaciones:'Medicaciones',notas:'Notas Clínicas',atendidos:'Atendidos por Día',estadisticas:'Estadísticas',configuracion:'Configuración Clínica',exportar:'Exportar / Enviar','paciente-detalle':'Expediente del Paciente',admin:'Administración',inventario:'Inventario',finanzas:'Finanzas',contabilidad:'Contabilidad',procedimientos:'Procedimientos clínicos','procedimientos-oftalmo':'Procedimientos clínicos',farmacia:'Farmacia',clientes:'Clientes',mascotas:'Mascotas','mascota-detalle':'Ficha de la Mascota',hospitalizacion:'Hospitalización'};
   titles['libro-contable']='Libro contable';
+  titles['sala-espera']='Sala de espera';
   titles.ordenes='Órdenes médicas';
   titles.laboratorio='Exámenes de laboratorio';
   document.getElementById('page-title').textContent = view==='configuracion'
@@ -2712,6 +2715,11 @@ async function navigate(view, patientId) {
   if(view==='admin'        && !sa)                         { navigate('dashboard'); return; }
   if(view==='farmacia'     && !farmaAccess)                { navigate('dashboard'); return; }
   if(view==='citas'        && !hasPermiso('citas'))        { _sinPermiso('Citas'); return; }
+  if(view==='sala-espera'  && !SalaEspera.puede()) {
+    if(SalaEspera.activa()) { _sinPermiso('Citas'); return; }
+    toast('Esta clínica no tiene activada la sala de espera. Se activa en Configuración.','info');
+    navigate('dashboard'); return;
+  }
   if(view==='agendas'      && !hasPermiso('agendas'))      { _sinPermiso('Agendas'); return; }
   if(view==='medicaciones' && !hasPermiso('medicaciones')) { _sinPermiso('Recetas / Medicaciones'); return; }
   if(view==='notas'        && !hasPermiso('notas'))        { _sinPermiso('Notas Clínicas'); return; }
@@ -2771,6 +2779,7 @@ function renderView(v) {
     case 'laboratorio': renderLaboratorio(); break;
     case 'pacientes': renderPacientes(); break;
     case 'citas': renderCitas(); break;
+    case 'sala-espera': SalaEspera.render(); break;
     case 'agendas': renderAgendas(); break;
     case 'medicaciones': renderMedicaciones(); break;
     case 'notas': renderNotas(); break;
@@ -2960,6 +2969,7 @@ function renderNavQuickGrid(cv) {
     { view:'examenes-digitalizados', icon:'🔬', label:'Exámenes', show: !esVet && hasPermiso('examenes') },
     { view:'ordenes',     icon:'📋', label:'Órdenes',     show: puedeUsarOrdenes() },
     { view:'citas',        icon:'📅', label:'Citas',        show: hasPermiso('citas') },
+    { view:'sala-espera',  icon:'🪑', label:'Sala espera',  show: SalaEspera.puede() },
     { view:'agendas',      icon:'🗓️', label:'Agendas',      show: hasPermiso('agendas') },
     { view:'medicaciones', icon:'💊', label:'Recetas',      show: hasPermiso('medicaciones') },
     { view:'notas',        icon:'📝', label:'Notas',        show: hasPermiso('notas') },
@@ -10116,6 +10126,7 @@ function cargarConfigClinica(id) {
   const nom = document.getElementById('config-clinica-nom');
   if(nom) nom.textContent = cl.nombre || '';
   _resetFirmaClinica(cfg.firmaUrl || null);
+  SalaEspera.cargarConfig(cl);
   actualizarPreviewConfig(cfg);
 }
 
@@ -10242,10 +10253,11 @@ async function guardarConfigClinica() {
     categorias_finanzas: _catsFinEdit || {ingreso:[], egreso:[]}
   };
   if(red) payload.ips_permitidas = red.ips;
+  Object.assign(payload, SalaEspera.datosConfig(configClinicas.find(c => c.id === configClinicaId)));
 
   // Las columnas nuevas pueden no existir todavía en Supabase: se reintenta sin
   // ellas para no perder el resto del formulario, avisando qué quedó fuera.
-  const OPCIONALES = ['firma_url','email','institucion','padecimientos','tipo_documento_factura','categorias_finanzas','ips_permitidas'];
+  const OPCIONALES = ['sala_espera_token','sala_espera','firma_url','email','institucion','padecimientos','tipo_documento_factura','categorias_finanzas','ips_permitidas'];
   let { error } = await sb.from('clinicas').update(payload).eq('id', configClinicaId);
   const faltantes = [];
   while(error && OPCIONALES.some(col => (col in payload) && _faltaColumna(error, col))) {
@@ -10265,6 +10277,7 @@ async function guardarConfigClinica() {
     if(configClinicaId === currentClinicaId) {
       currentClinica = data;
       actualizarIdentidadEstablecimiento();
+      applyRoleMenu();   // la sala de espera aparece o desaparece del menú
     }
   }
   setLoading(false);
@@ -19701,6 +19714,7 @@ function applyRoleMenu() {
   vis('menu-hospitalizacion', hasClinica && esVet && hasPermiso('pacientes'));
   vis('menu-pacientes',       hasClinica && !esVet && hasPermiso('pacientes'));
   vis('menu-citas',             hasClinica && hasPermiso('citas'));
+  vis('menu-sala-espera',      hasClinica && SalaEspera.puede());
   vis('menu-agendas',          hasClinica && hasPermiso('agendas') && !isOdonto);
   vis('menu-medicaciones',     hasClinica && hasPermiso('medicaciones'));
   vis('menu-notas',            hasClinica && hasPermiso('notas'));

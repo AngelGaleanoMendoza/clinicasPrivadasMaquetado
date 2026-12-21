@@ -3114,3 +3114,44 @@ body.dark .codigo-chip{background:rgba(37,99,235,.22);color:#93C5FD}
   .aviso-version{flex-direction:column;align-items:stretch;bottom:12px;padding:14px}
   .aviso-version-btns .btn{flex:1 1 0;justify-content:center;min-height:44px}
 }
+
+/* ════ Sala de espera (js/sala-espera.js) ════ */
+.sala-cab{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:18px}
+.sala-cab h3{font-size:16px;margin-bottom:4px}
+.sala-cab p{font-size:13px;line-height:1.45}
+.sala-cab-btns{display:flex;gap:8px;flex-shrink:0;flex-wrap:wrap}
+.sala-cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;align-items:start}
+.sala-col{padding:18px}
+.sala-col h3{display:flex;align-items:center;justify-content:space-between;font-size:15px;margin-bottom:12px}
+.sala-col h3 span{min-width:28px;padding:2px 9px;border-radius:99px;background:var(--bg);color:var(--text-light);font-size:13px;text-align:center}
+.sala-col-espera h3 span{background:var(--primary-light);color:var(--primary)}
+.sala-col>p{font-size:13px}
+.sala-col ul{list-style:none;margin:0;padding:0}
+.sala-item{padding:13px 0;border-top:1px solid var(--border)}
+.sala-item-cab{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.sala-item-cab strong{font-size:14px;line-height:1.3;overflow-wrap:anywhere}
+.sala-tiempo{flex-shrink:0;font-size:13px;font-weight:700;color:var(--text);font-variant-numeric:tabular-nums}
+.sala-col-consulta .sala-tiempo{font-weight:500;color:var(--text-light)}
+.sala-tiempo.sala-larga{color:#B45309}
+body.dark .sala-tiempo.sala-larga{color:#FCD34D}
+.sala-item-sub{margin:4px 0 10px;font-size:12.5px;line-height:1.4;color:var(--text-light)}
+.sala-item-btns{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.sala-activar{display:flex;align-items:flex-start;gap:12px;cursor:pointer}
+.sala-activar input{width:20px;height:20px;margin-top:1px;flex-shrink:0;accent-color:var(--primary)}
+.sala-activar strong{display:block;font-size:14px}
+.sala-activar small{display:block;margin-top:4px;font-size:12.5px;line-height:1.45;color:var(--text-light)}
+.sala-enlace:not(:empty){margin-top:16px}
+.sala-enlace label{display:block;margin-bottom:6px;font-size:12.5px;font-weight:600}
+.sala-enlace input{width:100%;margin-bottom:10px;padding:10px 12px;border:1.5px solid var(--border);border-radius:10px;background:var(--bg);color:var(--text);font-size:13px;text-overflow:ellipsis}
+.sala-enlace p{margin-top:10px;font-size:12px;line-height:1.45}
+@media (max-width:1000px){
+  .sala-cols{grid-template-columns:minmax(0,1fr)}
+  .sala-col-espera{order:-2}
+  .sala-col-consulta{order:-1}
+}
+@media (max-width:600px){
+  .sala-cab{flex-direction:column;align-items:stretch}
+  .sala-cab .sala-cab-btns .btn{flex:1 1 0;justify-content:center;min-height:44px}
+  .sala-item-btns .btn{flex:1 1 auto;justify-content:center;min-height:44px;font-size:13px}
+  .sala-enlace .btn{flex:1 1 auto;justify-content:center;min-height:44px;font-size:13px}
+}
