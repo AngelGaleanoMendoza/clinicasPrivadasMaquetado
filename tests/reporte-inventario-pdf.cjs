@@ -15,7 +15,7 @@ function extraer(name) {
 }
 const ahora = new Date();
 const mes = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}`;
-const ctx = { C:{}, salida:null };
+const ctx = { C:{ comp:[], prov:[] }, _comprasDisponibles:true, salida:null };
 vm.createContext(ctx);
 vm.runInContext([
   `const hoy = () => '${mes}-15';`,
@@ -25,7 +25,8 @@ vm.runInContext([
   'const _htmlValorInventario = () => "";',
   'const _resumenCostoSalidas = movs => "<!--salidas:" + movs.length + "-->";',
   'const pdfAbrir = (t, body) => { salida = body; };',
-  ...['_anulacionesEmparejadas', 'imprimirReporteInventario'].map(extraer)
+  /^const _cruceInventario = .*$/m.exec(source)[0], /^const _motivoCompra = .*$/m.exec(source)[0],
+  ...['_nombreProveedor', '_anulacionesEmparejadas', '_totalesLineasCompra', '_emparejarMovimientos', '_cruceCompras', 'imprimirReporteInventario'].map(extraer)
 ].join('\n'), ctx);
 
 ctx.C.inv = [

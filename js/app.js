@@ -589,7 +589,7 @@ async function loadAll() {
     if(hasPermiso('inventario') || hasPermiso('contabilidad')) {
       const [rprov, rcomp] = await Promise.all([
         sb.from('proveedores').select('*').eq('clinica_id', currentClinicaId).order('nombre'),
-        sb.from('compras').select('*, compra_items(*), compra_pagos(*)').eq('clinica_id', currentClinicaId).order('fecha', {ascending:false}).order('id', {ascending:false}).limit(500),
+        consultarPaginas(() => sb.from('compras').select('*, compra_items(*), compra_pagos(*)').eq('clinica_id', clinicaCarga).order('fecha', {ascending:false}).order('id', {ascending:false})),
       ]);
       _comprasDisponibles = !rprov.error && !rcomp.error;
       C.prov = rprov.error ? [] : (rprov.data||[]).map(fromProv);
@@ -12364,6 +12364,8 @@ function renderReportesInv(){
   const el=document.getElementById('rep-inv-content'); if(!el) return;
   const mesExcel=document.getElementById('ctrl-inv-mes');
   if(mesExcel && !mesExcel.value) { mesExcel.value=hoy().slice(0,7); mesExcel.max=hoy().slice(0,7); }
+  const comprasExcel=document.getElementById('ctrl-inv-compras');
+  if(comprasExcel) comprasExcel.textContent=esEmpresaMedica()?' Incluye el total comprado del mes.':'';
   const now=new Date();
   let movsFiltro=[], titulo='', rangoLabel='';
 
@@ -13244,12 +13246,13 @@ function verComprasProveedor(id) {
 // ── Lista de compras ──
 function _rangoCompras(p = comprasPeriodo) {
   const h = new Date(), mes = hoy().slice(0, 7);
-  if(p === 'mes') return { desde:mes + '-01', hasta:hoy() };
+  // Hasta el final del período, no hasta hoy: una factura posfechada también es de este mes.
+  if(p === 'mes') return { desde:mes + '-01', hasta:fechaLocal(new Date(Number(mes.slice(0, 4)), Number(mes.slice(5)), 0)) };
   if(p === 'mes_anterior') {
     const a = new Date(h.getFullYear(), h.getMonth() - 1, 1), b = new Date(h.getFullYear(), h.getMonth(), 0);
     return { desde:fechaLocal(a), hasta:fechaLocal(b) };
   }
-  if(p === 'anio') return { desde:h.getFullYear() + '-01-01', hasta:hoy() };
+  if(p === 'anio') return { desde:h.getFullYear() + '-01-01', hasta:h.getFullYear() + '-12-31' };
   return { desde:'', hasta:'' };
 }
 
@@ -21534,7 +21537,7 @@ function imprimirReporteInventario() {
   const yrActual = now.getFullYear().toString();
   // Igual que en el control en Excel: una venta o compra anulada no cuenta
   // como salida ni como entrada, ni tampoco su anulación.
-  const anuladas = _anulacionesEmparejadas(C.mov);
+  const { anuladas } = _cruceInventario();
   const vigentes = C.mov.filter(m => !anuladas.has(m.id));
   const movMes = vigentes.filter(m=>m.fecha.startsWith(mesActual));
   const movYear = vigentes.filter(m=>m.fecha.startsWith(yrActual));
@@ -21643,6 +21646,64 @@ function _anulacionesEmparejadas(movs) {
   }
   return fuera;
 }
+// Lo que se pagó por cada línea de una compra, con IVA, de modo que sumen exacto el
+// total de la factura. Las compras anteriores al IVA por producto lo tienen solo en
+// el encabezado: se reparte según lo que pesa cada línea.
+function _totalesLineasCompra(c) {
+  const cent = n => Math.round((Number(n) || 0) * 100);
+  const bases = c.items.map(i => cent(i.subtotal || i.cantidad * i.costo));
+  const suma = bases.reduce((s, b) => s + b, 0), porLinea = c.items.every(i => i.iva != null);
+  const totales = c.items.map((i, k) => bases[k] + (porLinea ? cent(i.iva) : suma ? Math.round(cent(c.iva) * bases[k] / suma) : 0));
+  // Los centavos de redondeo van a la línea más grande; una diferencia mayor no se esconde.
+  const resto = cent(c.total) - totales.reduce((s, t) => s + t, 0);
+  if(resto && Math.abs(resto) <= totales.length) totales[totales.indexOf(Math.max(...totales))] += resto;
+  return totales.map(t => t / 100);
+}
+// Empareja líneas de compra con movimientos del mismo grupo (producto, o producto y
+// fecha) e igual cantidad: el movimiento no guarda de qué factura vino. Primero el que
+// dice lo mismo, luego el que nombra la misma factura (al proveedor se le pudo cambiar el
+// nombre) y al final cualquiera. Las dos listas van de lo más reciente a lo más viejo:
+// así cada línea repetida toma la suya. `pares` lleva id del movimiento → línea.
+function _emparejarMovimientos(lineas, movs, grupo) {
+  const porGrupo = new Map(), pares = new Map();
+  [...movs].sort((a, b) => b.id - a.id).forEach(x => { const g = grupo(x); (porGrupo.get(g) || porGrupo.set(g, []).get(g)).push(x); });
+  let faltan = lineas;
+  for(const coincide of [
+    (x, l) => x.motivo === l.motivo,
+    (x, l) => !!l.c.numeroFactura && x.motivo.endsWith(' · Fact. ' + l.c.numeroFactura),
+    () => true
+  ]) faltan = faltan.filter(l => {
+    const x = (porGrupo.get(l.grupo) || []).find(x => !pares.has(x.id) && Math.abs(x.cantidad - l.cantidad) < 0.0005 && coincide(x, l));
+    if(x) pares.set(x.id, l);
+    return !x;
+  });
+  return { pares, faltan };
+}
+// Cruza las compras con sus movimientos de inventario. Devuelve el monto de cada entrada
+// vigente, las líneas vigentes que no la tienen y los ids que no cuentan: lo anulado y su
+// anulación. Se parte de qué compra se anuló, con su fecha: solo por el texto, una
+// anulación podía llevarse la entrada de otra compra igual que sigue vigente.
+function _cruceCompras(movs, compras) {
+  const motivo = c => _motivoCompra(_nombreProveedor(c.proveedorId), c.numeroFactura);
+  const recientes = compras.filter(c => !c.saldoInicial).sort((a, b) => b.id - a.id);
+  const entradas = _emparejarMovimientos(recientes.flatMap(c => {
+    const totales = _totalesLineasCompra(c);
+    return c.items.map((i, k) => ({ c, i, total:totales[k], motivo:motivo(c), cantidad:i.cantidad, grupo:i.invId + '|' + c.fecha })).sort((a, b) => b.i.id - a.i.id);
+  }), movs.filter(x => x.tipo === 'entrada' && /^Compra a /.test(x.motivo || '')), x => x.invId + '|' + x.fecha);
+  // Al anular, cada producto sale junto aunque haya entrado en varias líneas.
+  const porAnular = recientes.filter(c => c.estado === 'anulada').flatMap(c => [...new Set(c.items.map(i => i.invId))].map(invId => {
+    const suyas = [...entradas.pares].filter(([, l]) => l.c === c && l.i.invId === invId);
+    return { c, ids:suyas.map(([id]) => id), motivo:motivo(c).replace('Compra', 'Anulación de compra'), cantidad:suyas.reduce((s, [, l]) => s + l.cantidad, 0), grupo:invId };
+  }));
+  const salidas = _emparejarMovimientos(porAnular, movs.filter(x => x.tipo === 'salida' && /^Anulación de compra a /.test(x.motivo || '')), x => x.invId);
+  const montos = new Map(), anuladas = new Set();
+  entradas.pares.forEach((l, id) => { if(l.c.estado !== 'anulada') montos.set(id, l.total); });
+  salidas.pares.forEach((l, id) => [id, ...l.ids].forEach(x => anuladas.add(x)));
+  // Lo demás (ventas, correcciones, compras que ya no están) se empareja por su texto.
+  _anulacionesEmparejadas(movs.filter(x => !montos.has(x.id) && !anuladas.has(x.id))).forEach(id => anuladas.add(id));
+  return { montos, anuladas, faltan:entradas.faltan.filter(l => l.c.estado !== 'anulada') };
+}
+const _cruceInventario = () => _comprasDisponibles ? _cruceCompras(C.mov, C.comp) : { montos:null, faltan:[], anuladas:_anulacionesEmparejadas(C.mov) };
 function _datosControlInventario(mes) {
   const [y, m] = mes.split('-').map(Number);
   const desde = mes + '-01', hasta = fechaLocal(new Date(y, m, 0));
@@ -21656,8 +21717,8 @@ function _datosControlInventario(mes) {
       vendido.set(i.invId, x);
     }));
   // Solo lo vendido y lo comprado: las anulaciones y lo que anularon no cuentan.
-  const anuladas = _anulacionesEmparejadas(C.mov);
-  const vigentes = C.mov.filter(x => !anuladas.has(x.id));
+  const cruce = _cruceInventario();
+  const vigentes = C.mov.filter(x => !cruce.anuladas.has(x.id));
   const movs = new Map();
   vigentes.forEach(x => { if(x.fecha >= desde) (movs.get(x.invId) || movs.set(x.invId, []).get(x.invId)).push(x); });
   const filas = C.inv.map(p => {
@@ -21707,10 +21768,30 @@ function _datosControlInventario(mes) {
   }).filter(Boolean);
   const negativos = revisar.filter(x => x.negativo).length;
   const nombres = new Map(C.inv.map(p => [p.id, p]));
-  const movimientos = vigentes.filter(x => x.fecha >= desde && x.fecha <= hasta)
-    .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.id - b.id)
-    .map(x => ({ fecha:x.fecha, codigo:nombres.get(x.invId)?.sku || '', producto:nombres.get(x.invId)?.nombre || 'Producto eliminado',
-      tipo:x.tipo === 'entrada' ? 'Entrada' : 'Salida', cantidad:x.cantidad, motivo:x.motivo || '' }));
+  const delMes = vigentes.filter(x => x.fecha >= desde && x.fecha <= hasta).sort((a, b) => a.fecha.localeCompare(b.fecha) || a.id - b.id);
+  // En empresa privada, lo comprado en el mes: el mismo «Total comprado» de
+  // Inventario › Compras (con IVA, sin anuladas ni saldos iniciales) y su monto por renglón.
+  let compras = null;
+  if(empresa && cruce.montos) {
+    const enMes = c => c.fecha >= desde && c.fecha <= hasta;
+    const facturas = C.comp.filter(c => c.estado !== 'anulada' && !c.saldoInicial && enMes(c));
+    const sumar = lista => _r2(lista.reduce((s, t) => s + t, 0));
+    compras = { facturas:facturas.length, subtotal:sumar(facturas.map(c => c.subtotal)), iva:sumar(facturas.map(c => c.iva)), total:sumar(facturas.map(c => c.total)), avisos:[] };
+    // Si los renglones no suman lo facturado se dice por qué, en vez de dejar dos totales
+    // distintos. Cada dato en su fila: un aviso largo saldría cortado en la hoja.
+    const avisar = (titulo, lista, texto) => { if(lista.length) compras.avisos.push(titulo, ...lista.slice(0, 3).map(x => '· ' + texto(x)), ...(lista.length > 3 ? [`· y ${lista.length - 3} más`] : [])); };
+    const deFactura = c => `${_nombreProveedor(c.proveedorId)}${c.numeroFactura ? ' · Fact. ' + c.numeroFactura : ''}`;
+    const sinEntrada = cruce.faltan.filter(l => l.total && enMes(l.c)), enLista = sumar(delMes.map(x => cruce.montos.get(x.id) || 0));
+    avisar(`${fmtC(sumar(sinEntrada.map(l => l.total)))} de lo comprado no tiene su entrada en esta lista:`, sinEntrada, l => `${l.i.descripcion || 'Producto'} (${deFactura(l.c)})`);
+    avisar('El total de la factura no es la suma de sus productos:', facturas.map(c => ({ c, suma:sumar(_totalesLineasCompra(c)) })).filter(x => x.suma !== _r2(x.c.total)),
+      x => `${deFactura(x.c)}: ${fmtC(x.c.total)} contra ${fmtC(x.suma)}`);
+    if(enLista !== compras.total) compras.avisos.push(`Por eso los renglones de abajo suman ${fmtC(enLista)} y no ${fmtC(compras.total)}.`);
+    avisar('Entradas por compra sin monto, porque no hay una factura vigente con ese producto, fecha y cantidad:',
+      delMes.filter(x => x.tipo === 'entrada' && /^Compra a /.test(x.motivo || '') && !cruce.montos.has(x.id)),
+      x => `${nombres.get(x.invId)?.nombre || 'Producto eliminado'} (${x.motivo.slice(9)})`);
+  }
+  const movimientos = delMes.map(x => ({ fecha:x.fecha, codigo:nombres.get(x.invId)?.sku || '', producto:nombres.get(x.invId)?.nombre || 'Producto eliminado',
+    tipo:x.tipo === 'entrada' ? 'Entrada' : 'Salida', cantidad:x.cantidad, ...(compras ? { comprado:cruce.montos.get(x.id) ?? null } : {}), motivo:x.motivo || '' }));
   const etiqueta = new Date(y, m - 1, 1).toLocaleDateString('es-NI', { month:'long', year:'numeric' }).replace(' de ', ' - ');
   const notas = [
     'Saldo anterior y saldo del mes se calculan con los movimientos registrados en el sistema.',
@@ -21719,10 +21800,12 @@ function _datosControlInventario(mes) {
     empresa ? 'Costo de venta y venta (sin IVA): según las ventas del mes, con el costo del lote del que salió cada unidad.'
       : 'Costo de venta: salidas del mes por el costo promedio. Los establecimientos de salud no registran ventas aquí.'
   ];
+  if(compras) notas.push(`Total comprado en el mes: ${fmtC(compras.total)} en ${compras.facturas} compra${compras.facturas === 1 ? '' : 's'}, con IVA. El detalle está en la hoja «Movimientos del mes».`);
+  else if(empresa) notas.push('Falta el total comprado: no se pudieron leer las compras. Recarga la página y vuelve a exportar este archivo.');
   if(revisar.length) notas.push(negativos
     ? `${negativos} producto${negativos === 1 ? ' cierra' : 's cierran'} el mes en negativo: la hoja «Revisar saldos» dice por qué y qué corregir.`
     : 'Hay ventas descontadas más de una vez: la hoja «Revisar saldos» dice cuáles.');
-  return { mes:etiqueta.charAt(0).toUpperCase() + etiqueta.slice(1), filas, movimientos, notas, revisar };
+  return { mes:etiqueta.charAt(0).toUpperCase() + etiqueta.slice(1), filas, movimientos, compras, notas, revisar };
 }
 const _cantTexto = n => `${Number(n).toLocaleString('es-NI', { maximumFractionDigits:3 })} ${Math.abs(n) === 1 ? 'unidad' : 'unidades'}`;
 async function exportarControlInventarioExcel() {
@@ -21741,7 +21824,7 @@ async function exportarControlInventarioExcel() {
     const empresa = cfg.nombreClinica || currentClinica?.nombre || 'Lumea Med';
     const datos = { ..._datosControlInventario(mes), empresa, generado:new Date().toLocaleString('es-NI') };
     const archivo = await new Promise((listo, fallo) => {
-      const worker = new Worker('js/control-inventario-xlsx.js?v=20261218revisar');
+      const worker = new Worker('js/control-inventario-xlsx.js?v=20261221compras');
       worker.onmessage = ({ data }) => { worker.terminate(); data.error ? fallo(new Error(data.error)) : listo(data.archivo); };
       worker.onerror = () => { worker.terminate(); fallo(new Error('No se pudo generar el Excel. Revisa la conexión y vuelve a intentar.')); };
       worker.postMessage(datos);
@@ -21749,9 +21832,11 @@ async function exportarControlInventarioExcel() {
     _descargarArchivo(new Blob([archivo], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
       `Control de inventario - ${empresa.replace(/[\\/:*?"<>|]/g, '-')} - ${mes}.xlsx`);
     const negativos = datos.revisar.filter(x => x.negativo).length;
+    const sinCompras = esEmpresaMedica() && !datos.compras;
+    const comprado = datos.compras ? ` Total comprado: ${fmtC(datos.compras.total)}.` : sinCompras ? ' Falta el total comprado: no se pudieron leer las compras. Recarga la página y vuelve a exportarlo.' : '';
     toast(datos.revisar.length
-      ? `Control de inventario de ${escAttr(datos.mes.toLowerCase())} descargado. ${negativos ? `${negativos} producto${negativos === 1 ? ' cierra' : 's cierran'} en negativo` : 'Hay ventas descontadas más de una vez'}: la hoja «Revisar saldos» dice por qué.`
-      : `Control de inventario de ${escAttr(datos.mes.toLowerCase())} descargado en Excel ✅`, datos.revisar.length ? 'warning' : 'success');
+      ? `Control de inventario de ${escAttr(datos.mes.toLowerCase())} descargado.${comprado} ${negativos ? `${negativos} producto${negativos === 1 ? ' cierra' : 's cierran'} en negativo` : 'Hay ventas descontadas más de una vez'}: la hoja «Revisar saldos» dice por qué.`
+      : `Control de inventario de ${escAttr(datos.mes.toLowerCase())} descargado en Excel ✅${comprado}`, datos.revisar.length || sinCompras ? 'warning' : 'success');
   } catch(e) {
     toast(escAttr(e.message || 'No se pudo generar el Excel.'),'error');
   } finally {

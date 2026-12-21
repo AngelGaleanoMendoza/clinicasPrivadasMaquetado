@@ -358,7 +358,7 @@ const llenar=`(lineas,marcarExento=true)=>{ lineas.forEach(([inv,cant,costo],i)=
     assert.deepEqual(rep.kpis,['C$ 315.00','C$ 15.00','C$ 145.00'],'Comprado en el mes, su IVA, y todo lo pendiente (de cualquier mes)');
     const [rc,cxp,comp,dir]=rep.pdf;
     assert.equal(rc.titulo,'Reporte de compras');
-    assert.match(rc.texto,/Del 2026-11-01 al 2026-11-14/);
+    assert.match(rc.texto,/Del 2026-11-01 al 2026-11-30/);
     assert.match(rc.texto,/Total \(sin anuladas\)C\$ 300\.00C\$ 15\.00C\$ 315\.00C\$ 200\.00C\$ 115\.00/);
     assert.equal(cxp.titulo,'Cuentas por pagar');
     assert.match(cxp.texto,/C\$ 145\.00Total por pagar/);

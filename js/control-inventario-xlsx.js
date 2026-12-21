@@ -85,19 +85,48 @@ function maestro({ empresa, mes, generado, filas, notas }) {
   return ws;
 }
 
-function movimientos({ movimientos: lista }) {
+function movimientos({ movimientos: lista, compras, mes }) {
   const util = XLSX.utils;
-  const columnas = [['fecha','Fecha','fecha',12], ['codigo','Código','texto',16], ['producto','Producto','texto',40],
-    ['tipo','Tipo','texto',10], ['cantidad','Cantidad','cantidad',11], ['motivo','Motivo','texto',50]];
-  const ws = util.aoa_to_sheet([columnas.map(c => c[1].toUpperCase())]);
+  // En empresa privada va lo comprado: el monto de cada compra junto a su cantidad,
+  // el total del mes arriba (se ve sin bajar, también en el teléfono) y al final.
+  const columnas = [['fecha','Fecha','fecha',compras ? 16 : 12], ['codigo','Código','texto',compras ? 19 : 16], ['producto','Producto','texto',40],
+    ['tipo','Tipo','texto',10], ['cantidad','Cantidad','cantidad',11],
+    ...(compras ? [['comprado','Total comprado (con IVA)','dinero',27]] : []), ['motivo','Motivo','texto',50]];
+  const ws = {}, merges = [], ultimaCol = columnas.length - 1;
+  const poner = (r, c, valor, tipo = 'texto') => { const x = celda(valor, tipo); if(x) ws[util.encode_cell({ r, c })] = x; };
+  const linea = (r, texto) => { poner(r, 0, texto); merges.push({ s:{ r, c:0 }, e:{ r, c:ultimaCol } }); };
+  let r = 0;
+  if(compras) {
+    linea(r++, 'Movimientos del mes · ' + mes);
+    [['Total comprado', compras.total, `con IVA, en ${compras.facturas} compra${compras.facturas === 1 ? '' : 's'} del mes`],
+      ['Subtotal', compras.subtotal, 'sin IVA'], ['IVA', compras.iva]]
+      .forEach(([titulo, monto, detalle]) => { poner(r, 0, titulo); poner(r, 1, monto, 'dinero'); poner(r++, 2, detalle); });
+    linea(r++, 'Solo las entradas por compra llevan monto: las ventas, las existencias iniciales y los ajustes van vacíos.');
+    (compras.avisos || []).forEach(x => linea(r++, x));
+    r++;
+  }
+  const encabezado = r, primera = r + 1;
+  columnas.forEach(([, titulo], c) => poner(encabezado, c, titulo.toUpperCase()));
   lista.forEach((m, i) => columnas.forEach(([clave, , tipo], c) => {
-    let x = clave === 'fecha' && /^\d{4}-\d{2}-\d{2}$/.test(m.fecha || '')
-      ? { t:'n', v:25569 + Date.parse(m.fecha + 'T00:00:00Z') / 86400000, z:FORMATOS.fecha } : celda(m[clave], tipo);
-    if(x) ws[util.encode_cell({ r:i + 1, c })] = x;
+    if(clave === 'fecha' && /^\d{4}-\d{2}-\d{2}$/.test(m.fecha || ''))
+      ws[util.encode_cell({ r:primera + i, c })] = { t:'n', v:25569 + Date.parse(m.fecha + 'T00:00:00Z') / 86400000, z:FORMATOS.fecha };
+    else poner(primera + i, c, m[clave], tipo);
   }));
-  ws['!ref'] = util.encode_range({ s:{ r:0, c:0 }, e:{ r:Math.max(1, lista.length), c:columnas.length - 1 } });
+  let ultima = Math.max(primera, encabezado + lista.length);
+  if(compras && lista.length) {
+    // Una fila vacía de por medio deja el total fuera del filtro. SUBTOTAL suma solo
+    // lo que se ve: al filtrar por proveedor o producto da lo comprado de ese filtro.
+    const c = columnas.findIndex(x => x[0] === 'comprado'), col = util.encode_col(c);
+    ultima += 2;
+    poner(ultima, 0, 'Total comprado');
+    ws[col + (ultima + 1)] = { t:'n', v:Math.round(lista.reduce((s, m) => s + (m.comprado || 0), 0) * 100) / 100, z:FORMATOS.dinero,
+      f:`SUBTOTAL(109,${col}${primera + 1}:${col}${primera + lista.length})` };
+    poner(ultima, c + 1, 'Suma lo que está a la vista: para ver un proveedor, busca su nombre en el filtro de MOTIVO.');
+  }
+  ws['!ref'] = util.encode_range({ s:{ r:0, c:0 }, e:{ r:ultima, c:ultimaCol } });
   ws['!cols'] = columnas.map(c => ({ wch:c[3] }));
-  if(lista.length) ws['!autofilter'] = { ref:util.encode_range({ s:{ r:0, c:0 }, e:{ r:lista.length, c:columnas.length - 1 } }) };
+  if(merges.length) ws['!merges'] = merges;
+  if(lista.length) ws['!autofilter'] = { ref:util.encode_range({ s:{ r:encabezado, c:0 }, e:{ r:encabezado + lista.length, c:ultimaCol } }) };
   return ws;
 }
 
