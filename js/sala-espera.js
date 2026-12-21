@@ -8,17 +8,21 @@ const SalaEspera = (() => {
   let temporizador = null;
   // Cuándo llegó y cuándo pasó cada cita (sala_espera_visitas). No va en C.c: esos
   // tiempos no son parte de la cita ni de su historial.
-  let visitas = new Map(), visitasDe = null, fallo = null, cambios = 0, consultado = 0;
+  let visitas = new Map(), visitasDe = null, fallo = null, cambios = 0, alDia = 0, sinRed = false;
 
   // La lista es de pacientes: empresas, farmacias y veterinarias no la usan.
   const aplica = (cl = currentClinica) => !!cl && !['empresa_medica','farmacia','veterinaria'].includes(cl.tipo);
   const activa = () => aplica() && currentClinica.sala_espera === true;
   const puede  = () => activa() && (hasPermiso('citas') || hasPermiso('agendas'));
 
-  // La clave va después del «#»: el navegador no la manda al servidor ni queda en registros.
-  const enlace = (cl = currentClinica) => cl?.sala_espera_token
-    ? new URL('sala-espera.html', location.href.split('#')[0].split('?')[0]).href + '#' + cl.sala_espera_token : '';
-  const nuevaClave = () => [...crypto.getRandomValues(new Uint8Array(24))].map(b => b.toString(16).padStart(2, '0')).join('');
+  // Código de 12 letras y números al azar, sin las letras que se confunden (I, L, O, U):
+  // se puede escribir con el control del televisor y sigue sin poder adivinarse.
+  const ALFABETO = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+  const nuevaClave = () => [...crypto.getRandomValues(new Uint8Array(12))].map(b => ALFABETO[b & 31]).join('');
+  const pagina = () => new URL('sala-espera.html', location.href.split('#')[0].split('?')[0]).href;
+  const codigo = (cl = currentClinica) => { const t = cl?.sala_espera_token || ''; return t.length === 12 ? t.match(/.{4}/g).join('-') : t; };
+  // El código va después del «#»: el navegador no lo manda al servidor ni queda en registros.
+  const enlace = (cl = currentClinica) => cl?.sala_espera_token ? pagina() + '#' + codigo(cl) : '';
 
   const deHoy = () => C.c.filter(c => c.fecha === hoy() && c.pacienteId && _citaAbierta(c)).map(c => {
     const v = visitas.get(c.id), vale = v?.fecha === c.fecha;   // una visita de otro día ya no cuenta
@@ -48,17 +52,21 @@ const SalaEspera = (() => {
 
   function render() {
     const el = document.getElementById('view-' + VISTA);
-    if(!el || !activa()) return;
-    clearInterval(temporizador);
-    temporizador = setInterval(refrescar, CADA_MS);
-    // Sin tiempos recientes no se pinta nada: saldrían como «Por llegar» pacientes
-    // que otro equipo ya marcó mientras esta vista estaba cerrada.
-    if(visitasDe !== currentClinicaId || Date.now() - consultado > CADA_MS * 3) {
+    if(!el) return;
+    // Al cambiar a una clínica que no la usa no pueden quedar a la vista los pacientes de la anterior.
+    if(!activa()) { parar(); el.innerHTML = '<div class="card"><p class="text-light">Esta clínica no tiene activada la sala de espera. Se activa en Configuración.</p></div>'; return; }
+    // El turno no se reinicia en cada cambio: con recepción ocupada nunca llegaría.
+    const entra = !temporizador;
+    if(entra) temporizador = setInterval(refrescar, CADA_MS);
+    // Al entrar sin tiempos recientes no se pinta nada: saldrían como «Por llegar»
+    // pacientes que otro equipo ya marcó mientras esta vista estaba cerrada.
+    if(visitasDe !== currentClinicaId || (entra && Date.now() - alDia > CADA_MS * 3)) {
       visitas = new Map(); visitasDe = null; fallo = null;
       el.innerHTML = '<div class="card"><p class="text-light">Cargando la sala de espera…</p></div>';
       void refrescar();
       return;
     }
+    if(entra) void refrescar();
     if(fallo) {
       el.innerHTML = `<div class="card"><p>${escAttr(fallo)}</p></div>`;
       return;
@@ -78,6 +86,8 @@ const SalaEspera = (() => {
         <div class="sala-cab-btns">
           <button class="btn btn-secondary" onclick="SalaEspera.copiar()">Copiar enlace</button>
           <button class="btn btn-primary" onclick="SalaEspera.abrir()">Abrir pantalla</button></div>
+        ${ayudaTelevisor(currentClinica)}
+        ${sinRed ? `<p class="sala-sin-red" role="status">Sin conexión: datos de las ${new Date(alDia).toLocaleTimeString('es-NI', { hour:'numeric', minute:'2-digit' })}. Se vuelve a intentar solo.</p>` : ''}
       </div>
       <div class="sala-cols">
         ${col('llegar', 'Por llegar', 'No quedan citas por llegar hoy.')}
@@ -86,23 +96,50 @@ const SalaEspera = (() => {
       </div>`;
   }
 
+  const parar = () => { clearInterval(temporizador); temporizador = null; };
+  function limpiar() {
+    parar(); visitas = new Map(); visitasDe = null; fallo = null; alDia = 0; sinRed = false; cambios++;
+    const el = document.getElementById('view-' + VISTA);
+    if(el) el.innerHTML = '';
+  }
+
+  // Un doble clic en «Llegó» marcaba también al siguiente paciente: la lista ya se había
+  // movido y el segundo clic caía en su botón. El segundo, en el mismo punto, no cuenta.
+  let ultimoClic = { t:-1e4, x:0, y:0 };
+  document.addEventListener('click', e => {
+    const repetido = e.timeStamp - ultimoClic.t < 600 && Math.hypot(e.clientX - ultimoClic.x, e.clientY - ultimoClic.y) < 24;
+    ultimoClic = { t:e.timeStamp, x:e.clientX, y:e.clientY };
+    // Con el teclado (detail 0) no aplica: ahí el foco no salta al siguiente.
+    if(repetido && e.detail && e.target.closest?.('#view-' + VISTA)) { e.stopPropagation(); e.preventDefault(); }
+  }, true);
+
   // Otro equipo pudo mover a un paciente: se vuelven a pedir solo las citas de hoy.
+  // El código y el interruptor también: si cambian, recepción no abre un enlace muerto.
   async function refrescar() {
-    if(currentView !== VISTA || !activa()) { clearInterval(temporizador); return; }
+    if(currentView !== VISTA || !activa()) { parar(); return; }
     if(document.visibilityState !== 'visible' && visitasDe === currentClinicaId) return;
-    consultado = Date.now();
     const clinica = currentClinicaId, fecha = hoy(), antes = cambios;
     const vigente = () => clinica === currentClinicaId && currentView === VISTA && antes === cambios;
-    const [rc, rv] = await Promise.all(['citas', 'sala_espera_visitas'].map(t =>
-      sb.from(t).select('*').eq('clinica_id', clinica).eq('fecha', fecha)));
+    const [rc, rv, rcl] = await Promise.all([
+      ...['citas', 'sala_espera_visitas'].map(t => sb.from(t).select('*').eq('clinica_id', clinica).eq('fecha', fecha)),
+      sb.from('clinicas').select('sala_espera,sala_espera_token').eq('id', clinica).maybeSingle()
+    ]);
     if(!vigente()) return;
+    if(rcl.data) {
+      Object.assign(currentClinica, { sala_espera:rcl.data.sala_espera, sala_espera_token:rcl.data.sala_espera_token });
+      if(!activa()) { applyRoleMenu(); render(); return; }
+    }
     if(rv.error) {
-      // Un corte pasajero no borra lo que ya está en pantalla.
-      if(visitasDe === clinica && !fallo) return;
+      // Un corte no borra lo que ya está en pantalla, pero se dice y los minutos siguen corriendo.
+      if(visitasDe === clinica && !fallo) { sinRed = true; render(); return; }
       visitasDe = clinica; fallo = motivoFallo(rv.error); render();
       return;
     }
-    if(rc.error) return;
+    if(rc.error) {
+      if(visitasDe === clinica && !fallo) sinRed = true;
+      else { visitasDe = clinica; fallo = 'No se pudieron cargar las citas de hoy: ' + rc.error.message; }
+      render(); return;
+    }
     const nuevas = (rc.data || []).map(fromC);
     const faltan = [...new Set(nuevas.map(c => c.pacienteId).filter(id => id && !C.p.some(p => p.id === id)))];
     if(faltan.length) {
@@ -113,7 +150,7 @@ const SalaEspera = (() => {
     const ids = new Set(nuevas.map(c => c.id));
     C.c = C.c.filter(c => c.fecha !== fecha && !ids.has(c.id)).concat(nuevas);
     visitas = new Map((rv.data || []).map(v => [v.cita_id, v]));
-    visitasDe = clinica; fallo = null;
+    visitasDe = clinica; fallo = null; sinRed = false; alDia = Date.now();
     render();
   }
 
@@ -132,14 +169,21 @@ const SalaEspera = (() => {
     const { data, error } = await sb.rpc('sala_espera_mover', { p_cita:id, p_paso:paso });
     cambios++;
     if(error) { toast(sinInstalar(error) ? motivoFallo(error) : 'No se pudo cambiar: ' + error.message, 'error'); await refrescar(); return; }
+    // Otro equipo la reprogramó mientras aquí seguía en la lista de hoy: llegaría marcada para ese día.
+    if(paso === 'llego' && data && data.fecha !== hoy()) {
+      await sb.rpc('sala_espera_mover', { p_cita:id, p_paso:'quitar' });
+      cambios++;
+      toast(`No se marcó: la cita se cambió al ${formatFecha(data.fecha)}.`, 'warning');
+      await refrescar(); return;
+    }
     if(data) visitas.set(id, data); else visitas.delete(id);
     if(currentView === VISTA) render();
-    toast(aviso);
+    toast(escAttr(nombre(C.c.find(c => c.id === id))) + ' ' + aviso);
   }
   async function quitar(id) {
     const ok = await customConfirm({ icon:'🪑', title:'Quitar de la sala de espera', okText:'Quitar',
       msg:`<strong>${escAttr(nombre(C.c.find(c => c.id === id)))}</strong> deja de aparecer en la pantalla y se borra su hora de llegada. La cita se conserva.` });
-    if(ok) await mover(id, 'quitar', 'Paciente quitado de la sala de espera');
+    if(ok) await mover(id, 'quitar', 'ya no está en la sala de espera');
   }
 
   async function copiar(url = enlace()) {
@@ -151,6 +195,11 @@ const SalaEspera = (() => {
     if(!url) { toast('Falta generar el enlace: guarda la Configuración de la clínica con la sala de espera activada.', 'warning'); return; }
     window.open(url, '_blank', 'noopener');
   }
+
+  // Lo que hay que hacer en el televisor, sin iniciar sesión en él.
+  const ayudaTelevisor = cl => !cl?.sala_espera_token ? '' : `<p class="sala-tv">En el televisor abre
+    <strong>${escAttr(pagina().replace(/^https?:\/\//, ''))}</strong>${cl.sala_espera_token.length === 12
+      ? ` y escribe el código <strong class="sala-codigo">${escAttr(codigo(cl))}</strong>` : ' con el enlace copiado'}. Solo hace falta la primera vez.</p>`;
 
   // ── Configuración de la clínica ──
   let editando = null;
@@ -166,42 +215,60 @@ const SalaEspera = (() => {
     const url = editando?.sala_espera ? enlace(editando) : '';
     const marcada = document.getElementById('config-sala-activa').checked;
     document.getElementById('config-sala-enlace').innerHTML = !marcada ? ''
-      : !url ? '<p class="text-light">El enlace de la pantalla aparece aquí después de guardar.</p>'
-      : `<label for="config-sala-url">Enlace para el televisor</label>
+      : !url ? '<p class="text-light">El código para el televisor aparece aquí después de guardar.</p>'
+      : `${ayudaTelevisor(editando)}
+        <label for="config-sala-url">O copia el enlace completo</label>
         <input type="text" id="config-sala-url" readonly value="${escAttr(url)}" onfocus="this.select()">
         <div class="sala-cab-btns">
-          <button type="button" class="btn btn-secondary btn-sm" onclick="SalaEspera.cambiarEnlace()">Generar enlace nuevo</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="SalaEspera.cambiarEnlace()">Generar código nuevo</button>
           <button type="button" class="btn btn-secondary btn-sm" onclick="SalaEspera.copiarConfig()">Copiar enlace</button>
           <button type="button" class="btn btn-primary btn-sm" onclick="SalaEspera.abrirConfig()">Abrir pantalla</button></div>
-        <p class="text-light">Quien tenga este enlace ve los nombres de los pacientes en espera. Si lo recibió alguien que no debía, genera uno nuevo.</p>`;
+        <p class="text-light">Quien tenga este código ve los nombres de los pacientes en espera. Si lo recibió alguien que no debía, genera uno nuevo.</p>`;
+    if(marcada && url) void comprobarCodigo(editando);
   }
-  // Solo viaja si se usa o si la columna ya existe: así guardar la configuración de
-  // una clínica que no la usa no avisa de columnas faltantes.
-  function datosConfig(cl) {
+  // Un código que la pantalla no va a aceptar se avisa aquí y no delante del televisor:
+  // pasa si en Supabase sigue la versión anterior del SQL, que pedía claves más largas.
+  async function comprobarCodigo(cl) {
+    const clave = cl.sala_espera_token;
+    const { data, error } = await sb.rpc('sala_espera_publica', { p_token:clave, p_fecha:hoy() });
+    if(data || (error && !sinInstalar(error)) || editando !== cl || cl.sala_espera_token !== clave) return;
+    const caja = document.getElementById('config-sala-enlace');
+    if(caja?.innerHTML && !caja.querySelector('.sala-sin-red')) caja.insertAdjacentHTML('afterbegin',
+      '<p class="sala-sin-red" role="alert">La pantalla todavía no acepta este código: falta ejecutar la versión actual de migracion_sala_espera.sql en Supabase.</p>');
+  }
+  // Solo viaja si aquí se cambió la casilla: guardar otro dato desde un equipo que la
+  // cargó antes no la apaga ni cambia el código. Y así, en una clínica que no la usa,
+  // guardar la configuración no avisa de columnas faltantes.
+  async function datosConfig(cl) {
     if(!cl || !aplica(cl)) return {};
     const marcada = document.getElementById('config-sala-activa')?.checked === true;
-    if(!marcada && !('sala_espera' in cl)) return {};
-    const d = { sala_espera:marcada };
-    if(marcada && !cl.sala_espera_token) d.sala_espera_token = nuevaClave();
-    return d;
+    if(marcada === (cl.sala_espera === true) && (!marcada || cl.sala_espera_token)) return {};
+    if(!marcada) return { sala_espera:false };
+    // Otro equipo pudo haberla activado ya: su código se respeta.
+    const { data } = await sb.from('clinicas').select('sala_espera_token').eq('id', cl.id).maybeSingle();
+    return data?.sala_espera_token ? { sala_espera:true } : { sala_espera:true, sala_espera_token:nuevaClave() };
   }
   async function cambiarEnlace() {
     const cl = editando;
-    const ok = await customConfirm({ icon:'🔗', title:'Generar enlace nuevo', msg:'El enlace actual deja de funcionar y hay que abrir el nuevo en cada televisor.', okText:'Generar enlace' });
+    const ok = await customConfirm({ icon:'🔗', title:'Generar código nuevo', msg:'El código y el enlace actuales dejan de funcionar: hay que escribir el nuevo en cada televisor.', okText:'Generar código' });
     if(!ok || !cl) return;
     const clave = nuevaClave();
-    const { error } = await sb.from('clinicas').update({ sala_espera_token:clave }).eq('id', cl.id);
-    if(error) { toast('Error: ' + error.message, 'error'); return; }
+    // Con la sesión vencida la base no deja tocar la fila y no da error: se pide de vuelta para saberlo.
+    const { data, error } = await sb.from('clinicas').update({ sala_espera_token:clave }).eq('id', cl.id).select('id');
+    if(error || !data?.length) {
+      toast('No se cambió el código: ' + (error?.message || 'tu sesión ya no es válida, vuelve a entrar') + '. El anterior sigue funcionando.', 'error');
+      return;
+    }
     cl.sala_espera_token = clave;
     if(currentClinica?.id === cl.id) currentClinica.sala_espera_token = clave;
     if(editando === cl) pintarConfig();
-    toast('Enlace nuevo generado. El anterior ya no funciona.');
+    toast('Código nuevo generado. El anterior ya no funciona.');
   }
 
-  return { puede, activa, render, copiar, abrir, cargarConfig, pintarConfig, datosConfig, cambiarEnlace,
+  return { puede, activa, render, limpiar, copiar, abrir, cargarConfig, pintarConfig, datosConfig, cambiarEnlace,
     copiarConfig:() => copiar(enlace(editando)), abrirConfig:() => abrir(enlace(editando)),
     quitar,
-    llego:   id => mover(id, 'llego', 'Paciente en espera'),
-    pasar:   id => mover(id, 'consulta', 'Paciente en consulta'),
-    regresar:id => mover(id, 'espera', 'Paciente de vuelta en espera') };
+    llego:   id => mover(id, 'llego', 'está en espera'),
+    pasar:   id => mover(id, 'consulta', 'pasó a consulta'),
+    regresar:id => mover(id, 'espera', 'volvió a espera') };
 })();

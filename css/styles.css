@@ -3155,3 +3155,12 @@ body.dark .sala-tiempo.sala-larga{color:#FCD34D}
   .sala-item-btns .btn{flex:1 1 auto;justify-content:center;min-height:44px;font-size:13px}
   .sala-enlace .btn{flex:1 1 auto;justify-content:center;min-height:44px;font-size:13px}
 }
+.sala-cab{flex-wrap:wrap}
+.sala-tv{flex-basis:100%;padding-top:14px;border-top:1px solid var(--border);color:var(--text-light)}
+.sala-tv strong{color:var(--text);overflow-wrap:anywhere}
+.sala-codigo{white-space:nowrap;font-family:'JetBrains Mono',ui-monospace,Consolas,monospace;font-size:1.12em;letter-spacing:.03em}
+.sala-enlace .sala-tv{margin:0 0 14px;padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--bg);font-size:13px}
+@media (max-width:600px){.sala-cab{flex-wrap:nowrap}}
+.sala-sin-red,.sala-enlace .sala-sin-red{flex-basis:100%;margin:0;padding:10px 14px;border-radius:10px;background:#FEF3C7;color:#92400E;font-weight:600}
+body.dark .sala-sin-red{background:rgba(245,158,11,.16);color:#FCD34D}
+.sala-enlace .sala-sin-red{margin-bottom:12px;font-size:13px}

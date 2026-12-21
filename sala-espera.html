@@ -9,8 +9,10 @@
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/sala-espera.css?v=20261221b">
+<!-- La letra no detiene la pantalla: si Google no responde, sale con la del equipo. -->
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<!-- Al volver la luz, el televisor suele abrir la página antes de que haya internet: se reintenta solo. -->
+<link rel="stylesheet" href="css/sala-espera.css?v=20261221c" onerror="setTimeout(function(){location.reload()},15000)">
 </head>
 <body>
 <header class="cab">
@@ -41,13 +43,24 @@
   </div>
 </main>
 
-<section id="mensaje" class="mensaje"><h1 id="msj-titulo">Cargando…</h1><p id="msj-texto"></p></section>
+<section id="mensaje" class="mensaje">
+  <h1 id="msj-titulo">Cargando…</h1>
+  <p id="msj-texto"></p>
+  <form id="f-codigo" class="codigo" hidden>
+    <label for="codigo">Código de la clínica</label>
+    <div class="codigo-fila">
+      <input id="codigo" type="text" placeholder="XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false">
+      <button type="submit">Abrir</button>
+    </div>
+    <p id="codigo-error" role="alert"></p>
+  </form>
+</section>
 
 <footer class="pie">
   <span id="aviso" role="status"></span>
   <span id="paginas" class="paginas" aria-hidden="true"></span>
   <button type="button" id="pantalla" class="pie-btn">Pantalla completa</button>
 </footer>
-<script src="js/sala-espera-pantalla.js?v=20261221b"></script>
+<script src="js/sala-espera-pantalla.js?v=20261221c" onerror="setTimeout(function(){location.reload()},15000)"></script>
 </body>
 </html>

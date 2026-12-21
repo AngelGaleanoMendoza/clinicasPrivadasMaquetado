@@ -9,7 +9,7 @@ const path = require('node:path');
 const { PGlite } = require(process.env.PGLITE_MODULE || '@electric-sql/pglite');
 const leer = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const migracion = leer('migracion_sala_espera.sql');
-const T9 = 'a'.repeat(48), T3 = 'b'.repeat(48);
+const T9 = 'K7QM4XTP9RWD', T3 = 'b'.repeat(48);   // el código corto y un enlace largo de antes
 const RIVAS = '00000000-0000-0000-0000-000000000001', SOTO = '00000000-0000-0000-0000-000000000002';
 
 (async () => {
@@ -47,14 +47,19 @@ const RIVAS = '00000000-0000-0000-0000-000000000001', SOTO = '00000000-0000-0000
         (9, 1, '${RIVAS}', current_date, '09:30', 'MOTIVO PRIVADO'), (9, 2, '${RIVAS}', current_date, '10:00', 'x'),
         (3, 3, NULL, current_date, '08:00', 'x'), (9, 4, '${SOTO}', current_date, '11:00', 'x');
     `);
-    // Repetible, y también sobre la primera versión (que guardaba los tiempos en citas).
+    // Repetible, y también sobre lo que dejaron las versiones anteriores del archivo: tiempos
+    // en citas, funciones con otra firma y la tabla con la clave en la cita sola (así quedó en
+    // producción y «Llegó» fallaba con «no unique or exclusion constraint…»).
     await db.exec(`ALTER TABLE public.citas ADD COLUMN llegada_at timestamptz, ADD COLUMN consulta_at timestamptz;
       CREATE FUNCTION public.sala_espera_horas() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;
       CREATE TRIGGER sala_espera_horas BEFORE UPDATE ON public.citas FOR EACH ROW EXECUTE FUNCTION public.sala_espera_horas();
-      CREATE FUNCTION public.sala_espera_publica(p_token text, p_fecha date) RETURNS jsonb LANGUAGE sql AS $$ SELECT NULL::jsonb $$;`);
+      CREATE FUNCTION public.sala_espera_publica(p_token text, p_fecha date) RETURNS jsonb LANGUAGE sql AS $$ SELECT NULL::jsonb $$;
+      CREATE TABLE public.sala_espera_visitas (cita_id BIGINT PRIMARY KEY REFERENCES public.citas(id) ON DELETE CASCADE,
+        clinica_id BIGINT NOT NULL REFERENCES public.clinicas(id) ON DELETE CASCADE, fecha DATE NOT NULL,
+        llegada_at TIMESTAMPTZ NOT NULL DEFAULT now(), consulta_at TIMESTAMPTZ);`);
     let r;
     for(let i = 0; i < 2; i++) r = await db.exec(migracion);
-    assert.deepEqual(Object.values(r[r.length - 1].rows[0]).map(Number), [2, 1, 1, 2]);
+    assert.deepEqual(Object.values(r[r.length - 1].rows[0]).map(Number), [2, 1, 1, 1, 2]);
     assert.equal(Number((await uno("SELECT count(*) AS n FROM information_schema.columns WHERE table_name = 'citas' AND column_name IN ('llegada_at', 'consulta_at')")).n), 0);
     await db.exec(`UPDATE public.profiles SET especialidad = 'Pediatría' WHERE nombre = 'Dra. Rivas';
       UPDATE public.clinicas SET sala_espera_token = CASE id WHEN 9 THEN '${T9}' ELSE '${T3}' END; TRUNCATE public.historial;`);
@@ -62,8 +67,8 @@ const RIVAS = '00000000-0000-0000-0000-000000000001', SOTO = '00000000-0000-0000
     // ── El enlace ──
     assert.equal(await sala(T9), null, 'Con la opción apagada el enlace no devuelve nada');
     await db.exec('UPDATE public.clinicas SET sala_espera = true WHERE id = 9');
-    for(const malo of ['c'.repeat(48), '', null, T3, T9.slice(0, 47), '%'.repeat(48)]) assert.equal(await sala(malo), null, 'Clave ' + malo);
-    for(const dias of [-5, -2, 2, 30]) assert.deepEqual(await sala(T9, dias), {error:'fecha'}, 'No sirve para consultar otros días');
+    for(const malo of ['c'.repeat(48), '', null, T3, T9.slice(0, 11), T9.toLowerCase(), '%'.repeat(12)]) assert.equal(await sala(malo), null, 'Clave ' + malo);
+    for(const dias of [-5, -2, 2, 30]) { const e = await sala(T9, dias); assert.deepEqual([e.error, Object.keys(e).sort().join()], ['fecha', 'ahora,error'], 'No sirve para consultar otros días'); }
     assert.deepEqual((await sala(T9)).pacientes, [], 'Quien no ha llegado no aparece');
 
     // ── Recepción mueve a los pacientes de su clínica ──
@@ -87,12 +92,20 @@ const RIVAS = '00000000-0000-0000-0000-000000000001', SOTO = '00000000-0000-0000
     assert.deepEqual([paciente, medico, especialidad, hora], ['Ana María De la Cruz', 'Dra. Rivas', 'Pediatría', '09:30']);
     assert(!/PRIVADO|SECRETA/.test(JSON.stringify(v)), 'Ni motivo ni identificación');
 
-    // El logo solo viaja la primera vez o cuando cambia.
-    assert.deepEqual([v.clinica.nombre, v.clinica.logo_url], ['Clínica Centro', 'data:image/png;base64,LOGO']);
+    // El logo solo viaja cuando la pantalla lo pide; siempre va su huella, para saber si cambió.
+    assert.deepEqual([v.clinica.nombre, v.clinica.logo_url], ['Clínica Centro', null]);
+    assert.equal((await sala(T9, 0, 'pedir')).clinica.logo_url, 'data:image/png;base64,LOGO');
     assert.equal((await sala(T9, 0, v.clinica.logo)).clinica.logo_url, null, 'Ya lo tiene');
     await db.exec("UPDATE public.clinicas SET logo_url = 'https://x/nuevo.png' WHERE id = 9");
     const nuevo = await sala(T9, 0, v.clinica.logo);
-    assert.equal(nuevo.clinica.logo_url, 'https://x/nuevo.png'); assert.notEqual(nuevo.clinica.logo, v.clinica.logo);
+    assert.equal(nuevo.clinica.logo_url, null, 'Ni siquiera al cambiar: la lista no espera por él'); assert.notEqual(nuevo.clinica.logo, v.clinica.logo);
+    for(const vacio of ["''", 'NULL']) {
+      await db.exec(`UPDATE public.clinicas SET logo_url = ${vacio} WHERE id = 9`);
+      const sin = await sala(T9, 0, 'pedir'); assert.deepEqual([sin.clinica.logo, sin.clinica.logo_url], [null, null], 'Sin logo');
+    }
+
+    // Un televisor con la fecha corrida un día muestra lo mismo que recepción.
+    for(const dias of [-1, 1]) assert.deepEqual((await sala(T9, dias)).pacientes.map(x => x.paciente), ['Ana María De la Cruz']);
 
     // ── En consulta: el último de cada médico ──
     await como(9, async () => {
@@ -110,12 +123,15 @@ const RIVAS = '00000000-0000-0000-0000-000000000001', SOTO = '00000000-0000-0000
       assert.equal((await mover(1, 'espera')).consulta_at, null, 'Regresar conserva la llegada');
       assert.equal(await mover(4, 'quitar'), null);
       await assert.rejects(mover(2, 'quitar'), /ya no está abierta/);
+      // Otro equipo ya lo quitó: no se avisa de un cambio que no ocurrió.
+      for(const paso of ['consulta', 'espera']) await assert.rejects(mover(4, paso), /ya no está en la sala de espera/);
     });
     assert.deepEqual(await nombres(), [['Ana María De la Cruz', 'espera']]);
 
     // Reprogramar: la llegada de otro día no cuenta, y al llegar de nuevo empieza de cero.
     await db.exec("UPDATE public.sala_espera_visitas SET fecha = current_date - 1, llegada_at = now() - interval '1 day', consulta_at = now() - interval '23 hours' WHERE cita_id = 1");
     assert.deepEqual(await nombres(), []);
+    await como(9, async () => { for(const paso of ['consulta', 'espera']) await assert.rejects(mover(1, paso), /ya no está en la sala/); });
     const otra = await como(9, () => mover(1, 'llego'));
     assert.equal(otra.consulta_at, null); assert(Date.now() - Date.parse(otra.llegada_at) < 60000);
     // Desde otra clínica no se le puede ocupar el lugar a una cita ajena…
@@ -123,6 +139,13 @@ const RIVAS = '00000000-0000-0000-0000-000000000001', SOTO = '00000000-0000-0000
     await como(9, async () => { assert.equal((await mover(4, 'llego')).clinica_id, 9); assert((await mover(4, 'consulta')).consulta_at); });
     assert.deepEqual(await nombres(), [['Ana María De la Cruz', 'espera'], ['Rosa', 'consulta']]);
     await como(9, () => mover(4, 'quitar'));
+    // Sin médico asignado no se sabe si es el mismo: salen los dos, y el viejo se retira solo.
+    await db.exec(`INSERT INTO public.citas (id, clinica_id, paciente_id, fecha, hora) VALUES (71, 9, 2, current_date, '12:00'), (72, 9, 4, current_date, '12:10')`);
+    await como(9, async () => { for(const c of [71, 72]) { await mover(c, 'llego'); await mover(c, 'consulta'); } });
+    assert.deepEqual(await nombres(), [['Ana María De la Cruz', 'espera'], ['Luis Mora', 'consulta'], ['Rosa', 'consulta']]);
+    await db.exec("UPDATE public.sala_espera_visitas SET consulta_at = now() - interval '31 minutes' WHERE cita_id = 71");
+    assert.deepEqual(await nombres(), [['Ana María De la Cruz', 'espera'], ['Rosa', 'consulta']]);
+    await db.exec('DELETE FROM public.citas WHERE id IN (71, 72)');
     // …ni sacar el nombre de un paciente de otra clínica con una cita propia a su nombre.
     await db.exec(`UPDATE public.clinicas SET sala_espera = true WHERE id = 3;
       INSERT INTO public.citas (clinica_id, paciente_id, fecha, hora) VALUES (3, 1, current_date, '08:30');`);

@@ -27,8 +27,12 @@ CREATE TABLE IF NOT EXISTS public.sala_espera_visitas (
   fecha       DATE NOT NULL,          -- día de la cita al llegar: si se reprograma, deja de contar
   llegada_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
   consulta_at TIMESTAMPTZ,
-  PRIMARY KEY (cita_id, clinica_id)
+  CONSTRAINT sala_espera_visitas_pkey PRIMARY KEY (cita_id, clinica_id)
 );
+-- Si la tabla ya existía con otra clave (una versión previa usaba solo la cita), se pone al día.
+ALTER TABLE public.sala_espera_visitas
+  DROP CONSTRAINT IF EXISTS sala_espera_visitas_pkey,
+  ADD CONSTRAINT sala_espera_visitas_pkey PRIMARY KEY (cita_id, clinica_id);
 CREATE INDEX IF NOT EXISTS idx_sala_espera_visitas_dia ON public.sala_espera_visitas (clinica_id, fecha);
 
 -- RLS: sin esta política la tabla quedaría abierta a todas las clínicas.
@@ -71,38 +75,51 @@ BEGIN
   END IF;
 
   SELECT * INTO v FROM public.sala_espera_visitas WHERE cita_id = c.id AND clinica_id = c.clinica_id;
+  -- Otro equipo lo quitó o reprogramó su cita: no se da por hecho un cambio que no ocurrió.
+  IF p_paso IN ('consulta', 'espera') AND v.fecha IS DISTINCT FROM c.fecha THEN
+    RAISE EXCEPTION 'El paciente ya no está en la sala de espera.';
+  END IF;
   RETURN CASE WHEN v.cita_id IS NOT NULL THEN to_jsonb(v) END;
 END $$;
 REVOKE ALL ON FUNCTION public.sala_espera_mover(bigint, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.sala_espera_mover(bigint, text) TO authenticated;
 
 -- 4. Lo único que puede ver la pantalla.
+-- p_token: 12 letras y números al azar (60 bits), para poder escribirlo con el
+-- control remoto y que nadie lo adivine.
 -- p_fecha es su fecha local (el servidor trabaja en UTC); solo se acepta la de
 -- hoy con un día de margen, para que el enlace no sirva para consultar otros días.
--- p_logo es la huella del logo que la pantalla ya tiene: el logo puede pesar
--- varios MB y la pantalla pregunta cada pocos segundos, así que solo se manda
--- la primera vez o cuando cambia.
+-- p_logo: el logo puede pesar varios MB y la pantalla pregunta cada pocos
+-- segundos. Siempre va su huella; el logo entero, solo con p_logo = 'pedir'. Así
+-- los pacientes no esperan por él y la pantalla lo pide una vez, o si cambia.
 CREATE OR REPLACE FUNCTION public.sala_espera_publica(p_token text, p_fecha date, p_logo text DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
 DECLARE
   cl record;
 BEGIN
-  IF length(coalesce(p_token, '')) < 32 THEN RETURN NULL; END IF;
-  SELECT c.id, c.nombre, c.logo_url, md5(coalesce(c.logo_url, '')) AS huella INTO cl
+  IF length(coalesce(p_token, '')) < 12 THEN RETURN NULL; END IF;
+  SELECT c.id, c.nombre, c.logo_url, CASE WHEN c.logo_url <> '' THEN md5(c.logo_url) END AS huella INTO cl
   FROM public.clinicas c WHERE c.sala_espera_token = p_token AND c.sala_espera;
   IF NOT FOUND THEN RETURN NULL; END IF;
   IF p_fecha IS NULL OR p_fecha NOT BETWEEN current_date - 1 AND current_date + 1 THEN
-    RETURN jsonb_build_object('error', 'fecha');
+    RETURN jsonb_build_object('error', 'fecha', 'ahora', now());
   END IF;
+  -- Un televisor con otra zona horaria pide ayer o mañana. Si para ese día no ha
+  -- llegado nadie, vale el de la última llegada reciente, que es el de recepción.
+  p_fecha := coalesce((SELECT v.fecha FROM public.sala_espera_visitas v
+    WHERE v.clinica_id = cl.id AND v.fecha BETWEEN current_date - 1 AND current_date + 1
+      AND v.llegada_at > now() - interval '6 hours'
+    ORDER BY (v.fecha = p_fecha) DESC, v.llegada_at DESC LIMIT 1), p_fecha);
 
   RETURN jsonb_build_object(
     'clinica', jsonb_build_object('nombre', cl.nombre, 'logo', cl.huella,
-      'logo_url', CASE WHEN p_logo IS DISTINCT FROM cl.huella THEN cl.logo_url END),
+      'logo_url', CASE WHEN p_logo = 'pedir' THEN nullif(cl.logo_url, '') END),
     'ahora', now(),
     -- En consulta solo cuenta el último que pasó con cada médico (aunque ya lo
     -- hayan atendido): si al anterior no lo marcaron como atendido, no se queda
-    -- ocupando la pantalla ni vuelve a aparecer. Paciente y médico deben ser de la
-    -- misma clínica: esta función no pasa por las políticas de cada tabla.
+    -- ocupando la pantalla ni vuelve a aparecer. Sin médico asignado no se sabe si
+    -- es el mismo: salen todos los de la última media hora. Paciente y médico deben
+    -- ser de la misma clínica: esta función no pasa por las políticas de cada tabla.
     'pacientes', coalesce((
       SELECT jsonb_agg(jsonb_build_object(
                'id', s.id,
@@ -123,7 +140,8 @@ BEGIN
       ) s
       JOIN public.pacientes p ON p.id = s.paciente_id AND p.clinica_id = s.clinica_id
       LEFT JOIN public.profiles pr ON pr.id::text = s.medico_id::text AND pr.clinica_id = s.clinica_id
-      WHERE s.estado <> 'completada' AND (s.consulta_at IS NULL OR s.puesto = 1)), '[]'::jsonb),
+      WHERE s.estado <> 'completada' AND (s.consulta_at IS NULL OR s.puesto = 1
+        OR (s.medico_id IS NULL AND s.consulta_at > now() - interval '30 minutes'))), '[]'::jsonb),
     'atendidos', (SELECT count(*) FROM public.citas c
       WHERE c.clinica_id = cl.id AND c.fecha = p_fecha AND c.estado = 'completada'),
     'promedio_seg', (SELECT round(avg(extract(epoch FROM v.consulta_at - v.llegada_at)))
@@ -145,12 +163,14 @@ ALTER TABLE public.citas DROP COLUMN IF EXISTS llegada_at, DROP COLUMN IF EXISTS
 
 NOTIFY pgrst, 'reload schema';
 
--- Verificación: debe salir una fila con 2, 1, 1 y 2.
+-- Verificación: debe salir una fila con 2, 1, 1, 1 y 2.
 SELECT
   (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'clinicas'
      AND column_name IN ('sala_espera', 'sala_espera_token'))                                   AS columnas,
   (SELECT count(*) FROM pg_class WHERE oid = to_regclass('public.sala_espera_visitas')
      AND relrowsecurity)                                                                        AS tabla_protegida,
+  (SELECT count(*) FROM pg_constraint WHERE conrelid = to_regclass('public.sala_espera_visitas')
+     AND contype = 'p' AND cardinality(conkey) = 2)                                             AS clave_correcta,
   (SELECT count(*) FROM pg_policies WHERE schemaname = 'public'
      AND policyname = 'sala_espera_visitas_clinica')                                            AS politica,
   (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace

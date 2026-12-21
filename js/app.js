@@ -334,6 +334,7 @@ function _vaciarCache() {
   laboratorioLoadError = null;
   if(typeof limpiarLaboratorio === 'function') limpiarLaboratorio();
   if(typeof OM !== 'undefined' && OM.limpiar) OM.limpiar();
+  if(typeof SalaEspera !== 'undefined') SalaEspera.limpiar();
   currentClinica = null;
   // La carga del reporte de productividad que siga en curso ya no es de nadie.
   _pmInvalidar();
@@ -2713,9 +2714,10 @@ async function navigate(view, patientId) {
   if(view==='admin'        && !sa)                         { navigate('dashboard'); return; }
   if(view==='farmacia'     && !farmaAccess)                { navigate('dashboard'); return; }
   if(view==='citas'        && !hasPermiso('citas'))        { _sinPermiso('Citas'); return; }
-  if(view==='sala-espera'  && !SalaEspera.puede()) {
-    if(SalaEspera.activa()) { _sinPermiso('Citas'); return; }
-    toast('Esta clínica no tiene activada la sala de espera. Se activa en Configuración.','info');
+  const sala = typeof SalaEspera !== 'undefined' ? SalaEspera : null;
+  if(view==='sala-espera'  && !sala?.puede()) {
+    if(sala?.activa()) { _sinPermiso('Citas'); return; }
+    toast(sala ? 'Esta clínica no tiene activada la sala de espera. Se activa en Configuración.' : 'No se pudo cargar la sala de espera. Recarga la página.','info');
     navigate('dashboard'); return;
   }
   if(view==='agendas'      && !hasPermiso('agendas'))      { _sinPermiso('Agendas'); return; }
@@ -2967,7 +2969,7 @@ function renderNavQuickGrid(cv) {
     { view:'examenes-digitalizados', icon:'🔬', label:'Exámenes', show: !esVet && hasPermiso('examenes') },
     { view:'ordenes',     icon:'📋', label:'Órdenes',     show: puedeUsarOrdenes() },
     { view:'citas',        icon:'📅', label:'Citas',        show: hasPermiso('citas') },
-    { view:'sala-espera',  icon:'🪑', label:'Sala espera',  show: SalaEspera.puede() },
+    { view:'sala-espera',  icon:'🪑', label:'Sala espera',  show: typeof SalaEspera !== 'undefined' && SalaEspera.puede() },
     { view:'agendas',      icon:'🗓️', label:'Agendas',      show: hasPermiso('agendas') },
     { view:'medicaciones', icon:'💊', label:'Recetas',      show: hasPermiso('medicaciones') },
     { view:'notas',        icon:'📝', label:'Notas',        show: hasPermiso('notas') },
@@ -10124,7 +10126,7 @@ function cargarConfigClinica(id) {
   const nom = document.getElementById('config-clinica-nom');
   if(nom) nom.textContent = cl.nombre || '';
   _resetFirmaClinica(cfg.firmaUrl || null);
-  SalaEspera.cargarConfig(cl);
+  if(typeof SalaEspera !== 'undefined') SalaEspera.cargarConfig(cl);
   actualizarPreviewConfig(cfg);
 }
 
@@ -10251,26 +10253,33 @@ async function guardarConfigClinica() {
     categorias_finanzas: _catsFinEdit || {ingreso:[], egreso:[]}
   };
   if(red) payload.ips_permitidas = red.ips;
-  Object.assign(payload, SalaEspera.datosConfig(configClinicas.find(c => c.id === configClinicaId)));
+  if(typeof SalaEspera !== 'undefined') Object.assign(payload, await SalaEspera.datosConfig(configClinicas.find(c => c.id === configClinicaId)));
 
   // Las columnas nuevas pueden no existir todavía en Supabase: se reintenta sin
   // ellas para no perder el resto del formulario, avisando qué quedó fuera.
   const OPCIONALES = ['sala_espera_token','sala_espera','firma_url','email','institucion','padecimientos','tipo_documento_factura','categorias_finanzas','ips_permitidas'];
-  let { error } = await sb.from('clinicas').update(payload).eq('id', configClinicaId);
+  // Con la sesión vencida la base no deja tocar la fila y no da error: se pide de
+  // vuelta para no decir «guardada» cuando no se guardó nada.
+  const guardar = () => sb.from('clinicas').update(payload).eq('id', configClinicaId).select('id');
+  let { data: guardada, error } = await guardar();
   const faltantes = [];
   while(error && OPCIONALES.some(col => (col in payload) && _faltaColumna(error, col))) {
     const col = OPCIONALES.find(c => (c in payload) && _faltaColumna(error, c));
     faltantes.push(col);
     delete payload[col];
-    ({ error } = await sb.from('clinicas').update(payload).eq('id', configClinicaId));
+    ({ data: guardada, error } = await guardar());
   }
+  if(!error && !guardada?.length) error = { message:'tu sesión ya no es válida. Vuelve a entrar e inténtalo de nuevo; no se cambió nada.' };
   if(error) { setLoading(false); toast('Error al guardar: ' + error.message, 'error'); return; }
 
   // Supabase pasa a ser la única fuente: se retira la copia local que la enmascaraba.
   try { localStorage.removeItem('lumeamed_clinica_' + configClinicaId); } catch {}
-  const { data } = await sb.from('clinicas').select('*').eq('id', configClinicaId).single();
+  const { data: releida } = await sb.from('clinicas').select('*').eq('id', configClinicaId).single();
+  const i = configClinicas.findIndex(c => c.id === configClinicaId);
+  // Si la relectura falla vale lo recién guardado: con la fila vieja, el siguiente
+  // guardado desharía este.
+  const data = releida || (i >= 0 ? { ...configClinicas[i], ...payload } : null);
   if(data) {
-    const i = configClinicas.findIndex(c => c.id === configClinicaId);
     if(i >= 0) configClinicas[i] = data;
     if(configClinicaId === currentClinicaId) {
       currentClinica = data;
@@ -19716,7 +19725,8 @@ function applyRoleMenu() {
   vis('menu-hospitalizacion', hasClinica && esVet && hasPermiso('pacientes'));
   vis('menu-pacientes',       hasClinica && !esVet && hasPermiso('pacientes'));
   vis('menu-citas',             hasClinica && hasPermiso('citas'));
-  vis('menu-sala-espera',      hasClinica && SalaEspera.puede());
+  // Si su archivo no llegó a descargarse falta este módulo, no el inicio de sesión.
+  vis('menu-sala-espera',      hasClinica && typeof SalaEspera !== 'undefined' && SalaEspera.puede());
   vis('menu-agendas',          hasClinica && hasPermiso('agendas') && !isOdonto);
   vis('menu-medicaciones',     hasClinica && hasPermiso('medicaciones'));
   vis('menu-notas',            hasClinica && hasPermiso('notas'));

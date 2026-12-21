@@ -9,7 +9,7 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const raiz = path.join(__dirname, '..');
 const salida = process.env.SALA_CAPTURAS || '';
 const origen = 'http://localhost:38771';
-const CLAVE = 'f'.repeat(48);
+const CLAVE = 'K7QM4XTP9RWD', CODIGO = 'K7QM-4XTP-9RWD', LARGA = 'f'.repeat(48);   // LARGA: enlaces de la primera versión
 const LOGO = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="220" height="120"><rect width="220" height="120" rx="18" fill="#0B7A55"/><path d="M98 30h24v18h18v24h-18v18H98V72H80V48h18z" fill="#fff"/></svg>');
 
 (async () => {
@@ -39,14 +39,16 @@ const LOGO = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http:/
   // ── Módulo dentro del sistema ──
   async function abrirApp(viewport, op = {}) {
     const {ctx, p} = await pagina(viewport);
+    if(op.reloj) await p.clock.install({time:new Date()});
     await p.goto(origen);
     await p.waitForTimeout(400);
     await p.evaluate(([op, CLAVE]) => {
       const clinica = {id:7, tipo:op.tipo || 'clinica', nombre:'Clínica Demo', ...(op.clinica || {sala_espera:true, sala_espera_token:CLAVE})};
+      const norte = {id:8, tipo:'clinica', nombre:'Clínica Norte', sala_espera:false, sala_espera_token:null};
       const hace = min => new Date(Date.now() - min * 60000).toISOString();
       const cita = (id, pac, med, hora, extra) => ({id, clinica_id:7, paciente_id:pac, medico_id:med, fecha:hoy(), hora, estado:'pendiente', tipo:'consulta', motivo:'x', ...extra});
       const visita = (cita_id, llego, consulta, fecha = hoy()) => ({cita_id, clinica_id:7, fecha, llegada_at:hace(llego), consulta_at:consulta == null ? null : hace(consulta)});
-      window.__t = {clinicas:[clinica], pacientes:[{id:6, clinica_id:7, nombre:'Marta', apellidos:'Nueva'}],
+      window.__t = {clinicas:[clinica, norte], pacientes:[{id:6, clinica_id:7, nombre:'Marta', apellidos:'Nueva'}],
         citas:[cita(1, 1, 'u2', '09:00:00'), cita(2, 2, 'u3', '09:30:00'), cita(3, 3, null, '10:00:00'), cita(4, 4, 'u2', '10:30:00'), cita(5, 1, 'u3', '11:00:00', {estado:'cancelada'})],
         // La cita 4 se reprogramó: su llegada es de otro día y no cuenta.
         sala_espera_visitas:[visita(1, 52, 5), visita(2, 38), visita(3, 4), visita(4, 900, null, '2020-01-01')]};
@@ -64,6 +66,7 @@ const LOGO = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http:/
           if(window.__red) return Promise.resolve({data:null, error:{message:'Failed to fetch'}}).then(ok, ko);
           if(op.sinSQL && nombre === 'sala_espera_visitas') return Promise.resolve(falta("the table 'public.sala_espera_visitas'")).then(ok, ko);
           const filas = (window.__t[nombre] || []).filter(f => q.filtros.every(([c, v]) => String(f[c]) === String(v)) && (!q.en || q.en[1].includes(f[q.en[0]])));
+          if(q.op === 'update' && window.__sinSesion) return Promise.resolve({data:[], error:null}).then(ok, ko);   // RLS: 0 filas, sin error
           if(q.op === 'update') {
             const col = op.sinSQL && Object.keys(q.datos).find(k => /sala_espera/.test(k));
             if(col) return Promise.resolve(falta(`the '${col}' column of '${nombre}'`)).then(ok, ko);
@@ -76,12 +79,16 @@ const LOGO = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http:/
       };
       // Lo mismo que hace sala_espera_mover() (probada en sala-espera-sql.cjs).
       sb.rpc = async (fn, {p_cita, p_paso} = {}) => {
+        // La versión anterior del SQL solo aceptaba claves de 32 caracteres o más.
+        if(fn === 'sala_espera_publica') return {data:op.sqlViejo ? null : {clinica:{}}, error:null};
         if(fn !== 'sala_espera_mover') return {data:null, error:null};
         if(op.sinSQL) return {data:null, error:{code:'PGRST202', message:'Could not find the function public.sala_espera_mover in the schema cache'}};
         const c = window.__t.citas.find(x => x.id === p_cita), t = window.__t.sala_espera_visitas;
         if(!c || !['pendiente', 'confirmada'].includes(c.estado)) return {data:null, error:{code:'P0001', message:'La cita ya no está abierta.'}};
         window.__pasos.push([p_cita, p_paso]);
+        await new Promise(r => setTimeout(r, window.__demora || 0));
         let v = t.find(x => x.cita_id === p_cita);
+        if(['consulta', 'espera'].includes(p_paso) && v?.fecha !== c.fecha) return {data:null, error:{code:'P0001', message:'El paciente ya no está en la sala de espera.'}};
         if(p_paso === 'llego') { if(v && v.fecha !== c.fecha) { t.splice(t.indexOf(v), 1); v = null; } if(!v) t.push(v = {cita_id:p_cita, clinica_id:7, fecha:c.fecha, llegada_at:new Date().toISOString(), consulta_at:null}); }
         if(p_paso === 'consulta') v.consulta_at = new Date().toISOString();
         if(p_paso === 'espera') v.consulta_at = null;
@@ -89,6 +96,8 @@ const LOGO = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http:/
         return {data:v ? {...v} : null, error:null};
       };
       loadAll = async () => { C.c = window.__t.citas.map(fromC); };
+      // Los avisos se van solos a los pocos segundos: se guardan para no depender de la prisa.
+      window.__avisos = []; const avisar = toast; toast = (m, t) => { window.__avisos.push(m); avisar(m, t); };
       currentClinicaId = 7; currentClinica = {...clinica}; currentUser = op.usuario || {id:'u9', name:'Ana', role:'Recepción', key:'recepcion', permisos:['citas']};
       C.p = [[1,'Ana María','De la Cruz'],[2,'Luis Alberto','Mora Centeno'],[3,'<b>Eva</b>','Paz'],[4,'Rosa','Téllez']].map(([id, nombre, apellidos]) => fromP({id, nombre, apellidos}));
       C.prof = [{id:'u2', nombre:'Dra. Laura Rivas', rol:'medico', especialidad:'Pediatría'}, {id:'u3', nombre:'Dr. Pablo Soto', rol:'medico', especialidad:'Medicina interna'}];
@@ -99,6 +108,7 @@ const LOGO = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http:/
     }, [op, CLAVE]);
     return {ctx, p};
   }
+  const avisos = p => p.evaluate(() => __avisos.join(' | '));
   const nombres = (p, col) => p.$$eval(`.sala-col-${col} .sala-item strong`, l => l.map(e => e.textContent));
   const menu = p => p.$eval('#menu-sala-espera', e => e.style.display !== 'none');
   const confirmar = (p, si) => p.click(`#modal-confirm button[onclick="${si ? '_confirmOk()' : '_confirmCancel()'}"]`);
@@ -153,14 +163,76 @@ const LOGO = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http:/
     });
     await p.waitForSelector('.sala-col-espera [data-cita="9"]');
     assert.ok((await nombres(p, 'espera')).includes('Marta Nueva'));
-    // Un corte de red no vacía la vista.
+    assert.match(await avisos(p), /Rosa Téllez está en espera[\s\S]*Luis Alberto Mora Centeno pasó a consulta/, 'El aviso dice de quién se trata');
+    // Un corte de red no vacía la vista, pero se dice; y se quita solo al volver.
     await p.evaluate(() => { __red = true; document.dispatchEvent(new Event('visibilitychange')); });
-    await p.waitForTimeout(150);
+    await p.waitForSelector('.sala-sin-red');
+    assert.match(await p.textContent('.sala-sin-red'), /Sin conexión: datos de las \d+:\d\d/);
     assert.equal((await nombres(p, 'espera')).length, 3);
+    await p.evaluate(() => { __red = false; document.dispatchEvent(new Event('visibilitychange')); });
+    await p.waitForSelector('.sala-sin-red', {state:'detached'});
     // La cita se cerró en otro equipo: se dice y se actualiza.
-    await p.evaluate(async () => { __red = false; __t.citas.find(c => c.id === 2).estado = 'completada'; await SalaEspera.pasar(2); });
-    assert.match(await p.textContent('#toasts'), /ya no está abierta/);
+    await p.evaluate(async () => { __t.citas.find(c => c.id === 2).estado = 'completada'; await SalaEspera.pasar(2); });
+    assert.match(await avisos(p), /ya no está abierta/);
     assert.equal(await p.locator('[data-cita="2"]').count(), 0);
+    await ctx.close();
+  }
+  // Lo que solo se nota con varios equipos, clínicas o manos rápidas.
+  async function variosEquipos() {
+    const {ctx, p} = await abrirApp({width:1366, height:800}, {usuario:superA});
+    await p.evaluate(() => { isSuperAdmin = () => true; applyRoleMenu(); });
+    await p.evaluate(() => navigate('sala-espera')); await p.waitForSelector('.sala-item');
+    assert.match(await p.textContent('.sala-tv'), /sala-espera\.html y escribe el código K7QM-4XTP-9RWD/);
+    // Doble clic en «Pasar a consulta»: el segundo clic caería en el botón del siguiente paciente.
+    const b = await p.locator('.sala-col-espera [data-cita="2"] .btn-primary').boundingBox();
+    await p.mouse.dblclick(b.x + b.width / 2, b.y + b.height / 2, {delay:20}); await p.waitForTimeout(80);
+    await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await p.waitForTimeout(80);
+    assert.deepEqual(await p.evaluate(() => __pasos), [[2, 'consulta']], 'Solo se mueve el paciente que se quiso mover');
+    await p.waitForTimeout(650);
+    await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await p.waitForSelector('.sala-col-consulta [data-cita="3"]');
+    // Otro equipo lo quitó: no se anuncia un cambio que no ocurrió.
+    await p.evaluate(async () => { __t.sala_espera_visitas = __t.sala_espera_visitas.filter(v => v.cita_id !== 3); await SalaEspera.regresar(3); });
+    assert.match(await avisos(p), /ya no está en la sala de espera/);
+    assert.deepEqual(await nombres(p, 'llegar'), ['<b>Eva</b> Paz', 'Rosa Téllez']);
+    // La cita se reprogramó en otro equipo: no queda marcada para ese otro día.
+    await p.evaluate(async () => { __t.citas.find(c => c.id === 4).fecha = '2099-05-04'; await SalaEspera.llego(4); });
+    assert.match(await avisos(p), /No se marcó: la cita se cambió/);
+    assert.deepEqual(await p.evaluate(() => __t.sala_espera_visitas.filter(v => v.cita_id === 4)), []);
+    assert.equal(await p.locator('[data-cita="4"]').count(), 0);
+    // El Super Admin cambió el código en otro equipo: recepción no abre un enlace muerto.
+    await p.evaluate(() => { __t.clinicas[0].sala_espera_token = 'NUEV0C0D1G0X'; document.dispatchEvent(new Event('visibilitychange')); });
+    await p.waitForFunction(() => /NUEV-0C0D-1G0X/.test(document.querySelector('.sala-tv').textContent));
+    assert.equal(await p.evaluate(() => { let u; window.open = x => { u = x; }; SalaEspera.abrir(); return u.split('#')[1]; }), 'NUEV-0C0D-1G0X');
+    // Cambiar a una clínica que no la usa no deja a la vista a los pacientes de la anterior.
+    await p.evaluate(() => cambiarClinicaTrabajo(8));
+    const vista = await p.textContent('#view-sala-espera');
+    assert.doesNotMatch(vista, /Mora|Cruz|Paz/); assert.match(vista, /no tiene activada la sala de espera/);
+    assert.equal(await menu(p), false);
+    await ctx.close();
+  }
+  // Con recepción ocupada (un cambio cada 15 s) lo de los otros equipos llega igual.
+  async function ritmo() {
+    const {ctx, p} = await abrirApp({width:1366, height:800}, {reloj:true});
+    await p.evaluate(() => navigate('sala-espera')); await p.waitForSelector('.sala-item');
+    await p.evaluate(() => { __consultas.length = 0; });
+    for(let i = 0; i < 8; i++) { await p.clock.runFor(15000); await p.evaluate(i => i % 2 ? SalaEspera.regresar(2) : SalaEspera.pasar(2), i); }
+    const veces = await p.evaluate(() => __consultas.filter(x => x === 'sala_espera_visitas').length);
+    assert.ok(veces >= 4 && veces <= 8, 'Refrescos en 2 minutos: ' + veces);
+    assert.equal(await p.locator('.sala-col').count(), 3, 'Sin volver a «Cargando…»');
+    await ctx.close();
+  }
+  // Si el archivo del módulo no llega a descargarse, el resto del sistema funciona igual.
+  async function sinArchivo() {
+    const {ctx, p} = await pagina({width:1366, height:800}, {archivo:(r, u) => { if(u.pathname !== '/js/sala-espera.js') return false; r.abort(); return true; }});
+    await p.goto(origen); await p.waitForTimeout(400);
+    const fallas = await p.evaluate(async () => {
+      currentClinicaId = 7; currentClinica = {id:7, tipo:'clinica', nombre:'X', sala_espera:true}; currentUser = {id:'u', name:'Ana', key:'recepcion', permisos:null};
+      loadAll = async () => {}; const malas = [];
+      for(const [n, f] of Object.entries({menu:applyRoleMenu, accesos:() => renderNavQuickGrid('dashboard'), salir:_vaciarCache, volver:() => { currentClinica = {id:7, tipo:'clinica', nombre:'X'}; }, ir:() => navigate('sala-espera')}))
+        try { await f(); } catch(e) { malas.push(n + ': ' + e.message); }
+      return malas;
+    });
+    assert.deepEqual(fallas, []);
     await ctx.close();
   }
   async function moduloMovil(width) {
@@ -172,19 +244,25 @@ const LOGO = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http:/
   }
   // Sin la migración se dice qué falta, y el resto del sistema sigue igual.
   async function sinMigracion() {
+    // Con la versión anterior del SQL, el código corto no abriría: se avisa al activarla.
+    { const {ctx, p} = await abrirApp({width:1366, height:900}, {usuario:superA, clinica:{sala_espera:false, sala_espera_token:null}, sqlViejo:true});
+      await p.evaluate(async () => { isSuperAdmin = () => true; await navigate('configuracion'); });
+      await p.waitForSelector('#config-sala-card:not([hidden])'); await p.click('.sala-activar'); await p.evaluate(() => guardarConfigClinica());
+      await p.waitForSelector('#config-sala-enlace .sala-sin-red'); assert.match(await p.textContent('#config-sala-enlace .sala-sin-red'), /no acepta este código[\s\S]*migracion_sala_espera\.sql/);
+      await ctx.close(); }
     let {ctx, p} = await abrirApp({width:1366, height:800}, {sinSQL:true});
     await p.evaluate(() => navigate('sala-espera'));
     await p.waitForFunction(() => /migracion_sala_espera\.sql/.test(document.getElementById('view-sala-espera').textContent));
     await p.evaluate(() => SalaEspera.llego(4));
-    assert.match(await p.textContent('#toasts'), /migracion_sala_espera\.sql/);
+    assert.match(await avisos(p), /migracion_sala_espera\.sql/);
     await ctx.close();
     ({ctx, p} = await abrirApp({width:1366, height:900}, {usuario:superA, clinica:{}, sinSQL:true}));
     await p.evaluate(async () => { isSuperAdmin = () => true; await navigate('configuracion'); });
     await p.waitForSelector('#config-sala-card:not([hidden])');
     await p.evaluate(() => guardarConfigClinica());
-    assert.doesNotMatch(await p.textContent('#toasts'), /sala_espera/, 'Quien no la usa guarda sin avisos');
+    assert.doesNotMatch(await avisos(p), /sala_espera/, 'Quien no la usa guarda sin avisos');
     await p.click('.sala-activar'); await p.evaluate(() => guardarConfigClinica());
-    assert.match(await p.textContent('#toasts'), /faltan columnas[\s\S]*sala_espera/, 'Quien la activa sí se entera');
+    assert.match(await avisos(p), /faltan columnas[\s\S]*sala_espera/, 'Quien la activa sí se entera');
     await ctx.close();
   }
 
@@ -198,33 +276,58 @@ const LOGO = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http:/
     assert.match(await p.textContent('#config-sala-enlace'), /después de guardar/);
     await p.evaluate(() => guardarConfigClinica());
     const url = await p.inputValue('#config-sala-url');
-    assert.match(url, /\/sala-espera\.html#[0-9a-f]{48}$/);
+    assert.match(url, /\/sala-espera\.html#[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){2}$/);
+    assert.match(await p.textContent('#config-sala-enlace .sala-codigo'), new RegExp('^' + url.split('#')[1] + '$'));
     assert.equal(await menu(p), true, 'Aparece en el menú al activarla');
+    await p.waitForTimeout(100); assert.equal(await p.locator('#config-sala-enlace .sala-sin-red').count(), 0);
     await p.locator('#config-sala-card').scrollIntoViewIfNeeded();
     await foto(p, '03-configuracion');
     await p.evaluate(() => guardarConfigClinica());
     assert.equal(await p.inputValue('#config-sala-url'), url, 'Guardar otra vez conserva el enlace');
     await p.click('#config-sala-enlace .btn-secondary'); await confirmar(p, true);
     await p.waitForFunction(u => document.getElementById('config-sala-url').value !== u, url);
+    // Con la sesión vencida la base no cambia nada: no se dice que el anterior dejó de servir.
+    const vigente = await p.inputValue('#config-sala-url');
+    await p.evaluate(() => { __sinSesion = true; __avisos.length = 0; });
+    await p.click('#config-sala-enlace .btn-secondary'); await confirmar(p, true);
+    await p.waitForFunction(() => /El anterior sigue funcionando/.test(__avisos.join()));
+    assert.equal(await p.inputValue('#config-sala-url'), vigente);
+    await p.evaluate(() => guardarConfigClinica());
+    assert.match(await avisos(p), /no se cambió nada/);
+    assert.doesNotMatch(await avisos(p), /Configuración guardada/);
+    await p.evaluate(() => { __sinSesion = false; });
     await p.setViewportSize({width:360, height:740}); await sinDesborde(p, 'Configuración 360');
     await p.setViewportSize({width:1366, height:900});
     await p.click('.sala-activar'); await p.evaluate(() => guardarConfigClinica());
     assert.equal(await menu(p), false);
+    // Otro equipo la activó después de que este cargara la pantalla: guardar otro dato no
+    // la apaga, y activarla también aquí respeta su código.
+    const enBase = () => p.evaluate(() => [__t.clinicas[0].sala_espera, __t.clinicas[0].sala_espera_token, __t.clinicas[0].telefono]);
+    await p.evaluate(() => { Object.assign(__t.clinicas[0], {sala_espera:true, sala_espera_token:'DE0TR0EQV1P0'}); });
+    await p.fill('#config-telefono', '2222-0000'); await p.evaluate(() => guardarConfigClinica());
+    assert.deepEqual(await enBase(), [true, 'DE0TR0EQV1P0', '2222-0000']);
+    await p.evaluate(() => { const c = configClinicas.find(x => x.id === 7); Object.assign(c, {sala_espera:false, sala_espera_token:null}); SalaEspera.cargarConfig(c); });
+    await p.click('.sala-activar'); await p.evaluate(() => guardarConfigClinica());
+    assert.deepEqual(await enBase(), [true, 'DE0TR0EQV1P0', '2222-0000']);
     await ctx.close();
   }
 
   // ── Pantalla del televisor ──
   const PAC = [['Ana María De la Cruz', 'Dra. Laura Rivas', 'Pediatría', 52, 5], ['Luis Alberto Mora Centeno', 'Dr. Pablo Soto', 'Medicina interna', 38], ['Eva Paz', null, null, 0],
     ['Rosa Téllez', 'Dra. Laura Rivas', 'Pediatría', 71], ['Guadalupe Concepción Altamirano Bustamante', 'Dr. Maximiliano Fernández-Montealegre', 'Cirugía cardiovascular y torácica', 12]];
-  const respuesta = (lista, base = Date.now()) => ({clinica:{nombre:'Clínica San Gabriel', logo:'huella1', logo_url:LOGO}, ahora:new Date(base).toISOString(), atendidos:14, promedio_seg:1320,
+  const respuesta = (lista, base = Date.now()) => ({clinica:{nombre:'Clínica San Gabriel', logo:'huella1', logo_url:null}, ahora:new Date(base).toISOString(), atendidos:14, promedio_seg:1320,
     pacientes:lista.map(([paciente, medico, especialidad, llego, consulta], i) => ({id:i + 1, paciente, medico, especialidad, hora:'09:30',
       llegada_at:new Date(base - llego * 60000 - 5000).toISOString(), consulta_at:consulta == null ? null : new Date(base - consulta * 60000).toISOString()}))});
-  const json = d => r => r.fulfill({json:d});
+  // El logo solo viaja cuando se pide, como en sala_espera_publica().
+  const json = d => r => {
+    const pide = JSON.parse(r.request().postData()).p_logo === 'pedir';
+    return r.fulfill({json:d?.clinica ? {...d, clinica:{...d.clinica, logo_url:pide ? LOGO : null}} : d});
+  };
   async function abrirPantalla(viewport, rpc, op = {}) {
     const {ctx, p} = await pagina(viewport, {rpc, archivo:op.archivo});
     if(op.reloj) await p.clock.install({time:new Date()});
     await p.goto(origen + '/sala-espera.html' + (op.hash ?? '#' + CLAVE));
-    await p.waitForFunction(() => document.getElementById('msj-titulo').textContent !== 'Cargando…' || !document.getElementById('tablero').hidden);
+    await esperar(p, () => document.getElementById('msj-titulo').textContent !== 'Cargando…' || !document.getElementById('tablero').hidden);
     return {ctx, p};
   }
   const esperar = async (p, fn, arg) => { for(let i = 0; i < 40; i++) { if(await p.evaluate(fn, arg)) return; await p.waitForTimeout(25); } throw new Error('No ocurrió: ' + fn); };
@@ -233,10 +336,8 @@ const LOGO = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http:/
     const pedidos = [];
     const {ctx, p} = await abrirPantalla({width:1920, height:1080}, r => {
       const cuerpo = JSON.parse(r.request().postData()); pedidos.push(cuerpo);
-      const d = respuesta(PAC.map((x, i) => i === 2 ? ['<img src=x onerror=alert(1)>', ...x.slice(1)] : x));
-      if(cuerpo.p_logo === 'huella1') d.clinica.logo_url = null;
-      return r.fulfill({json:d});
-    }, {reloj:true});
+      return json(respuesta(PAC.map((x, i) => i === 2 ? ['<img src=x onerror=alert(1)>', ...x.slice(1)] : x)))(r);
+    }, {reloj:true, hash:'#' + CODIGO});
     assert.equal(await p.textContent('h1'), 'Pacientes en espera');
     assert.equal(await p.textContent('#clinica'), 'Clínica San Gabriel');
     const filas = await p.$$eval('#filas .fila', l => l.map(f => [...f.children].map(c => c.textContent)));
@@ -246,16 +347,93 @@ const LOGO = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http:/
     assert.equal(filas[2][0], '<img src=x onerror=alert(1)>', 'El nombre se muestra como texto');
     assert.equal(filas[3][4], '1 h 11 min');
     assert.deepEqual(await p.$$eval('.cifras dd', l => l.map(e => e.textContent)), ['4', '1', '14', '22 min']);
-    // El logo se pide una sola vez y sigue en pantalla.
-    await p.clock.runFor(10000);
+    // El logo se pide aparte, una sola vez, y sigue en pantalla.
+    await esperar(p, () => { const l = document.getElementById('logo'); return !l.hidden && l.naturalWidth > 0; });
+    for(let i = 0; i < 3; i++) { const n = pedidos.length; await p.clock.runFor(10000); for(let j = 0; j < 40 && pedidos.length === n; j++) await p.waitForTimeout(25); }
+    assert.deepEqual(pedidos.map(x => x.p_logo), [null, 'pedir', 'huella1', 'huella1', 'huella1']);
+    assert.ok(pedidos.every(x => x.p_token === CLAVE && Object.keys(x).sort().join() === 'p_fecha,p_logo,p_token'));
+    assert.equal(await p.isVisible('#logo'), true);
+    await ctx.close();
+  }
+  // El código: escrito a mano, guardado, fuera de la barra de direcciones y con error claro.
+  async function codigos() {
+    let vale = CLAVE; const pedidos = [];
+    const {ctx, p} = await abrirPantalla({width:1366, height:768}, r => {
+      const t = JSON.parse(r.request().postData()).p_token; pedidos.push(t);
+      return t === vale ? json(respuesta(PAC))(r) : r.fulfill({json:null});
+    }, {hash:''});
+    assert.equal(await p.isVisible('#f-codigo'), true); assert.equal(pedidos.length, 0);
+    await foto(p, '07-codigo');
+    await p.fill('#codigo', 'k7qm 4x'); await p.press('#codigo', 'Enter');
+    assert.match(await p.textContent('#codigo-error'), /12 letras y números/); assert.equal(pedidos.length, 0);
+    await p.fill('#codigo', 'AAAA-BBBB-CCCC'); await p.press('#codigo', 'Enter');
+    await esperar(p, () => /no está disponible/.test(document.getElementById('msj-titulo').textContent) && !document.getElementById('f-codigo').hidden);
+    await p.fill('#codigo', ' k7qm 4xtp-9rwd '); await p.click('#f-codigo button');
     await esperar(p, () => !document.getElementById('tablero').hidden);
-    for(let i = 0; i < 40 && pedidos.length < 2; i++) await p.waitForTimeout(25);
-    assert.deepEqual(pedidos.slice(0, 2).map(x => [Object.keys(x).sort().join(), x.p_token, x.p_logo]), [['p_fecha,p_logo,p_token', CLAVE, null], ['p_fecha,p_logo,p_token', CLAVE, 'huella1']]);
-    assert.equal(await p.evaluate(() => { const l = document.getElementById('logo'); return !l.hidden && l.naturalWidth > 0; }), true);
+    // Al apagar y encender se abre sola, sin la clave en la dirección.
+    await p.goto(origen + '/sala-espera.html'); await esperar(p, () => !document.getElementById('tablero').hidden);
+    assert.equal(p.url(), origen + '/sala-espera.html');
+    // Un enlace pegado manda sobre lo guardado y tampoco queda a la vista. Los largos de antes siguen valiendo.
+    vale = LARGA;
+    await p.goto('about:blank'); await p.goto(origen + '/sala-espera.html#' + LARGA);
+    await esperar(p, () => !document.getElementById('tablero').hidden);
+    assert.equal(p.url(), origen + '/sala-espera.html'); assert.equal(pedidos[pedidos.length - 1], LARGA);
+    // O por 0, I y L por 1: quien lo lee de lejos no se equivoca.
+    vale = '0101ABCD2345';
+    await p.evaluate(() => { localStorage.clear(); sessionStorage.clear(); }); await p.goto(origen + '/sala-espera.html');
+    await p.fill('#codigo', 'oiol-abcd-2345'); await p.press('#codigo', 'Enter');
+    await esperar(p, () => !document.getElementById('tablero').hidden);
+    await ctx.close();
+  }
+  // El logo lento no detiene a los pacientes. Y sirve con la versión anterior del SQL, que lo manda en la primera respuesta.
+  async function logos() {
+    let soltar; const espera = new Promise(r => { soltar = r; });
+    let {ctx, p} = await abrirPantalla({width:1366, height:768}, async r => {
+      if(JSON.parse(r.request().postData()).p_logo === 'pedir') await espera;
+      return json(respuesta(PAC))(r);
+    });
+    assert.equal(await p.locator('#filas .fila').count(), 5); assert.equal(await p.isVisible('#logo'), false);
+    soltar(); await esperar(p, () => document.getElementById('logo').naturalWidth > 0);
+    await ctx.close();
+    const pedidos = [];
+    ({ctx, p} = await abrirPantalla({width:1366, height:768}, r => {
+      const l = JSON.parse(r.request().postData()).p_logo; pedidos.push(l);
+      const d = respuesta(PAC); if(l !== 'huella1') d.clinica.logo_url = LOGO; return r.fulfill({json:d});
+    }, {reloj:true}));
+    await esperar(p, () => document.getElementById('logo').naturalWidth > 0);
+    await p.clock.runFor(10000); await p.waitForTimeout(200);
+    assert.deepEqual(pedidos, [null, 'huella1']);
+    await ctx.close();
+  }
+  // Reloj del televisor atrasado cinco días: se corrige con la hora del servidor.
+  async function relojMalo() {
+    const real = new Date(), fechas = [];
+    const iso = d => new Date(d.getTime() - 6 * 3600000).toISOString().slice(0, 10);   // Managua
+    const {ctx, p} = await pagina({width:1366, height:768}, {rpc:r => {
+      const f = JSON.parse(r.request().postData()).p_fecha; fechas.push(f);
+      return f === iso(real) ? json(respuesta(PAC, real.getTime()))(r) : r.fulfill({json:{error:'fecha', ahora:real.toISOString()}});
+    }});
+    await p.clock.install({time:new Date(real.getTime() - 5 * 86400000)});
+    await p.goto(origen + '/sala-espera.html#' + CLAVE);
+    await esperar(p, () => document.querySelectorAll('#filas .fila').length === 5);
+    assert.deepEqual(fechas.slice(0, 2), [iso(new Date(real.getTime() - 5 * 86400000)), iso(real)]);
+    assert.equal(await p.$eval('#filas .fila:nth-child(2) .tiempo', e => e.textContent), '38 min', 'El tiempo de espera tampoco usa el reloj malo');
+    await ctx.close();
+  }
+  // Se cae la red de noche: por la mañana no siguen a la vista los pacientes de ayer.
+  async function otroDia() {
+    let red = true;
+    const {ctx, p} = await abrirPantalla({width:1366, height:768}, r => red ? json(respuesta(PAC))(r) : r.abort(), {reloj:true});
+    red = false; await p.clock.runFor(10000);
+    await esperar(p, () => /Sin conexión · datos de las/.test(document.getElementById('aviso').textContent));
+    assert.equal(await p.isVisible('#tablero'), true, 'El mismo día se conserva');
+    await p.clock.fastForward(26 * 3600000); await p.clock.runFor(10000);
+    await esperar(p, () => document.getElementById('tablero').hidden && document.getElementById('msj-titulo').textContent === 'Sin conexión');
+    assert.equal(await p.textContent('#aviso'), 'Sin conexión');
     await ctx.close();
   }
   async function tamano([w, h]) {
-    const {ctx, p} = await abrirPantalla({width:w, height:h}, json(respuesta(PAC)));
+    const {ctx, p} = await abrirPantalla({width:w, height:h}, json(respuesta(PAC.concat([['María Auxiliadora del Socorro Rodríguez Espinoza de los Monteros', 'Dra. Laura Rivas', 'Pediatría', 9]]))));
     await sinDesborde(p, `Pantalla ${w}x${h}`);
     const cortes = await p.$$eval('.cab-nombre,.tit h1,.cifras,.est,.tiempo,.hora', l => l.filter(e => e.offsetParent && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline').map(e => e.className + ':' + e.textContent));
     assert.deepEqual(cortes, [], `Texto cortado en ${w}x${h}`);
@@ -266,12 +444,13 @@ const LOGO = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http:/
     // Las cifras no se pegan entre sí ni al título.
     const cifras = await p.$$eval('.cifras div', l => l.map(e => { const b = e.getBoundingClientRect(); return [b.left, b.right, b.top]; }));
     cifras.forEach((a, i) => cifras.slice(i + 1).forEach(b => { if(Math.abs(a[2] - b[2]) < 2) assert.ok(b[0] - a[1] >= 8, `Cifras pegadas en ${w}x${h}`); }));
-    if(['1920x1080', '1366x768', '1080x1920', '768x1024', '390x844'].includes(`${w}x${h}`)) await foto(p, `05-pantalla-${w}`);
+    if(['1920x1080', '1366x768', '1080x1920', '768x1024', '540x960', '390x844'].includes(`${w}x${h}`)) await foto(p, `05-pantalla-${w}`);
     await ctx.close();
   }
-  // Más pacientes de los que caben: se turnan por páginas y nadie queda fuera.
-  async function paginas() {
-    const {ctx, p} = await abrirPantalla({width:1366, height:768}, json(respuesta(Array.from({length:15}, (_, i) => [`Paciente ${i + 1}`, 'Dra. Rivas', 'Pediatría', 60 - i]))), {reloj:true});
+  // Más pacientes de los que caben: se turnan por páginas y nadie queda fuera. También en
+  // un televisor vertical con escala, que mide como un teléfono pero nadie lo desliza.
+  async function paginas([width, height]) {
+    const {ctx, p} = await abrirPantalla({width, height}, json(respuesta(Array.from({length:40}, (_, i) => [`Paciente ${i + 1}`, 'Dra. Rivas', 'Pediatría', 60 - i]))), {reloj:true});
     const visibles = () => p.$$eval('#filas .fila:not([hidden]) .pac', l => l.map(e => e.textContent));
     const vistos = new Set(await visibles());
     const total = Number(/de (\d+)/.exec(await p.textContent('#paginas'))[1]);
@@ -282,23 +461,26 @@ const LOGO = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http:/
       (await visibles()).forEach(x => vistos.add(x));
       await p.clock.runFor(9000);
     }
-    assert.equal(vistos.size, 15);
+    assert.equal(vistos.size, 40);
     await ctx.close();
   }
   // Al pasar a consulta se resalta; luego se cae la red y se conserva lo último.
   async function llamado() {
     let modo = 'espera', p;
+    const cola = Array.from({length:12}, (_, i) => [`En cola ${i + 1}`, null, null, 5]);
     const {ctx, p:pag} = await pagina({width:1366, height:768}, {rpc:async r => {
       if(modo === 'corte') return r.abort();
       const base = await p.evaluate(() => Date.now());
-      return r.fulfill({json:respuesta({espera:[PAC[1]], llamado:[[...PAC[1].slice(0, 4), 0]], viejo:[[...PAC[1].slice(0, 4), 9]]}[modo], base)});
+      return r.fulfill({json:respuesta({espera:[PAC[1]].concat(cola), llamado:[[...PAC[1].slice(0, 4), 0]].concat(cola), viejo:[[...PAC[1].slice(0, 4), 9]].concat(cola)}[modo], base)});
     }});
     p = pag;
     await p.clock.install({time:new Date()});
     await p.goto(origen + '/sala-espera.html#' + CLAVE);
-    await esperar(p, () => document.querySelectorAll('#filas .fila').length === 1);
+    await esperar(p, () => document.querySelectorAll('#filas .fila').length === 13);
     modo = 'llamado'; await p.clock.runFor(10000);
     await esperar(p, () => !!document.querySelector('.recien.en-consulta'));
+    // Mientras se resalta no se cambia de página, aunque toque turno.
+    await p.clock.runFor(9000); assert.equal(await p.locator('.recien:not([hidden])').count(), 1);
     modo = 'corte'; await p.clock.runFor(10000);
     await esperar(p, () => /Sin conexión · datos de las/.test(document.getElementById('aviso').textContent));
     assert.equal(await p.isVisible('#tablero'), true, 'Sin red se conserva lo último');
@@ -307,6 +489,17 @@ const LOGO = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http:/
     modo = 'viejo'; await p.clock.runFor(10000);
     await esperar(p, () => !!document.querySelector('.en-consulta'));
     assert.equal(await p.locator('.recien').count(), 0, 'Quien pasó hace rato no parpadea como recién llamado');
+    await ctx.close();
+  }
+  // En el teléfono, un logo apaisado no parte el nombre de la clínica letra por letra.
+  async function encabezadoMovil() {
+    const ancho = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="120"><rect width="600" height="120" fill="#0B7A55"/></svg>');
+    const {ctx, p} = await abrirPantalla({width:360, height:740}, r => { const d = respuesta(PAC); d.clinica.nombre = 'Centro Médico Especializado San Gabriel'; if(JSON.parse(r.request().postData()).p_logo === 'pedir') d.clinica.logo_url = ancho; return r.fulfill({json:d}); });
+    await esperar(p, () => document.getElementById('logo').naturalWidth > 0);
+    await sinDesborde(p, 'Encabezado 360');
+    const alto = await p.$eval('#clinica', e => e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight));
+    assert.ok(alto <= 4.1, 'El nombre ocupa ' + alto.toFixed(1) + ' renglones');
+    await foto(p, '08-encabezado-360');
     await ctx.close();
   }
   // Mensajes: vacío, enlace vencido, fecha mala, sin instalar y sin enlace.
@@ -326,21 +519,22 @@ const LOGO = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http:/
       r.fulfill({contentType:'text/html', body:nueva ? html.replace(/\?v=[\w.-]+/g, '?v=otra') : html});
       return true;
     }});
-    await p.clock.runFor(3 * 3600000 + 1000); await p.waitForTimeout(200);
+    await p.clock.fastForward(3 * 3600000 + 1000); await p.waitForTimeout(300);
     assert.equal(cargas, 1, 'Sin versión nueva no se recarga (saldría de pantalla completa)');
     nueva = true;
-    await p.clock.runFor(3 * 3600000 + 1000);
+    await p.clock.fastForward(3 * 3600000 + 1000);
     for(let i = 0; i < 80 && cargas < 2; i++) await p.waitForTimeout(25);
     assert.equal(cargas, 2);
     await ctx.close();
   }
 
   // De a pocas a la vez para no ahogar equipos modestos.
-  const tareas = [dondeExiste, recorrido, sinMigracion, configuracion, televisor, paginas, llamado, versiones,
+  const tareas = [dondeExiste, recorrido, variosEquipos, ritmo, sinArchivo, sinMigracion, configuracion, televisor, codigos, logos, relojMalo, otroDia, encabezadoMovil, llamado, versiones,
+    ...[[1366, 768], [540, 960], [720, 1280]].map(t => () => paginas(t)),
     ...[360, 390, 430].map(w => () => moduloMovil(w)),
-    ...[[1920, 1080], [3840, 2160], [1366, 768], [1280, 720], [1080, 1920], [1024, 768], [768, 1024], [430, 932], [390, 844], [360, 740]].map(t => () => tamano(t)),
+    ...[[1920, 1080], [3840, 2160], [1366, 768], [1280, 720], [1080, 1920], [1024, 768], [768, 1024], [744, 1133], [540, 960], [740, 360], [430, 932], [390, 844], [360, 740]].map(t => () => tamano(t)),
     ...[[json(respuesta([])), /No hay pacientes en espera/], [json(null), /no está disponible/], [json({error:'fecha'}), /Revisa la fecha/],
-      [r => r.fulfill({status:404, json:{}}), /todavía no está instalada/], [json(null), /Falta el enlace/, '']].map(m => () => mensajes(m))];
+      [r => r.fulfill({status:404, json:{}}), /todavía no está instalada/], [json(null), /Escribe el código/, '']].map(m => () => mensajes(m))];
   try {
     const fallas = [];
     await Promise.all(Array.from({length:4}, async () => {
