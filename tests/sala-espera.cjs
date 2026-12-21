@@ -63,6 +63,7 @@ const LOGO = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http:/
         b.update = d => { q.op = 'update'; q.datos = d; return b; };
         b.then = (ok, ko) => {
           window.__consultas.push(nombre);
+          if(window.__cuelga) return new Promise(() => {});
           if(window.__red) return Promise.resolve({data:null, error:{message:'Failed to fetch'}}).then(ok, ko);
           if(op.sinSQL && nombre === 'sala_espera_visitas') return Promise.resolve(falta("the table 'public.sala_espera_visitas'")).then(ok, ko);
           const filas = (window.__t[nombre] || []).filter(f => q.filtros.every(([c, v]) => String(f[c]) === String(v)) && (!q.en || q.en[1].includes(f[q.en[0]])));
@@ -86,6 +87,7 @@ const LOGO = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http:/
         const c = window.__t.citas.find(x => x.id === p_cita), t = window.__t.sala_espera_visitas;
         if(!c || !['pendiente', 'confirmada'].includes(c.estado)) return {data:null, error:{code:'P0001', message:'La cita ya no está abierta.'}};
         window.__pasos.push([p_cita, p_paso]);
+        if(window.__cuelga) await new Promise(() => {});
         await new Promise(r => setTimeout(r, window.__demora || 0));
         let v = t.find(x => x.cita_id === p_cita);
         if(['consulta', 'espera'].includes(p_paso) && v?.fecha !== c.fecha) return {data:null, error:{code:'P0001', message:'El paciente ya no está en la sala de espera.'}};
@@ -208,6 +210,37 @@ const LOGO = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http:/
     const vista = await p.textContent('#view-sala-espera');
     assert.doesNotMatch(vista, /Mora|Cruz|Paz/); assert.match(vista, /no tiene activada la sala de espera/);
     assert.equal(await menu(p), false);
+    await ctx.close();
+  }
+  // Con la red lenta el segundo toque cae cuando la lista acaba de moverse: tampoco mueve a otro.
+  async function toqueLento() {
+    const {ctx, p} = await abrirApp({width:1366, height:800});
+    await p.evaluate(() => navigate('sala-espera')); await p.waitForSelector('.sala-item');
+    const b = await p.locator('.sala-col-espera [data-cita="2"] .btn-primary').boundingBox(), punto = [b.x + b.width / 2, b.y + b.height / 2];
+    // Los dos toques salen dentro de la página: así el segundo cae justo al moverse la lista aunque el equipo vaya lento.
+    await p.evaluate(async ([x, y]) => {
+      const tocar = () => document.elementFromPoint(x, y).dispatchEvent(new MouseEvent('click', {bubbles:true, cancelable:true, detail:1, clientX:x, clientY:y}));
+      __demora = 900; tocar();
+      while(!document.querySelector('.sala-col-consulta [data-cita="2"]')) await new Promise(r => setTimeout(r, 5));
+      tocar();
+    }, punto);
+    assert.deepEqual(await p.evaluate(() => __pasos), [[2, 'consulta']], 'El toque repetido no pasa al siguiente');
+    await p.waitForTimeout(650); await p.mouse.click(...punto);
+    assert.deepEqual(await p.evaluate(() => __pasos.at(-1)), [3, 'consulta'], 'Un toque aparte sí cuenta');
+    await ctx.close();
+  }
+  // El servidor no contesta (no es lo mismo que fallar): se dice, y los minutos siguen.
+  async function sinRespuesta() {
+    const {ctx, p} = await abrirApp({width:1366, height:800}, {reloj:true});
+    await p.evaluate(() => navigate('sala-espera')); await p.waitForSelector('.sala-item');
+    await p.evaluate(() => { __cuelga = true; });
+    await p.clock.runFor(36000); await p.waitForSelector('.sala-sin-red');
+    await p.clock.runFor(120000);
+    assert.match(await p.textContent('.sala-col-espera [data-cita="2"]'), /4[01] min/);
+    await p.evaluate(() => { __avisos.length = 0; void SalaEspera.llego(4); });
+    await p.clock.runFor(15500); await esperar(p, () => /No se pudo cambiar: El servidor no respondió en 15 s/.test(__avisos.join()));
+    await p.evaluate(() => { __cuelga = false; });
+    await p.clock.runFor(40000); await p.waitForSelector('.sala-sin-red', {state:'detached'});
     await ctx.close();
   }
   // Con recepción ocupada (un cambio cada 15 s) lo de los otros equipos llega igual.
@@ -447,6 +480,23 @@ const LOGO = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http:/
     if(['1920x1080', '1366x768', '1080x1920', '768x1024', '540x960', '390x844'].includes(`${w}x${h}`)) await foto(p, `05-pantalla-${w}`);
     await ctx.close();
   }
+  // Al encender sin internet fallan los archivos: se vuelven a pedir solo esos, sin recargar la página.
+  async function reintentos() {
+    const intentos = {}; let cargas = 0;
+    const {ctx, p} = await pagina({width:1366, height:768}, {rpc:json(respuesta(PAC)), archivo:(r, u) => {
+      if(r.request().isNavigationRequest()) cargas++;
+      if(!/\/sala-espera(-pantalla)?\.(js|css)$/.test(u.pathname)) return false;
+      intentos[u.pathname] = (intentos[u.pathname] || 0) + 1;
+      if(intentos[u.pathname] > 2) return false;
+      r.abort(); return true;
+    }});
+    await p.clock.install({time:new Date()});
+    await p.goto(origen + '/sala-espera.html#' + CLAVE);
+    for(let i = 0; i < 2; i++) { await p.clock.runFor(15000); await p.waitForTimeout(150); }
+    await esperar(p, () => document.querySelectorAll('#filas .fila').length === 5 && getComputedStyle(document.querySelector('.cab')).display === 'flex');
+    assert.deepEqual([intentos, cargas], [{'/css/sala-espera.css':3, '/js/sala-espera-pantalla.js':3}, 1]);
+    await ctx.close();
+  }
   // Más pacientes de los que caben: se turnan por páginas y nadie queda fuera. También en
   // un televisor vertical con escala, que mide como un teléfono pero nadie lo desliza.
   async function paginas([width, height]) {
@@ -529,7 +579,7 @@ const LOGO = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http:/
   }
 
   // De a pocas a la vez para no ahogar equipos modestos.
-  const tareas = [dondeExiste, recorrido, variosEquipos, ritmo, sinArchivo, sinMigracion, configuracion, televisor, codigos, logos, relojMalo, otroDia, encabezadoMovil, llamado, versiones,
+  const tareas = [dondeExiste, recorrido, variosEquipos, toqueLento, sinRespuesta, reintentos, ritmo, sinArchivo, sinMigracion, configuracion, televisor, codigos, logos, relojMalo, otroDia, encabezadoMovil, llamado, versiones,
     ...[[1366, 768], [540, 960], [720, 1280]].map(t => () => paginas(t)),
     ...[360, 390, 430].map(w => () => moduloMovil(w)),
     ...[[1920, 1080], [3840, 2160], [1366, 768], [1280, 720], [1080, 1920], [1024, 768], [768, 1024], [744, 1133], [540, 960], [740, 360], [430, 932], [390, 844], [360, 740]].map(t => () => tamano(t)),

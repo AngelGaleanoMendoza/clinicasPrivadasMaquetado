@@ -11,8 +11,19 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- La letra no detiene la pantalla: si Google no responde, sale con la del equipo. -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-<!-- Al volver la luz, el televisor suele abrir la página antes de que haya internet: se reintenta solo. -->
-<link rel="stylesheet" href="css/sala-espera.css?v=20261221c" onerror="setTimeout(function(){location.reload()},15000)">
+<!-- Al volver la luz, el televisor suele abrir la página antes de que haya internet. Se vuelve a pedir
+     solo el archivo que falló: recargar sin red la cambia por la de error del navegador, y ahí se queda. -->
+<script>
+function reintentar(viejo) {
+  setTimeout(function () {
+    var nuevo = document.createElement(viejo.tagName);
+    if (viejo.href) { nuevo.rel = 'stylesheet'; nuevo.href = viejo.href; } else nuevo.src = viejo.src;
+    nuevo.onerror = function () { reintentar(nuevo); };
+    viejo.parentNode.replaceChild(nuevo, viejo);
+  }, 15000);
+}
+</script>
+<link rel="stylesheet" href="css/sala-espera.css?v=20261221c" onerror="reintentar(this)">
 </head>
 <body>
 <header class="cab">
@@ -61,6 +72,6 @@
   <span id="paginas" class="paginas" aria-hidden="true"></span>
   <button type="button" id="pantalla" class="pie-btn">Pantalla completa</button>
 </footer>
-<script src="js/sala-espera-pantalla.js?v=20261221c" onerror="setTimeout(function(){location.reload()},15000)"></script>
+<script src="js/sala-espera-pantalla.js?v=20261221c" onerror="reintentar(this)"></script>
 </body>
 </html>

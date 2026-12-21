@@ -104,10 +104,11 @@ const SalaEspera = (() => {
   }
 
   // Un doble clic en «Llegó» marcaba también al siguiente paciente: la lista ya se había
-  // movido y el segundo clic caía en su botón. El segundo, en el mismo punto, no cuenta.
-  let ultimoClic = { t:-1e4, x:0, y:0 };
+  // movido y el segundo clic caía en su botón. El segundo, en el mismo punto, no cuenta;
+  // con la red lenta se mide desde que la lista se movió, que es cuando estorba.
+  let ultimoClic = { t:-1e4, x:0, y:0 }, movida = -1e4;
   document.addEventListener('click', e => {
-    const repetido = e.timeStamp - ultimoClic.t < 600 && Math.hypot(e.clientX - ultimoClic.x, e.clientY - ultimoClic.y) < 24;
+    const repetido = e.timeStamp - Math.max(ultimoClic.t, movida) < 600 && Math.hypot(e.clientX - ultimoClic.x, e.clientY - ultimoClic.y) < 24;
     ultimoClic = { t:e.timeStamp, x:e.clientX, y:e.clientY };
     // Con el teclado (detail 0) no aplica: ahí el foco no salta al siguiente.
     if(repetido && e.detail && e.target.closest?.('#view-' + VISTA)) { e.stopPropagation(); e.preventDefault(); }
@@ -120,10 +121,11 @@ const SalaEspera = (() => {
     if(document.visibilityState !== 'visible' && visitasDe === currentClinicaId) return;
     const clinica = currentClinicaId, fecha = hoy(), antes = cambios;
     const vigente = () => clinica === currentClinicaId && currentView === VISTA && antes === cambios;
-    const [rc, rv, rcl] = await Promise.all([
+    // Un servidor que no contesta no da error: sin límite, la lista quedaría congelada sin decirlo.
+    const [rc, rv, rcl] = await _conLimite(Promise.all([
       ...['citas', 'sala_espera_visitas'].map(t => sb.from(t).select('*').eq('clinica_id', clinica).eq('fecha', fecha)),
       sb.from('clinicas').select('sala_espera,sala_espera_token').eq('id', clinica).maybeSingle()
-    ]);
+    ]), 15000, 'El servidor').catch(error => [{}, { error }, {}]);
     if(!vigente()) return;
     if(rcl.data) {
       Object.assign(currentClinica, { sala_espera:rcl.data.sala_espera, sala_espera_token:rcl.data.sala_espera_token });
@@ -165,8 +167,11 @@ const SalaEspera = (() => {
     : 'No se pudo cargar la sala de espera: ' + (e?.message || 'error desconocido');
 
   async function mover(id, paso, aviso) {
+    try { await cambiarPaso(id, paso, aviso); } finally { movida = performance.now(); }
+  }
+  async function cambiarPaso(id, paso, aviso) {
     cambios++;   // una actualización que venga en camino traería el estado anterior
-    const { data, error } = await sb.rpc('sala_espera_mover', { p_cita:id, p_paso:paso });
+    const { data, error } = await _conLimite(sb.rpc('sala_espera_mover', { p_cita:id, p_paso:paso }), 15000, 'El servidor').catch(error => ({ error }));
     cambios++;
     if(error) { toast(sinInstalar(error) ? motivoFallo(error) : 'No se pudo cambiar: ' + error.message, 'error'); await refrescar(); return; }
     // Otro equipo la reprogramó mientras aquí seguía en la lista de hoy: llegaría marcada para ese día.
