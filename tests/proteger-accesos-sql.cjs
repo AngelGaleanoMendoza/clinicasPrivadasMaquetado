@@ -61,7 +61,7 @@ const SUPER = {sub:U(1), email:'jefe@x.test'}, ANA = {sub:U(2), email:'ana@x.tes
 
     let r;
     for(let i = 0; i < 2; i++) r = await db.exec(migracion);
-    assert.deepEqual(r[r.length - 1].rows, [{candado_usuarios:1, politicas_usuarios:4, politicas_archivos:4, otras_politicas:'ninguna', usuarios_sin_cuenta:0}]);
+    assert.deepEqual(r[r.length - 1].rows, [{candado_usuarios:1, politicas_usuarios:4, politicas_archivos:4, otras_politicas:'ninguna', usuarios_sin_cuenta:0, super_admins:'Jefe'}]);
 
     const comprobar = async () => {
       // ── Lo que ya no se puede ──

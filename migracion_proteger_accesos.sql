@@ -93,6 +93,7 @@ END $$;
 -- otras_politicas: reglas creadas a mano que podrían mantener el hueco abierto.
 -- usuarios_sin_cuenta: perfiles cuyo correo nadie ha registrado todavía; quien se
 -- registre con él entraría como esa persona.
+-- super_admins: revisa que solo salgan personas que tú conoces.
 SELECT
   (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.profiles'::regclass
      AND tgname = 'trg_proteger_datos_de_acceso')                                      AS candado_usuarios,
@@ -108,4 +109,5 @@ SELECT
             AND policyname NOT IN ('pacientes_leer', 'pacientes_subir', 'pacientes_reemplazar', 'pacientes_borrar'))),
      'ninguna')                                                                        AS otras_politicas,
   (SELECT count(*) FROM public.profiles p WHERE nullif(btrim(p.email), '') IS NOT NULL
-     AND NOT EXISTS (SELECT 1 FROM auth.users u WHERE lower(u.email) = lower(btrim(p.email)))) AS usuarios_sin_cuenta;
+     AND NOT EXISTS (SELECT 1 FROM auth.users u WHERE lower(u.email) = lower(btrim(p.email)))) AS usuarios_sin_cuenta,
+  (SELECT string_agg(coalesce(nombre, email), ', ' ORDER BY nombre) FROM public.profiles WHERE rol = 'superadmin') AS super_admins;
