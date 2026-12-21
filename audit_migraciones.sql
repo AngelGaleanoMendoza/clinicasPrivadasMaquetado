@@ -181,9 +181,9 @@ WITH requisitos(orden, migracion, clase, objeto) AS (VALUES
 
   (24, 'sala_espera',                'columna',     'clinicas.sala_espera'),
   (24, 'sala_espera',                'columna',     'clinicas.sala_espera_token'),
-  (24, 'sala_espera',                'columna',     'citas.llegada_at'),
-  (24, 'sala_espera',                'columna',     'citas.consulta_at'),
-  (24, 'sala_espera',                'disparador',  'sala_espera_horas'),
+  (24, 'sala_espera',                'tabla',       'sala_espera_visitas'),
+  (24, 'sala_espera',                'politica',    'sala_espera_visitas_clinica'),
+  (24, 'sala_espera',                'funcion',     'sala_espera_mover'),
   (24, 'sala_espera',                'funcion',     'sala_espera_publica')
 
 ),

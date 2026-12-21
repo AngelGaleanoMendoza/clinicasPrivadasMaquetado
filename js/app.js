@@ -377,9 +377,7 @@ const fromP = r => ({ id:r.id, nombre:r.nombre, apellidos:r.apellidos, identific
 const toP   = x => ({ nombre:x.nombre, apellidos:x.apellidos, identificacion:x.identificacion||null, fecha_nac:x.fechaNac||null, sexo:x.sexo||null, sangre:x.sangre||null, telefono:x.telefono||null, email:x.email||null, direccion:x.direccion||null, alergias:x.alergias||null, estado:x.estado||'activo', emergencia:x.emergencia||null, observaciones:x.observaciones||null, fecha_registro:x.fechaRegistro||hoy(), foto_url:x.fotoUrl||null, clinica_id:currentClinicaId });
 const fromE = r => ({ id:r.id, pacienteId:r.paciente_id, peso:r.peso, talla:r.talla, presion:r.presion, temperatura:r.temperatura, enfermedadesCronicas:r.enfermedades_cronicas, cirugias:r.cirugias_previas, antecedentesFamiliares:r.antecedentes_familiares, vacunas:r.vacunas, tabaco:r.habito_tabaco||'no', alcohol:r.habito_alcohol||'no', actividadFisica:r.actividad_fisica||'sedentario', ocupacion:r.ocupacion, estadoCivil:r.estado_civil, observacionesMedicas:r.observaciones_medicas });
 const toE   = x => ({ paciente_id:x.pacienteId, peso:x.peso?Number(x.peso):null, talla:x.talla?Number(x.talla):null, presion:x.presion||null, temperatura:x.temperatura?Number(x.temperatura):null, enfermedades_cronicas:x.enfermedadesCronicas||null, cirugias_previas:x.cirugias||null, antecedentes_familiares:x.antecedentesFamiliares||null, vacunas:x.vacunas||null, habito_tabaco:x.tabaco||'no', habito_alcohol:x.alcohol||'no', actividad_fisica:x.actividadFisica||'sedentario', ocupacion:x.ocupacion||null, estado_civil:x.estadoCivil||null, observaciones_medicas:x.observacionesMedicas||null, clinica_id:currentClinicaId });
-const fromC = r => ({ id:r.id, pacienteId:r.paciente_id, mascotaId:r.mascota_id||null, medicoId:r.medico_id||null, fecha:r.fecha, hora:(r.hora||'').slice(0,5), duracionMin:r.duracion_min||30, motivo:r.motivo, tipo:r.tipo, estado:r.estado, notas:r.notas, motivoCancelacion:r.motivo_cancelacion||null,
-  // Sala de espera: solo se leen aquí; toC no las lleva para que editar la cita no las borre.
-  llegadaAt:r.llegada_at||null, consultaAt:r.consulta_at||null });
+const fromC = r => ({ id:r.id, pacienteId:r.paciente_id, mascotaId:r.mascota_id||null, medicoId:r.medico_id||null, fecha:r.fecha, hora:(r.hora||'').slice(0,5), duracionMin:r.duracion_min||30, motivo:r.motivo, tipo:r.tipo, estado:r.estado, notas:r.notas, motivoCancelacion:r.motivo_cancelacion||null });
 const toC  = x => ({ paciente_id:x.pacienteId||null, mascota_id:x.mascotaId||null, medico_id:x.medicoId||null, fecha:x.fecha, hora:x.hora, duracion_min:x.duracionMin||30, motivo:x.motivo, tipo:x.tipo||'consulta', estado:x.estado||'pendiente', notas:x.notas||null, motivo_cancelacion:x.motivoCancelacion||null, clinica_id:currentClinicaId });
 const fromM = r => ({
   id:r.id, pacienteId:r.paciente_id, mascotaId:r.mascota_id||null,
@@ -10796,9 +10794,12 @@ async function _construirBackupClinica() {
     (!x.mascota_id || !idsMascotas.has(String(x.mascota_id)))
   );
   const usuarios=(perfiles.data||[]).map(_sanitizarUsuarioBackup);
+  // La clave de la pantalla de sala de espera no viaja en el respaldo: abriría la
+  // lista de pacientes a quien reciba el archivo.
+  const {sala_espera_token:_claveSala, ...clinicaSinClave} = clinicaResp.data || {};
   return {
     app:'Lumea Med', tipo:'backup_clinica', schemaVersion:BACKUP_VERSION,
-    generadoEn:new Date().toISOString(), clinica:clinicaResp.data,
+    generadoEn:new Date().toISOString(), clinica:clinicaSinClave,
     generadoPor:{id:currentUser?.id||null,nombre:currentUser?.name||null,email:currentUser?.email||null,rol:currentUser?.key||null},
     alcance:{archivos:'Se conservan las URL y los metadatos; los binarios de Storage no se incrustan en este archivo.'},
     resumen:{pacientes:pacientes.length,mascotas:mascotas.length,usuarios:usuarios.length,citas:(t.citas||[]).length,medicaciones:(t.medicaciones||[]).length,notas:(t.notas||[]).length,examenes:(t.examenes||[]).length,
@@ -11116,6 +11117,7 @@ async function _restaurarBackupV2(b) {
   if(isSuperAdmin() && b.clinica) {
     const clinica={...b.clinica};
     delete clinica.id;
+    delete clinica.sala_espera_token;   // revivir una clave vieja reabriría un enlace ya cambiado
     const {error}=await sb.from('clinicas').update(clinica).eq('id',currentClinicaId);
     if(error) fallos.push(`clinicas: ${error.message}`);
     else restaurados.push('configuración de la clínica');

@@ -3,6 +3,17 @@
 -- Pegar y ejecutar en: Supabase > SQL Editor
 -- ============================================================
 
+-- Es la instalación INICIAL y se corre una sola vez, entera. Para una función
+-- nueva se corre solo su archivo migracion_*.sql. Repetir este desactivaría la
+-- restricción por red (migracion_acceso_red.sql), así que en una base que ya lo
+-- tiene se detiene aquí, sin cambiar nada.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'profiles' AND policyname = 'profiles_select') THEN
+    RAISE EXCEPTION 'Esta base ya tiene la instalación inicial: no hace falta correr rls_setup.sql otra vez. Corre solo el archivo migracion_*.sql de la función nueva. No se cambió nada.';
+  END IF;
+END $$;
+
 -- PASO 1: Funciones helper (SECURITY DEFINER evita recursión)
 -- ============================================================
 
@@ -1120,13 +1131,14 @@ END $$;
 -- ============================================================
 -- Órdenes médicas (migracion_ordenes_medicas.sql): catálogo de pruebas de
 -- laboratorio y estudios radiológicos de cada clínica, y las órdenes con sus
--- resultados. Cada clínica ve y escribe solo lo suyo. Se protege aquí también
--- por si las tablas ya existen.
+-- resultados. Los tiempos de la sala de espera (migracion_sala_espera.sql) van
+-- igual. Cada clínica ve y escribe solo lo suyo. Se protege aquí también por si
+-- las tablas ya existen.
 -- ============================================================
 DO $$
 DECLARE t TEXT;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['catalogo_examenes','ordenes_medicas'] LOOP
+  FOREACH t IN ARRAY ARRAY['catalogo_examenes','ordenes_medicas','sala_espera_visitas'] LOOP
     IF to_regclass('public.' || t) IS NOT NULL THEN
       EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
       EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', t || '_clinica', t);

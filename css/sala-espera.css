@@ -1,6 +1,7 @@
 /* Pantalla de sala de espera (sala-espera.html). Se lee de lejos en un televisor:
    en horizontal los tamaños siguen al alto de la pantalla; en el teléfono la
-   tabla pasa a tarjetas. */
+   tabla pasa a tarjetas. Las separaciones van con márgenes y grid-gap: los
+   navegadores de televisor anteriores a 2021 no entienden «gap» en flex. */
 :root{--tinta:#0F1F3D;--suave:#55647F;--linea:#DCE3EE;--fondo:#F2F5FA;--papel:#fff;--azul:#1D4ED8;--azul-luz:#E4ECFF;--verde:#0B7A55;--verde-luz:#DDF5EA;--u:1vh}
 *{box-sizing:border-box;margin:0}
 [hidden]{display:none!important}
@@ -8,34 +9,35 @@ html,body{height:100%}
 body{display:flex;flex-direction:column;background:var(--fondo);color:var(--tinta);font-family:Inter,system-ui,sans-serif;font-size:calc(var(--u)*2.5);overflow:hidden}
 body.quieto{cursor:none}
 
-.cab{display:flex;align-items:center;justify-content:space-between;gap:3vw;padding:calc(var(--u)*2) 3vw;background:var(--papel);border-bottom:1px solid var(--linea)}
-.cab-marca{display:flex;align-items:center;gap:1.4vw;min-width:0}
-.cab-logo{height:calc(var(--u)*10);max-width:24vw;object-fit:contain}
-.cab-nombre{font:600 calc(var(--u)*3.8)/1.15 Outfit,sans-serif;overflow-wrap:anywhere}
+.cab{display:flex;align-items:center;justify-content:space-between;padding:calc(var(--u)*2) 3vw;background:var(--papel);border-bottom:1px solid var(--linea)}
+.cab-marca{display:flex;align-items:center;min-width:0;margin-right:3vw}
+.cab-logo{height:calc(var(--u)*10);max-width:24vw;object-fit:contain;margin-right:1.4vw}
+.cab-nombre{font:600 calc(var(--u)*3.8)/1.15 Outfit,sans-serif;word-break:break-word}
 .cab-hora{text-align:right;flex-shrink:0}
 .cab-hora time{display:block;font:600 calc(var(--u)*6)/1 Outfit,sans-serif;font-variant-numeric:tabular-nums}
 .cab-hora span{display:block;margin-top:calc(var(--u)*.8);color:var(--suave);font-size:calc(var(--u)*2.2)}
 .cab-hora span::first-letter{text-transform:uppercase}
 
 main{flex:1;min-height:0;display:flex;flex-direction:column;padding:calc(var(--u)*2.6) 3vw 0}
-.tit{display:flex;align-items:flex-end;justify-content:space-between;gap:2vw;margin-bottom:calc(var(--u)*2.2)}
-.tit h1{font:600 calc(var(--u)*6)/1 Outfit,sans-serif;letter-spacing:-.01em}
-.cifras{display:flex;gap:2.4vw}
+.tit{display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:calc(var(--u)*2.2)}
+.tit h1{font:600 calc(var(--u)*6)/1 Outfit,sans-serif;letter-spacing:-.01em;margin-right:1vw}
+.cifras{display:flex}
+.cifras div{margin-left:2.4vw}
 .cifras dt{color:var(--suave);font-size:calc(var(--u)*1.9);white-space:nowrap}
 .cifras dd{font:600 calc(var(--u)*3.8)/1.15 Outfit,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
 
 .lista{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--papel);border:1px solid var(--linea);border-radius:calc(var(--u)*1.6);overflow:hidden}
 #filas{flex:1;min-height:0;overflow:hidden}
-.fila{display:grid;grid-template-columns:minmax(0,3.3fr) minmax(0,2.9fr) minmax(0,1.1fr) minmax(0,1.5fr) minmax(0,1.5fr);align-items:center;gap:1.6vw;padding:0 1.8vw;height:calc(var(--u)*10.4);border-top:1px solid var(--linea)}
+.fila{display:grid;grid-template-columns:minmax(0,3.3fr) minmax(0,2.9fr) minmax(0,1.1fr) minmax(0,1.5fr) minmax(0,1.5fr);align-items:center;grid-gap:1.6vw;padding:0 1.8vw;height:calc(var(--u)*10.4);border-top:1px solid var(--linea)}
 .fila-cab{height:calc(var(--u)*5.4);border-top:0;color:var(--suave);font-size:calc(var(--u)*2);font-weight:500;flex-shrink:0}
-.pac{font-size:calc(var(--u)*3.5);font-weight:600;line-height:1.12;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-.med b{display:block;font-weight:600;font-size:calc(var(--u)*2.6);line-height:1.15;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.pac{font-size:calc(var(--u)*3.5);font-weight:600;line-height:1.12;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;padding-bottom:.14em;margin-bottom:-.14em}
+.med b{display:block;font-weight:600;font-size:calc(var(--u)*2.6);line-height:1.15;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;padding-bottom:.14em;margin-bottom:-.14em}
 .med span{display:block;color:var(--suave);font-size:calc(var(--u)*2.2);margin-top:calc(var(--u)*.3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hora,.tiempo{font-variant-numeric:tabular-nums;white-space:nowrap}
 .hora{color:var(--suave)}
 .tiempo{font-weight:600;font-size:calc(var(--u)*3.3)}
 .der{text-align:right}
-.est{justify-self:start;padding:calc(var(--u)*.8) calc(var(--u)*1.8);border-radius:99px;background:var(--azul-luz);color:var(--azul);font-weight:600;font-size:calc(var(--u)*2.3);white-space:nowrap}
+.est{display:inline-block;padding:calc(var(--u)*.8) calc(var(--u)*1.8);border-radius:99px;background:var(--azul-luz);color:var(--azul);font-weight:600;font-size:calc(var(--u)*2.3);white-space:nowrap}
 .en-consulta{background:#F3FBF7}
 .en-consulta .est{background:var(--verde-luz);color:var(--verde)}
 .en-consulta .tiempo{color:var(--suave);font-weight:500}
@@ -43,13 +45,13 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:calc(var(--u
 @keyframes llamado{50%{background:#BDEBD6}}
 .vacio{margin:auto;padding:4vw;color:var(--suave);font-size:calc(var(--u)*3.4);text-align:center}
 
-.mensaje{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(var(--u)*2);padding:6vw;text-align:center}
+.mensaje{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:6vw;text-align:center}
 .mensaje h1{font:600 calc(var(--u)*5)/1.15 Outfit,sans-serif}
-.mensaje p{max-width:34em;color:var(--suave);line-height:1.5}
+.mensaje p{max-width:34em;margin-top:calc(var(--u)*2);color:var(--suave);line-height:1.5}
 
-.pie{display:flex;align-items:center;gap:2vw;min-height:calc(var(--u)*6);padding:calc(var(--u)*.8) 3vw;color:var(--suave);font-size:calc(var(--u)*1.9)}
+.pie{display:flex;align-items:center;min-height:calc(var(--u)*6);padding:calc(var(--u)*.8) 3vw;color:var(--suave);font-size:calc(var(--u)*1.9)}
 .pie .paginas{margin-left:auto;font-variant-numeric:tabular-nums}
-.pie-btn{font:500 calc(var(--u)*1.9) Inter,sans-serif;color:var(--tinta);background:var(--papel);border:1px solid var(--linea);border-radius:8px;padding:calc(var(--u)*.8) calc(var(--u)*1.6);cursor:pointer}
+.pie-btn{font:500 calc(var(--u)*1.9) Inter,sans-serif;color:var(--tinta);background:var(--papel);border:1px solid var(--linea);border-radius:8px;padding:calc(var(--u)*.8) calc(var(--u)*1.6);cursor:pointer;margin-left:2vw}
 .pie-btn:focus-visible{outline:3px solid var(--azul);outline-offset:2px}
 body.completa .pie-btn{display:none}
 .falla{color:#9A3412;font-weight:600}
@@ -68,20 +70,21 @@ body.completa .pie-btn{display:none}
   html,body{height:auto;min-height:100%}
   body{min-height:100vh;overflow:auto}
   .cab{padding:12px 16px}
-  .cab-logo{height:46px;max-width:34vw}
+  .cab-logo{height:46px;max-width:34vw;margin-right:10px}
   .cab-nombre{font-size:17px}
   .cab-hora time{font-size:24px}
   .cab-hora span{font-size:12px}
-  .cab-marca{gap:10px}
+  .cab-marca{margin-right:16px}
   main{padding:18px 16px 0}
   .tit{display:block}
   .tit h1{font-size:27px}
-  .cifras{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px;margin-top:14px}
+  .cifras{display:grid;grid-template-columns:1fr 1fr;grid-gap:10px 16px;margin-top:14px}
+  .cifras div{margin-left:0}
   .cifras dt{font-size:13px}
   .cifras dd{font-size:22px}
   .lista{flex:none;border-radius:12px}
   .fila-cab{display:none}
-  .fila{height:auto;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;padding:14px;font-size:15px}
+  .fila{height:auto;grid-template-columns:minmax(0,1fr) auto;grid-gap:6px 12px;padding:14px;font-size:15px}
   .fila:first-child{border-top:0}
   .pac{font-size:18px;grid-column:1/-1;-webkit-line-clamp:4}
   .med{grid-column:1/-1}
@@ -95,5 +98,13 @@ body.completa .pie-btn{display:none}
   .mensaje p{font-size:15px}
   .pie{padding:12px 16px;font-size:13px}
   .pie-btn{display:none}
+}
+/* Televisores de 2018 o antes: sin grid, las columnas se reparten con flex. */
+@supports not (display:grid){
+  .fila{display:flex;grid-gap:0}
+  .fila>*{flex:0 0 auto;width:13.5%;padding-right:1.6vw}
+  .fila>:first-child{flex-grow:1;width:30%}
+  .fila>:nth-child(2){width:28%}
+  .fila>:last-child{width:15%;padding-right:0}
 }
 @media (prefers-reduced-motion:reduce){.recien{animation:none;background:#BDEBD6}}
