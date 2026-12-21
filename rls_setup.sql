@@ -1178,3 +1178,79 @@ BEGIN
     GRANT USAGE,SELECT ON SEQUENCE public.laboratorio_solicitudes_id_seq,public.laboratorio_muestras_id_seq TO authenticated;
   END IF;
 END $rls_laboratorio$;
+
+-- ============================================================
+-- Proteger accesos (migracion_proteger_accesos.sql, mismo contenido): solo el Super
+-- Admin crea, cambia o borra usuarios, y solo el personal de una clínica toca los
+-- archivos de pacientes. Va al final porque reemplaza a las políticas de los pasos
+-- 2, 8 y 9, que eran más abiertas.
+-- ============================================================
+-- 1. ¿La sesión es de alguien que trabaja aquí? A propósito no mira la red de la
+-- clínica: de eso ya se encarga get_my_clinica_id() con los datos.
+CREATE OR REPLACE FUNCTION public.es_personal()
+RETURNS boolean LANGUAGE sql SECURITY DEFINER STABLE SET search_path = '' AS $$
+  SELECT public.is_superadmin() OR EXISTS (
+    SELECT 1 FROM public.profiles p
+    WHERE auth.uid() IS NOT NULL AND p.clinica_id IS NOT NULL
+      AND (p.id = auth.uid() OR lower(p.email) = lower(nullif(auth.jwt() ->> 'email', ''))));
+$$;
+REVOKE ALL ON FUNCTION public.es_personal() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.es_personal() TO authenticated;
+
+-- 2. Candado en la propia tabla: vale aunque después se vuelva a crear una política
+-- más abierta. Es una lista de lo permitido: una columna nueva nace protegida. Las
+-- dos últimas son por si la tabla lleva una fecha de modificación automática.
+CREATE OR REPLACE FUNCTION public.proteger_datos_de_acceso()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  v_libres CONSTANT text[] := ARRAY['ultimo_acceso', 'intentos_fallidos', 'bloqueado', 'updated_at', 'actualizado_en'];
+BEGIN
+  IF auth.uid() IS NOT NULL AND NOT public.is_superadmin() THEN
+    IF TG_OP <> 'UPDATE' THEN
+      RAISE EXCEPTION 'Solo el Super Admin puede crear o borrar usuarios.' USING ERRCODE = '42501';
+    ELSIF (to_jsonb(NEW) - v_libres) IS DISTINCT FROM (to_jsonb(OLD) - v_libres) THEN
+      RAISE EXCEPTION 'Solo el Super Admin puede cambiar los datos de un usuario.' USING ERRCODE = '42501';
+    END IF;
+  END IF;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_proteger_datos_de_acceso ON public.profiles;
+CREATE TRIGGER trg_proteger_datos_de_acceso
+  BEFORE INSERT OR UPDATE OR DELETE ON public.profiles
+  FOR EACH ROW EXECUTE FUNCTION public.proteger_datos_de_acceso();
+
+-- 3. Políticas de usuarios. La de lectura no cambia.
+DROP POLICY IF EXISTS "profiles_insert" ON public.profiles;
+CREATE POLICY "profiles_insert" ON public.profiles FOR INSERT TO authenticated
+  WITH CHECK (public.is_superadmin());
+DROP POLICY IF EXISTS "profiles_delete" ON public.profiles;
+CREATE POLICY "profiles_delete" ON public.profiles FOR DELETE TO authenticated
+  USING (public.is_superadmin());
+DROP POLICY IF EXISTS "profiles_update" ON public.profiles;
+CREATE POLICY "profiles_update" ON public.profiles FOR UPDATE TO authenticated
+  USING (public.is_superadmin() OR id = auth.uid()
+    OR lower(email) = lower(nullif(auth.jwt() ->> 'email', '')))
+  WITH CHECK (public.is_superadmin() OR id = auth.uid()
+    OR lower(email) = lower(nullif(auth.jwt() ->> 'email', '')));
+
+-- 4. Archivos de pacientes. Si Supabase no dejara cambiarlas desde aquí, lo de
+-- arriba queda aplicado igual y la verificación lo dice (politicas_archivos = 0).
+DO $$
+BEGIN
+  DROP POLICY IF EXISTS "pacientes_leer"       ON storage.objects;
+  DROP POLICY IF EXISTS "pacientes_subir"      ON storage.objects;
+  DROP POLICY IF EXISTS "pacientes_reemplazar" ON storage.objects;
+  DROP POLICY IF EXISTS "pacientes_borrar"     ON storage.objects;
+  CREATE POLICY "pacientes_leer" ON storage.objects FOR SELECT TO authenticated
+    USING (bucket_id = 'Pacientes' AND public.es_personal());
+  CREATE POLICY "pacientes_subir" ON storage.objects FOR INSERT TO authenticated
+    WITH CHECK (bucket_id = 'Pacientes' AND public.es_personal());
+  CREATE POLICY "pacientes_reemplazar" ON storage.objects FOR UPDATE TO authenticated
+    USING (bucket_id = 'Pacientes' AND public.es_personal())
+    WITH CHECK (bucket_id = 'Pacientes' AND public.es_personal());
+  CREATE POLICY "pacientes_borrar" ON storage.objects FOR DELETE TO authenticated
+    USING (bucket_id = 'Pacientes' AND public.es_personal());
+EXCEPTION WHEN insufficient_privilege THEN
+  RAISE WARNING 'Las políticas de archivos no se pudieron cambiar desde aquí: %', SQLERRM;
+END $$;

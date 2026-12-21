@@ -117,7 +117,9 @@ CREATE POLICY "profiles_select" ON public.profiles FOR SELECT
     OR clinica_id = public.get_my_clinica_id()
   );
 
--- Y poder corregir el propio id (es lo que hace resolverPerfil al entrar)
+-- Actualizar la propia fila: al entrar se guarda el último acceso y se reinicia el
+-- contador de intentos. Nadie más que el Super Admin toca la de otra persona; qué
+-- columnas puede cambiar cada quien lo decide migracion_proteger_accesos.sql.
 DROP POLICY IF EXISTS "profiles_update" ON public.profiles;
 CREATE POLICY "profiles_update" ON public.profiles FOR UPDATE
   TO authenticated
@@ -126,14 +128,12 @@ CREATE POLICY "profiles_update" ON public.profiles FOR UPDATE
     OR (auth.uid() IS NOT NULL
         AND lower(email) = lower(nullif(auth.jwt() ->> 'email', '')))
     OR public.is_superadmin()
-    OR clinica_id = public.get_my_clinica_id()
   )
   WITH CHECK (
     id = auth.uid()
     OR (auth.uid() IS NOT NULL
         AND lower(email) = lower(nullif(auth.jwt() ->> 'email', '')))
     OR public.is_superadmin()
-    OR clinica_id = public.get_my_clinica_id()
   );
 
 COMMIT;

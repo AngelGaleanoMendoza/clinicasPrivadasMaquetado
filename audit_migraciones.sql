@@ -184,7 +184,10 @@ WITH requisitos(orden, migracion, clase, objeto) AS (VALUES
   (24, 'sala_espera',                'tabla',       'sala_espera_visitas'),
   (24, 'sala_espera',                'politica',    'sala_espera_visitas_clinica'),
   (24, 'sala_espera',                'funcion',     'sala_espera_mover'),
-  (24, 'sala_espera',                'funcion',     'sala_espera_publica')
+  (24, 'sala_espera',                'funcion',     'sala_espera_publica'),
+
+  (25, 'proteger_accesos',           'funcion',     'es_personal'),
+  (25, 'proteger_accesos',           'disparador',  'trg_proteger_datos_de_acceso')
 
 ),
 
