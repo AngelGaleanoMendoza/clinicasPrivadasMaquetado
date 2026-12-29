@@ -22,6 +22,7 @@
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js" defer></script>
 <link rel="stylesheet" href="css/styles.css?v=20261221salac">
 <link rel="stylesheet" href="css/calendario.css?v=20261211">
+<link rel="stylesheet" href="css/conciliacion-fisica.css?v=20261229">
 </head>
 <body>
 <script>
@@ -889,6 +890,7 @@
               <button class="btn btn-secondary btn-sm" onclick="openModalSalida()">📤 Salida</button>
               <button class="btn btn-secondary btn-sm" onclick="abrirNuevaCompra()" title="Registrar una compra a un proveedor, con su costo">🛒 Compra</button>
               <button class="btn btn-secondary btn-sm" onclick="ExcelImportacion.abrir('inventario')">Importar Excel</button>
+              <button class="btn btn-secondary btn-sm" id="btn-conciliar-fisico" style="display:none" onclick="ConciliacionFisica.abrir()">Conciliación física</button>
               <button class="btn btn-secondary btn-sm" id="btn-importar-minsa" onclick="abrirSelectorMINSA()" style="display:none">📋 Catálogo MINSA</button>
               <button class="btn btn-danger btn-sm" id="btn-borrar-inventario" onclick="eliminarTodoInventario()" style="display:none">🗑️ Borrar todo</button>
               <button class="btn btn-primary btn-sm" onclick="openModalProducto()">+ Producto</button>
@@ -3414,6 +3416,32 @@
   </div>
 </div>
 
+<div class="modal-overlay" id="modal-conteo">
+  <section class="modal modal-fit-screen" role="dialog" aria-modal="true" aria-labelledby="cf-titulo">
+    <div class="cf-cuerpo">
+      <small id="cf-empresa"></small>
+      <h2 id="cf-titulo">Conciliación física</h2>
+      <p>Sube el inventario físico de toda la empresa. Solo se revisan las filas amarillas. Los ajustes conservan las ventas y los movimientos posteriores al corte.</p>
+      <div class="cf-campos">
+        <label>Excel del conteo<input type="file" accept=".xlsx" id="cf-archivo"></label>
+        <label>Fecha efectiva del conteo<input type="date" id="cf-fecha"></label>
+        <button type="button" class="btn btn-secondary" id="cf-revisar" disabled>Volver a revisar</button>
+      </div>
+      <div id="cf-mensaje" role="status" aria-live="polite"></div>
+      <div id="cf-vista"></div>
+      <details id="cf-historial">
+        <summary>Historial de conciliaciones</summary>
+        <div id="cf-recibos"></div>
+      </details>
+    </div>
+    <footer class="modal-footer">
+      <div id="cf-resumen" aria-live="polite"></div>
+      <button type="button" class="btn btn-secondary" id="cf-cerrar">Cerrar</button>
+      <button type="button" class="btn btn-primary" id="cf-confirmar" disabled>Confirmar correcciones</button>
+    </footer>
+  </section>
+</div>
+
 <div class="modal-overlay" id="modal-importar-excel">
   <section class="modal modal-lg excel-modal" role="dialog" aria-modal="true" aria-labelledby="excel-titulo">
     <h2 id="excel-titulo">Importar Excel</h2>
@@ -3493,12 +3521,13 @@
   </section>
 </div>
 <script src="js/calendario.js?v=20261211" defer></script>
-<script src="js/app.js?v=20261221compras" defer></script>
+<script src="js/app.js?v=20261229conteo" defer></script>
+<script src="js/conciliacion-fisica.js?v=20261229" defer></script>
 <script src="js/aviso-version.js?v=20261218" defer></script>
 <script src="js/camara-paciente.js?v=20261214" defer></script>
 <script src="js/laboratorio.js?v=20261211" defer></script>
 <script src="js/reportes-zip.js?v=20261207retencionescobros" defer></script>
-<script src="js/importar-excel.js?v=20261202fecha" defer></script>
+<script src="js/importar-excel.js?v=20261229conteo" defer></script>
 <script src="js/catalogo-examenes-base.js?v=20261215base" defer></script>
 <script src="js/sala-espera.js?v=20261221d" defer></script>
 <script src="js/ordenes-medicas.js?v=20261216cedula" defer></script>

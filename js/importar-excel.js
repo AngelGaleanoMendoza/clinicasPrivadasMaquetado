@@ -410,6 +410,18 @@ const ExcelImportacion = (() => {
         }
         if (archivo.size > 5 * 1024 * 1024) throw new Error('Supera el máximo de 5 MB por archivo.');
         const hojas = await leerArchivo(archivo);
+        if (!activo(e)) return;
+        // El saldo de una toma física es una referencia. Nunca crear productos
+        // o una segunda apertura con este archivo, aunque se use Importar Excel.
+        if (esEmpresaMedica() && hojas.some(h => h.filas.slice(0,20).some(f =>
+          normal(f.celdas[0]?.valor)==='producto' && normal(f.celdas[2]?.valor)==='existencia' &&
+          normal(f.celdas[5]?.valor)==='conteo fisico'))) {
+          if (archivos.length!==1 || !window.ConciliacionFisica?.permitido())
+            throw new Error('Un administrador debe cargar este conteo por separado en Inventario → Conciliación física.');
+          cerrar();
+          window.ConciliacionFisica.abrir(archivo);
+          return;
+        }
         const clasificadas = hojas.map(h => detectar({...h, archivo:archivo.name, encabezado:h.filas[0]?.numero, tipo:'', mapa:{}, fijos:{}}));
         if (archivos.length>1 && clasificadas.some(h=>h.tipo==='control_inventario')) {
           const contenido=new Uint8Array(await archivo.arrayBuffer());

@@ -12082,6 +12082,8 @@ let invTab = 'productos', invCatFiltro = '', invMovTipo = '', repInvTab = 'dia';
 let editingProdId = null;
 
 function renderInventario() {
+  const conciliar = document.getElementById('btn-conciliar-fisico');
+  if(conciliar) conciliar.style.display = window.ConciliacionFisica?.permitido() ? '' : 'none';
   const hoy2 = hoy();
   const entHoy  = C.mov.filter(m=>m.tipo==='entrada'&&m.fecha===hoy2).reduce((s,m)=>s+m.cantidad,0);
   const salHoy  = C.mov.filter(m=>m.tipo==='salida' &&m.fecha===hoy2).reduce((s,m)=>s+m.cantidad,0);
@@ -13656,8 +13658,52 @@ async function _registrarPagoProveedor({ compraId, proveedor, numero, fecha, mon
 const _motivoCompra = (proveedor, numero) => `Compra a ${proveedor}${numero ? ' · Fact. ' + numero : ''}`;
 const _descripcionPagoCompra = (proveedor, numero) => `Pago a ${proveedor}${numero ? ' (fact. ' + numero + ')' : ''}`;
 
+// La compra puede tener salidas posteriores. Aplicar una sola diferencia por
+// producto evita reponer lo vendido al quitar y volver a sumar toda la factura.
+function _saldoEdicionCompra(p, viejos, nuevos) {
+  const cantidad = lista => _r4(lista.reduce((s, l) => s + l.cantidad, 0));
+  const valor = lista => lista.reduce((s, l) => s + l.cantidad * l.costo, 0);
+  const antes = cantidad(viejos), despues = cantidad(nuevos);
+  const stock = _r4(p.stock + _r4(despues - antes));
+  if(stock <= 0) return { stock, costo:p.costo };
+
+  // Conservar el promedio ponderado. Si ya salió parte de la cantidad
+  // original, valorar las unidades que siguen disponibles en cada lote.
+  const disponibles = lista => lista.map(l => ({ ...l, cantidad:_r4(l.cantidad - _consumoLoteCompra(l)) }));
+  // Si todos los lotes explican el saldo, otra compra puede haber repuesto
+  // las unidades vendidas. Con saldo histórico sin lote, mantener el cálculo
+  // de costo promedio anterior cuando la compra completa cabe en el saldo.
+  const cubierto = _r4(C.lotes.reduce((n,l) => n + (l.invId === p.id ? l.disponible : 0), 0));
+  const porLote = p.stock < antes || (p.stock === cubierto && viejos.some(i => i.loteId));
+  const previos = porLote ? disponibles(viejos) : viejos;
+  const actuales = porLote ? disponibles(nuevos) : nuevos;
+  if(antes === despues && valor(previos) === valor(actuales)) return { stock, costo:p.costo };
+  const base = _r4(p.stock - cantidad(previos));
+  let costo = p.costo;
+  if(base > 0 && costo != null) {
+    const previo = (p.stock * costo - valor(previos)) / base;
+    if(previo >= 0) costo = previo;
+  }
+  const entradas = cantidad(actuales);
+  if(entradas > 0) costo = _costoPromedio(base, costo, entradas, valor(actuales) / entradas);
+  return { stock, costo:costo == null ? null : _r4(costo) };
+}
+
 // Valida que la compra se pueda cambiar así. Devuelve el motivo o ''.
 function _problemaEdicionCompra(c, lineas, fecha) {
+  const vigente = C.comp.find(x => x.id === c.id);
+  if(!vigente || vigente.estado === 'anulada' || (c !== vigente && JSON.stringify(c) !== JSON.stringify(vigente))
+      || lineas.some(l => l.itemId && !c.items.some(i => i.id === l.itemId && i.invId === l.invOriginal)))
+    return 'La compra cambió mientras la editabas. Vuelve a abrirla para ver los datos vigentes.';
+  if(lineas.some(l => Number(l.cantidad.toFixed(3)) !== l.cantidad))
+    return 'Las cantidades de la compra admiten hasta tres decimales.';
+  if([...c.items, ...lineas].some(l => !C.inv.some(p => p.id === l.invId) || (l.loteId && !C.lotes.some(x => x.id === l.loteId))))
+    return 'No se encuentra un producto o lote de esta compra. Actualiza el inventario y vuelve a intentarlo.';
+  for(const i of c.items.filter(i => i.loteId)) {
+    const lote = C.lotes.find(x => x.id === i.loteId);
+    if(lote.invId !== i.invId || lote.compraId !== c.id || lote.inicial !== i.cantidad || lote.disponible > lote.inicial)
+      return 'El lote ya no coincide con la compra. Revisa las existencias antes de editarla.';
+  }
   const conservadas = new Set(lineas.filter(l => l.itemId).map(l => l.itemId));
   for(const l of lineas.filter(l => l.loteId)) {
     const consumido = _consumoLoteCompra(l);
@@ -13684,7 +13730,7 @@ function _problemaEdicionCompra(c, lineas, fecha) {
   lineas.forEach(l => despues.set(l.invId, _r4((despues.get(l.invId) || 0) + l.cantidad)));
   for(const [invId, q] of antes) {
     const p = C.inv.find(x => x.id === invId);
-    if(p && _r4(p.stock - q + (despues.get(invId) || 0)) < 0)
+    if(_r4(p.stock - q + (despues.get(invId) || 0)) < 0)
       return `Ya salió parte de lo que entró de ${p.nombre}: la cantidad no puede bajar de ${_cant(_r4(q - p.stock))} ${p.unidad}.`;
   }
   return '';
@@ -13714,6 +13760,23 @@ async function _guardarEdicionCompra(c, { proveedorId, proveedor, fecha, numero,
   }
   const conLotes = _comprasConLotes();
   const btn = document.getElementById('btn-guardar-compra');
+  if(btn.disabled || _compraEditando !== c) return;
+  // Identificar las entradas antes de escribir. Nunca inventar una salida
+  // compensatoria si el movimiento original falta en el kárdex.
+  const motivoAnterior = _motivoCompra(_nombreProveedor(c.proveedorId), c.numeroFactura);
+  const motivo = _motivoCompra(proveedor, numero);
+  const reemplazar = new Set(), conservar = new Set();
+  for(const i of c.items) {
+    if(motivo === motivoAnterior && fecha === c.fecha &&
+      lineas.some(l => l.itemId === i.id && l.invId === i.invId && l.cantidad === i.cantidad)) {
+      conservar.add(i.id);
+      continue;
+    }
+    const m = C.mov.find(x => !reemplazar.has(x.id) && x.tipo === 'entrada' && x.invId === i.invId && x.fecha === c.fecha
+      && x.motivo === motivoAnterior && Math.abs(x.cantidad - i.cantidad) < 0.0005);
+    if(!m) { toast(`Falta la entrada original de ${escAttr(i.descripcion)}. Revisa el kárdex antes de cambiar la compra.`, 'error'); return; }
+    reemplazar.add(m.id);
+  }
   btn.disabled = true;
   setLoading(true);
   const avisos = [];
@@ -13770,11 +13833,17 @@ async function _guardarEdicionCompra(c, { proveedorId, proveedor, fecha, numero,
     terminado = true;
     // Los lotes que se conservan toman la nueva cantidad (menos lo ya vendido) y el nuevo costo.
     if(conLotes) {
-      const conservadosLote = new Set();
-      for(const l of lineas.filter(reusa)) {
-        conservadosLote.add(l.loteId);
-        const { error } = await sb.from('inventario_lotes').update({ lote:String(l.lote || '').trim() || l.loteOriginal, proveedor_id:proveedorId,
-          fecha_ingreso:fecha, cantidad_inicial:l.cantidad, cantidad_disponible:Math.max(0, _r4(l.cantidad - _consumoLoteCompra(l))), costo_unitario:l.costo }).eq('id', l.loteId);
+      const reutilizadas = lineas.filter(reusa);
+      const conservadosLote = new Set(reutilizadas.map(l => l.loteId));
+      for(const l of reutilizadas) {
+        const lote = C.lotes.find(x => x.id === l.loteId);
+        const cambios = { lote:String(l.lote || '').trim() || l.loteOriginal, proveedor_id:proveedorId, fecha_ingreso:fecha, costo_unitario:l.costo };
+        if(l.cantidad !== lote.inicial) {
+          cambios.cantidad_inicial = l.cantidad;
+          cambios.cantidad_disponible = _r4(l.cantidad - _consumoLoteCompra(l));
+        } else if(cambios.lote === lote.lote && proveedorId === lote.proveedorId && fecha === lote.fecha && l.costo === lote.costo) continue;
+        const { error } = await sb.from('inventario_lotes').update(cambios).eq('id', l.loteId)
+          .eq('cantidad_inicial', lote.inicial).eq('cantidad_disponible', lote.disponible).select('id').single();
         if(error) { avisos.push('los lotes'); break; }
       }
       for(const l of C.lotes.filter(x => x.compraId === c.id && !conservadosLote.has(x.id))) {
@@ -13783,32 +13852,22 @@ async function _guardarEdicionCompra(c, { proveedorId, proveedor, fecha, numero,
         if(error) { avisos.push('los lotes'); break; }
       }
     }
-    // Existencias y costo promedio: se quita lo que entró antes y entra lo nuevo.
+    // No sobrescribir existencias por un cambio de notas, impuestos o fecha.
     const productos = new Set([...c.items.map(i => i.invId), ...lineas.map(l => l.invId)]);
     for(const invId of productos) {
       const p = C.inv.find(x => x.id === invId);
       if(!p) continue;
       const viejos = c.items.filter(i => i.invId === invId), nuevos = lineas.filter(l => l.invId === invId);
-      const cantAntes = _r4(viejos.reduce((s, i) => s + i.cantidad, 0)), valorAntes = viejos.reduce((s, i) => s + i.cantidad * i.costo, 0);
-      let stock = Math.max(0, _r4(p.stock - cantAntes)), costo = p.costo;
-      if(cantAntes && stock > 0 && p.costo != null) { const previo = (p.stock * p.costo - valorAntes) / stock; if(previo >= 0) costo = previo; }
-      for(const l of nuevos) { costo = _costoPromedio(stock, costo, l.cantidad, l.costo); stock = _r4(stock + l.cantidad); }
-      const { error } = await sb.from('inventario').update({ stock_actual:stock, costo_unitario:costo == null ? null : _r4(costo) }).eq('id', invId);
+      const { stock, costo } = _saldoEdicionCompra(p, viejos, nuevos);
+      if(stock === p.stock && costo === p.costo) continue;
+      const { error } = await sb.from('inventario').update({ stock_actual:stock, costo_unitario:costo })
+        .eq('id', invId).eq('stock_actual', p.stock).select('id').single();
       if(error) avisos.push(p.nombre);
     }
     // Movimientos: las entradas anteriores se reemplazan por las nuevas.
-    const motivoAnterior = _motivoCompra(_nombreProveedor(c.proveedorId), c.numeroFactura);
-    const tomados = new Set();
-    const ops = [];
-    for(const i of c.items) {
-      const m = C.mov.find(x => !tomados.has(x.id) && x.tipo === 'entrada' && x.invId === i.invId && x.fecha === c.fecha
-        && x.motivo === motivoAnterior && Math.abs(x.cantidad - i.cantidad) < 0.0005);
-      if(m) { tomados.add(m.id); ops.push(sb.from('inventario_movimientos').delete().eq('id', m.id)); }
-      else ops.push(sb.from('inventario_movimientos').insert({ inventario_id:i.invId, clinica_id:currentClinicaId, tipo:'salida', cantidad:i.cantidad,
-        motivo:`Corrección de compra${c.numeroFactura ? ' · Fact. ' + c.numeroFactura : ''}`, fecha:c.fecha }));
-    }
-    const motivo = _motivoCompra(proveedor, numero);
-    ops.push(sb.from('inventario_movimientos').insert(lineas.map(l => ({ inventario_id:l.invId, clinica_id:currentClinicaId, tipo:'entrada', cantidad:l.cantidad, motivo, fecha }))));
+    const ops = Array.from(reemplazar, id => sb.from('inventario_movimientos').delete().eq('id', id));
+    const entradas = lineas.filter(l => !conservar.has(l.itemId));
+    if(entradas.length) ops.push(sb.from('inventario_movimientos').insert(entradas.map(l => ({ inventario_id:l.invId, clinica_id:currentClinicaId, tipo:'entrada', cantidad:l.cantidad, motivo, fecha }))));
     if((await Promise.all(ops)).some(r => r.error)) avisos.push('el historial de movimientos');
     // Pagos.
     const descripcion = _descripcionPagoCompra(proveedor, numero);

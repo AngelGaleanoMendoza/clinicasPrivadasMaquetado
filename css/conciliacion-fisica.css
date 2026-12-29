@@ -1,0 +1,42 @@
+#modal-conteo .modal{display:flex;flex-direction:column;padding:0;overflow:hidden}
+#modal-conteo .cf-cuerpo{overflow:auto;padding:24px 26px 16px;overscroll-behavior:contain}
+#modal-conteo h2{margin:4px 0 8px}
+#modal-conteo p,#modal-conteo small,#cf-mensaje,#cf-resumen{color:var(--text-light);font-size:13px;line-height:1.55}
+#cf-empresa{font-weight:700}
+#modal-conteo .cf-campos{display:grid;grid-template-columns:minmax(0,1fr) minmax(190px,240px) auto;gap:14px;align-items:end;margin:18px 0}
+#modal-conteo label{display:grid;gap:6px;color:var(--text);font-size:13px;font-weight:600;min-width:0}
+#modal-conteo input:not([type=checkbox]),#modal-conteo select{font:inherit;color:var(--text);background:var(--bg);padding:9px;border:1px solid var(--border);border-radius:9px;min-width:0;max-width:100%}
+#modal-conteo input[type=checkbox]{width:17px;height:17px;accent-color:var(--primary);vertical-align:middle;cursor:pointer}
+#modal-conteo .modal-footer{flex-shrink:0;align-items:center;margin:0;padding:14px 24px;flex-wrap:wrap}
+#cf-resumen{margin-right:auto}
+#modal-conteo button:disabled{cursor:not-allowed;opacity:.55}
+#cf-mensaje:not(:empty),#modal-conteo .cf-nota{background:var(--bg);padding:12px 15px;border-radius:10px;border-left:4px solid var(--primary);margin:12px 0}
+#cf-mensaje.cf-alerta:not(:empty){border-color:#e6a01c;color:var(--text)}
+#cf-vista .cf-barra{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center;margin:16px 0 8px;font-size:13px}
+#cf-vista .cf-barra label{display:flex;align-items:center}
+#modal-conteo .cf-tabla{border-collapse:collapse;table-layout:fixed;width:100%;color:var(--text);font-size:13px;font-variant-numeric:tabular-nums}
+#modal-conteo .cf-tabla th,#modal-conteo .cf-tabla td{white-space:normal;text-align:right;padding:10px 7px;overflow-wrap:anywhere;border-bottom:1px solid var(--border)}
+#modal-conteo .cf-tabla th{background:var(--bg);font-size:12px;text-transform:none;letter-spacing:normal;position:sticky;top:-24px;z-index:1}
+#modal-conteo .cf-tabla :is(th,td):first-child{width:29%;text-align:left}
+#modal-conteo .cf-tabla :is(th,td):last-child{width:29%;text-align:left}
+#modal-conteo .cf-tabla small{display:block;font-size:12px;margin-top:2px}
+#modal-conteo .cf-tabla label{grid-template-columns:auto 1fr;align-items:center}
+#modal-conteo .cf-tabla tr:has(input:checked){background:color-mix(in srgb,var(--primary) 6%,transparent)}
+#modal-conteo .cf-tabla .cf-alerta{border-left:3px solid #e6a01c}
+#modal-conteo details{margin-top:17px;font-size:13px}
+#modal-conteo summary{cursor:pointer;font-weight:700}
+#cf-recibos details{padding-left:12px}
+#cf-recibos p{padding:5px 0}
+@media(max-width:800px){
+  #modal-conteo .cf-cuerpo{padding:17px}
+  #modal-conteo .cf-campos{grid-template-columns:1fr}
+  #modal-conteo .modal-footer{padding:10px 16px;gap:7px}
+  #cf-resumen{width:100%}
+  #modal-conteo .modal-footer button{font-size:12px;padding:10px;flex:1 0 auto}
+  #modal-conteo .cf-tabla,#modal-conteo .cf-tabla tbody{display:block}
+  #modal-conteo .cf-tabla thead{display:none}
+  #modal-conteo .cf-tabla tr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--border);border-radius:11px;margin-bottom:12px;padding:9px}
+  #modal-conteo .cf-tabla td{display:block;text-align:left;padding:6px;border:0}
+  #modal-conteo .cf-tabla td:first-child,#modal-conteo .cf-tabla td:last-child{grid-column:1/-1;width:auto}
+  #modal-conteo .cf-tabla td[data-col]::before{display:block;content:attr(data-col);font-size:11px;color:var(--text-light);margin-bottom:3px}
+}
