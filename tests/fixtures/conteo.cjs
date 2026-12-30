@@ -7,9 +7,9 @@ const titulo = 'INVENTARIO FÍSICO AL 29 DE FEBRERO 2028';
 const cabecera = ['Producto','Categoría','Existencia','Costo unitario base','Valor conocido','Conteo Físico','Diferencia','Saldo Final'];
 // El escritor comunitario omite rellenos personalizados. Agregar dos estilos al
 // XLSX sintético en memoria permite probar la detección con el lector de la app.
-function libro(filas, amarillas = ['A4'], fecha = titulo) {
+function libro(filas, amarillas = ['A4'], fecha = titulo, pestana = 'Revisión') {
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([[],[fecha],cabecera,...filas]), 'Revisión');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([[],[fecha],cabecera,...filas]), pestana);
   const zip = XLSX.CFB.read(XLSX.write(wb, {type:'buffer', bookType:'xlsx'}), {type:'buffer'});
   function cambiar(archivo, editar) {
     const parte = XLSX.CFB.find(zip,'/xl/'+archivo);

@@ -14,6 +14,7 @@ const datos = leer(libro([
   ['TOTAL COSTO',null,null,null,30.25]
 ], ['A4','C5','F6','K8','A9']), XLSX);
 assert.equal(datos.fecha, '2028-02-29');
+assert.equal(datos.fechaHoja, null);
 assert.deepEqual(datos.filas, [
   {fila:4,nombre:'Producto A',unidad:'caja',existencia:2,conteo:0,costo:12.125,valor:24.25,nota:'Revisar salida',pendiente:false},
   {fila:5,nombre:'Producto B',unidad:'unidad',existencia:1,conteo:null,costo:null,valor:null,nota:'Revisar',pendiente:true},
@@ -21,6 +22,23 @@ assert.deepEqual(datos.filas, [
 ]);
 assert.equal(leer(libro([dato],['A4'],'Inventario físico al 1/7/2029'),XLSX).fecha,'2029-07-01');
 assert.equal(leer(libro([dato.slice(0,5)]),XLSX).filas[0].conteo,null);
+const corte = leer(libro([
+  ['Guantes','General','35.5 par',10.35,367.425,0,-35.5],
+  ['Hilo','General','34 unidad',18.9824,645.4015999999999,14],
+  ['Recolector','General','3,398 unidad',3.9175,13311.664999999999,3300],
+  ['Sonda','General','21 unidad',9.0143,189.30030000000002,6],
+  ['Fracción','General','0.001 litro',0.0001,0.0000001,0.001],
+  ['Jeringa','General','1 caja',431.25,431.25,null,null,null,null,0]
+],['A4','A5','A6','C7','F8','A9'],'Inventario físico al 31 de diciembre 2026','30-12-2026'),XLSX);
+assert.equal(corte.fecha,'2026-12-31');
+assert.equal(corte.fechaHoja,'2026-12-30');
+assert.deepEqual(corte.filas.map(f=>f.valor),[367.425,645.4016,13311.665,189.3003,0.0000001,431.25]);
+assert.deepEqual(corte.filas.map(f=>f.conteo),[0,14,3300,6,0.001,null]);
+assert.equal(corte.filas[5].pendiente,false);
+assert.throws(()=>leer(libro([
+  ['Uno','General','2 caja',-1,-2,0.0001],
+  ['Dos','General','1 caja',1.00001,1.00000001,-2]
+],['A4','A5']),XLSX),/Fila 4.*D4.*negativo.*E4.*negativo.*F4.*3 decimales\.\nFila 5.*D5.*4 decimales.*E5.*7 decimales.*F5.*negativo/);
 assert.throws(() => leer(libro([dato,dato],['A4','A5']),XLSX),/Fila 5.*fila 4/);
 assert.throws(() => leer(libro([dato],[]),XLSX),/amarillo/);
 assert.throws(() => leer(libro([dato],['A4'],'Inventario físico al 29/02/2027'),XLSX),/fecha/);

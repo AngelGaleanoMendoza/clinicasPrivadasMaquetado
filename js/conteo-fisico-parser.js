@@ -18,6 +18,12 @@ const ConteoFisicoParser = (() => {
     return fecha;
   }
 
+  function fechaPestana(nombre) {
+    if (!/^\d{1,2}-\d{1,2}-\d{4}$/.test(nombre)) return null;
+    try { return fechaCorte('Inventario físico al '+nombre.replace(/-/g,'/')); }
+    catch { return null; }
+  }
+
   function amarilla(celda) {
     const color = celda?.s?.fgColor;
     return celda?.s?.patternType === 'solid' &&
@@ -38,34 +44,47 @@ const ConteoFisicoParser = (() => {
     if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/,/g, '');
     else t = t.replace(',', '.');
     const n = Number(t);
+    if (n < 0) throw new Error('El '+campo+' no puede ser negativo.');
+    if (!Number.isFinite(n) || (typeof dato !== 'number' && !/^\d+(\.\d+)?$/.test(t)))
+      throw new Error('Escribe un número válido para el '+campo+'.');
+    if (n >= 1e9) throw new Error('El '+campo+' debe ser menor que 1,000,000,000.');
     const factor = 10 ** precision;
     const ajustado = Math.round(n*factor)/factor;
-    if (!/^\d+(\.\d+)?$/.test(t) || !Number.isFinite(n) || n >= 1e9 ||
-        Math.abs(ajustado-n) > Number.EPSILON*Math.max(1,n))
-      throw new Error('Revisa el '+campo+'. Usa un número no negativo de hasta '+precision+' decimales.');
+    if (Math.abs(ajustado-n) > Number.EPSILON*Math.max(1,n))
+      throw new Error('El '+campo+' admite hasta '+precision+' decimales.');
     return ajustado;
   }
 
   function leerFila(hoja, fila, XLSX) {
-    function valor(col) {
+    const errores = [];
+    function valor(col, convertir) {
       const c = hoja[col+fila];
-      if (c?.t === 'e' || (c?.f && c.v == null) || (c?.t === 'n' && XLSX.SSF.is_date(c.z || 'General')))
-        throw new Error('Revisa la celda '+col+fila+' y guarda el resultado como valor.');
-      return c?.v;
+      try {
+        if (c?.t === 'e' || (c?.f && c.v == null) || (c?.t === 'n' && XLSX.SSF.is_date(c.z || 'General')))
+          throw new Error('Revisa la celda y guarda el resultado como valor.');
+        return convertir(c?.v);
+      } catch (error) {
+        errores.push(col+fila+' · '+error.message);
+      }
     }
-    const nombre = texto(valor('A'));
-    if (!nombre) throw new Error('Falta el nombre del producto.');
-    const partes = /^([\d.,]+) (.+)$/.exec(texto(valor('C')));
-    if (!partes || !/^\p{L}/u.test(partes[2]) || partes[2].length > 60)
-      throw new Error('La existencia debe incluir cantidad y unidad, por ejemplo «12 cajas».');
-    const existencia = numero(partes[1], 'saldo de la existencia', 3);
-    const unidad = partes[2].toLowerCase();
-    const conteo = numero(valor('F'), 'conteo', 3);
-    const costo = numero(valor('D'), 'costo unitario', 4);
-    const valorConocido = numero(valor('E'), 'valor conocido', 2);
+    const nombre = valor('A', v => {
+      if (!texto(v)) throw new Error('Falta el nombre del producto.');
+      return texto(v);
+    });
+    const saldo = valor('C', v => {
+      const partes = /^(-?[\d.,]+) (.+)$/.exec(texto(v));
+      if (!partes || !/^\p{L}/u.test(partes[2]) || partes[2].length > 60)
+        throw new Error('La existencia debe incluir cantidad y unidad, por ejemplo «12 cajas».');
+      return {existencia:numero(partes[1], 'saldo de la existencia', 3), unidad:partes[2].toLowerCase()};
+    });
+    const costo = valor('D', v => numero(v, 'costo unitario', 4));
+    const valorConocido = valor('E', v => numero(v, 'valor conocido', 7));
+    const conteo = valor('F', v => numero(v, 'conteo', 3));
     // G:J pueden estar vacías o tener cálculos de un corte anterior. K es solo una nota.
-    return {fila, nombre, unidad, existencia, conteo, costo, valor:valorConocido,
-      nota:texto(valor('K')), pendiente:costo === null || valorConocido === null};
+    const nota = valor('K', texto);
+    if (errores.length) throw new Error(errores.join(' '));
+    return {fila, nombre, ...saldo, conteo, costo, valor:valorConocido,
+      nota, pendiente:costo === null || valorConocido === null};
   }
 
   function leer(buffer, XLSX) {
@@ -86,12 +105,12 @@ const ConteoFisicoParser = (() => {
       for (let f=2; f<=20; f++) {
         if (clave(hoja['A'+f]?.v) === 'producto' && clave(hoja['C'+f]?.v) === 'existencia' &&
             clave(hoja['D'+f]?.v) === 'costo unitario base' && clave(hoja['E'+f]?.v) === 'valor conocido' &&
-            clave(hoja['F'+f]?.v) === 'conteo fisico') tablas.push({hoja, encabezado:f});
+            clave(hoja['F'+f]?.v) === 'conteo fisico') tablas.push({hoja, nombre, encabezado:f});
       }
     });
     if (tablas.length !== 1)
       throw new Error('Usa una sola hoja visible de inventario físico con Producto, Existencia, Costo unitario base, Valor conocido y Conteo físico en las columnas A, C, D, E y F.');
-    const [{hoja, encabezado}] = tablas;
+    const [{hoja, nombre, encabezado}] = tablas;
     const fin = XLSX.utils.decode_range(hoja['!fullref'] || hoja['!ref']).e;
     if (fin.r >= 2000 || fin.c >= 80) throw new Error('Usa como máximo 2,000 filas y 80 columnas.');
     const titulo = Array.from({length:encabezado-1}, (_,i) => hoja['A'+(i+1)]?.v)
@@ -99,6 +118,7 @@ const ConteoFisicoParser = (() => {
     if (titulo.length !== 1) throw new Error('Incluye una sola fecha en el título «Inventario físico al DD/MM/AAAA».');
     const fecha = fechaCorte(titulo[0]);
     const filas = [];
+    const errores = [];
     const vistas = new Map();
     for (let f=encabezado+1; f<=fin.r+1; f++) {
       if (hoja['!rows']?.[f-1]?.hidden || !['A','C','F'].some(col => amarilla(hoja[col+f]))) continue;
@@ -110,10 +130,11 @@ const ConteoFisicoParser = (() => {
         if (vistas.has(id)) throw new Error('El mismo producto y unidad ya aparecen en la fila '+vistas.get(id)+'. Verifica el conteo duplicado.');
         vistas.set(id,f);
         filas.push(registro);
-      } catch (error) { throw new Error('Fila '+f+'. '+error.message); }
+      } catch (error) { errores.push('Fila '+f+'. '+error.message); }
     }
+    if (errores.length) throw new Error(errores.join('\n'));
     if (!filas.length) throw new Error('No hay productos visibles marcados en amarillo. Usa relleno amarillo sólido en Producto, Existencia o Conteo físico.');
-    return {fecha,filas};
+    return {fecha,fechaHoja:fechaPestana(nombre),filas};
   }
 
   return {leer};

@@ -37,7 +37,7 @@ const ConciliacionFisica = (() => {
     if (!/\.xlsx$/i.test(archivo.name) || archivo.size>5*1024*1024)
       throw new Error('Selecciona un Excel .xlsx de hasta 5 MB.');
     return new Promise((resolve,reject)=>{
-      const worker = new Worker('js/conteo-fisico-worker.js?v=20261229');
+      const worker = new Worker('js/conteo-fisico-worker.js?v=20261230');
       const finalizar = (error,datos) => {
         clearTimeout(timer);
         worker.terminate();
@@ -89,7 +89,10 @@ const ConciliacionFisica = (() => {
     actualizar(s);
   }
   function control(f) {
-    if (f.estado==='bloqueado') return '<strong>Revisar</strong><small>'+escAttr(f.aviso)+'</small>';
+    if (f.estado==='bloqueado') {
+      const falta=f.conteo==null?'F'+f.fila+' está vacía. Introduce el conteo en el Excel solo si lo verificaste. ':'';
+      return '<strong>Revisar</strong><small>'+escAttr(falta+f.aviso)+'</small>';
+    }
     if (f.estado==='igual') return '<strong>Ya coincide</strong><small>Sin cambios</small>';
     if (f.estado==='pendiente') return `<select data-fila="${f.fila}" aria-label="Destino de la fila ${f.fila}">
       <option value="">Sin cambios</option><option value="muestra">Baja por muestra</option>
@@ -105,10 +108,12 @@ const ConciliacionFisica = (() => {
   function mostrar(s) {
     const {filas,aviso}=s.plan;
     const contar=estado=>filas.filter(f=>f.estado===estado).length;
+    const bloqueadas=contar('bloqueado');
+    const sinConteo=filas.filter(f=>f.conteo==null).length;
     const notaFecha=s.fecha!==s.datos.fecha?' El título indica '+formatFecha(s.datos.fecha)+'.':'';
     mensaje(aviso || 'Revisión al '+formatFecha(s.fecha)+'.'+notaFecha+' Si el kárdex ya coincide, solo se corrige la ficha. Revisa las filas sin marcar.',!!aviso);
     campo('vista').innerHTML=`<div class="cf-barra"><b>${filas.length} filas amarillas</b>
-      <span>${contar('igual')} coinciden · ${contar('pendiente')} sin conteo · ${contar('bloqueado')} bloqueadas</span>
+      <span>${contar('igual')} coinciden · ${sinConteo} sin conteo · ${bloqueadas} ${bloqueadas===1?'bloqueada':'bloqueadas'}</span>
       <button class="btn btn-secondary btn-sm" type="button" id="cf-desmarcar">Desmarcar todo</button></div>
       <table class="cf-tabla"><thead><tr><th>Producto</th><th>Excel</th><th>Ficha</th><th>Kárdex</th><th>Físico</th><th>Acción al corte</th></tr></thead>
       <tbody>${filas.map(f=>`<tr class="${['pendiente','bloqueado'].includes(f.estado)?'cf-alerta':''}">
@@ -147,7 +152,10 @@ const ConciliacionFisica = (() => {
   async function revisar(s,archivo) {
     if (!activa(s) || s.ocupado) return;
     s.ocupado=true;
-    if (archivo) s.datos=null;
+    if (archivo) {
+      s.datos=null;
+      campo('fecha').value='';
+    }
     limpiar(s);
     mensaje('Leyendo el conteo y verificando los movimientos…');
     try {
@@ -155,6 +163,10 @@ const ConciliacionFisica = (() => {
         const datos=await leer(archivo);
         if (!activa(s)) return;
         s.datos={fecha:datos.fecha,filas:vincular(datos.filas)};
+        if (datos.fechaHoja && datos.fechaHoja!==datos.fecha) {
+          mensaje(`Se leyeron ${datos.filas.length} filas amarillas. La pestaña indica ${formatFecha(datos.fechaHoja)} y el título ${formatFecha(datos.fecha)}. Elige la fecha real del conteo y pulsa «Volver a revisar».`,true);
+          return;
+        }
         campo('fecha').value=datos.fecha;
       }
       s.fecha=campo('fecha').value;
@@ -244,7 +256,7 @@ const ConciliacionFisica = (() => {
     campo('fecha').onchange=()=>{
       if (!s.ocupado && s.datos && (!s.plan || campo('fecha').value!==s.fecha)) {
         limpiar(s);
-        mensaje('Pulsa «Volver a revisar» para calcular los saldos de la nueva fecha.');
+        mensaje(campo('fecha').value?'Pulsa «Volver a revisar» para calcular los saldos de la nueva fecha.':'Elige la fecha real del conteo.',!campo('fecha').value);
       }
     };
     campo('revisar').onclick=()=>revisar(s);

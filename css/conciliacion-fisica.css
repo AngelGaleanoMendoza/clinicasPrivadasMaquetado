@@ -11,7 +11,7 @@
 #cf-resumen{margin-right:auto}
 #modal-conteo button:disabled{cursor:not-allowed;opacity:.55}
 #cf-mensaje:not(:empty),#modal-conteo .cf-nota{background:var(--bg);padding:12px 15px;border-radius:10px;border-left:4px solid var(--primary);margin:12px 0}
-#cf-mensaje.cf-alerta:not(:empty){border-color:#e6a01c;color:var(--text)}
+#cf-mensaje.cf-alerta:not(:empty){border-color:#e6a01c;color:var(--text);white-space:pre-line;overflow-wrap:anywhere}
 #cf-vista .cf-barra{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center;margin:16px 0 8px;font-size:13px}
 #cf-vista .cf-barra label{display:flex;align-items:center}
 #modal-conteo .cf-tabla{border-collapse:collapse;table-layout:fixed;width:100%;color:var(--text);font-size:13px;font-variant-numeric:tabular-nums}

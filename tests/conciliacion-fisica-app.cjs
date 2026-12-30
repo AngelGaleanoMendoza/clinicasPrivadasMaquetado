@@ -66,6 +66,24 @@ test('Desde el Excel con resaltado hasta el comprobante de conciliación en Empr
     assert.equal(await p.locator('#btn-conciliar-fisico').isVisible(),false);
     await p.evaluate(async()=>{currentClinica.tipo='empresa_medica'; applyRoleMenu(); await navigate('inventario');});
     await p.click('#btn-conciliar-fisico');
+    const fechasDistintas=libro([
+      ['Gasas','General','5 unidad',7.5001,37.5005,3],
+      ['Sondas','General','5 unidad',8,40,null,null,null,null,0]
+    ],['A4','C5'],'Inventario físico al 30/11/2025','29-11-2025');
+    await p.setInputFiles('#cf-archivo',{name:'Fechas.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(fechasDistintas)});
+    await p.getByText(/La pestaña indica 29.*el título 30/).waitFor();
+    assert.equal(await p.inputValue('#cf-fecha'),'');
+    assert.equal(await p.isDisabled('#cf-confirmar'),true);
+    assert.equal(await p.isDisabled('#cf-revisar'),true);
+    await p.fill('#cf-fecha','2025-11-29');
+    await p.click('#cf-revisar');
+    await p.waitForSelector('#cf-vista tbody tr');
+    assert.match(await p.innerText('#cf-mensaje'),/Revisión al 29/);
+    assert.match(await p.innerText('#cf-vista .cf-barra'),/1 sin conteo · 1 bloqueada/);
+    assert.match(await p.innerText('#cf-vista'),/F5 está vacía/);
+    assert.equal(await p.locator('#cf-vista [data-fila="5"]').count(),0);
+    assert.equal(await p.isEnabled('#cf-confirmar'),true);
+    assert.equal((await db.query('SELECT * FROM conciliaciones_fisicas')).rows.length,0);
     await p.setInputFiles('#cf-archivo',{name:'Conteo.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:ejemplo()});
     await p.waitForSelector('#cf-vista tbody tr');
     assert.equal(await p.locator('#cf-vista tbody tr').count(),7);
