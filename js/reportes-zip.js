@@ -237,7 +237,7 @@ function _armarReportesZip(tablas, modulos, corte, empresa) {
     }
     if(tablas.inventario_lotes) informe('Existencias por lote',tabla('Inventario al corte',
       ['Ingreso','Producto','Lote','Proveedor','Disponible','Costo unitario'],registros('inventario_lotes','fecha_ingreso').map(l =>
-        [fecha(l.fecha_ingreso),porNombre(productos,l.inventario_id),l.lote,porNombre(proveedores,l.proveedor_id),l.cantidad_disponible,fmtC(l.costo_unitario)])));
+        [fecha(l.fecha_ingreso),porNombre(productos,l.inventario_id),l.lote,porNombre(proveedores,l.proveedor_id),l.cantidad_disponible,fmtC(l.costo_conciliado??l.costo_unitario)])));
   }
   return informes;
 }

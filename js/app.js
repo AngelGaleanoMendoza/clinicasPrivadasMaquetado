@@ -424,7 +424,8 @@ const fromCompra  = r => ({ id:r.id, proveedorId:r.proveedor_id||null, fecha:r.f
     .sort((a, b) => (a.fecha||'').localeCompare(b.fecha||'') || a.id - b.id) });
 const fromCliCom  = r => ({ id:r.id, codigo:r.codigo||'', nombre:r.nombre||'', identificacion:r.identificacion||'', contacto:r.contacto||'', telefono:r.telefono||'', email:r.email||'', direccion:r.direccion||'', diasCredito:r.dias_credito!=null?Number(r.dias_credito):30, notas:r.notas||'', activo:r.activo!==false });
 const fromLote    = r => ({ id:r.id, invId:r.inventario_id, proveedorId:r.proveedor_id||null, compraId:r.compra_id||null, lote:r.lote||'', fecha:r.fecha_ingreso,
-  inicial:Number(r.cantidad_inicial||0), disponible:Number(r.cantidad_disponible||0), costo:Number(r.costo_unitario||0) });
+  inicial:Number(r.cantidad_inicial||0), disponible:Number(r.cantidad_disponible||0), costo:Number(r.costo_conciliado??r.costo_unitario??0),
+  ...(r.costo_conciliado!=null ? {costoOriginal:Number(r.costo_unitario)} : {}) });
 const fromVenta   = r => ({ id:r.id, clienteId:r.cliente_id||null, numero:r.numero||'', fecha:r.fecha, subtotal:Number(r.subtotal||0), ivaPct:Number(r.iva_pct||0), iva:Number(r.iva||0),
   total:Number(r.total||0), condicion:r.condicion||'contado', vencimiento:r.vencimiento||null, estado:r.estado||'registrada', notas:r.notas||'', creadoPor:r.creado_por||'',
   // Lo que un cliente debía al migrar (importado de Excel): se cobra como
@@ -13669,12 +13670,18 @@ function _saldoEdicionCompra(p, viejos, nuevos) {
 
   // Conservar el promedio ponderado. Si ya salió parte de la cantidad
   // original, valorar las unidades que siguen disponibles en cada lote.
-  const disponibles = lista => lista.map(l => ({ ...l, cantidad:_r4(l.cantidad - _consumoLoteCompra(l)) }));
+  const disponibles = lista => lista.map(l => {
+    const lote = l.loteId && C.lotes.find(x => x.id === l.loteId);
+    // Si la factura conserva el costo original, mantener la valoración del conteo.
+    const costo = lote?.costoOriginal != null && l.costo === lote.costoOriginal ? lote.costo : l.costo;
+    return { ...l, costo, cantidad:_r4(l.cantidad - _consumoLoteCompra(l)) };
+  });
   // Si todos los lotes explican el saldo, otra compra puede haber repuesto
   // las unidades vendidas. Con saldo histórico sin lote, mantener el cálculo
   // de costo promedio anterior cuando la compra completa cabe en el saldo.
   const cubierto = _r4(C.lotes.reduce((n,l) => n + (l.invId === p.id ? l.disponible : 0), 0));
-  const porLote = p.stock < antes || (p.stock === cubierto && viejos.some(i => i.loteId));
+  const porLote = p.stock < antes || (p.stock === cubierto && viejos.some(i => i.loteId)) ||
+    viejos.some(i => i.loteId && C.lotes.some(l => l.id === i.loteId && l.costoOriginal != null));
   const previos = porLote ? disponibles(viejos) : viejos;
   const actuales = porLote ? disponibles(nuevos) : nuevos;
   if(antes === despues && valor(previos) === valor(actuales)) return { stock, costo:p.costo };
@@ -13841,7 +13848,8 @@ async function _guardarEdicionCompra(c, { proveedorId, proveedor, fecha, numero,
         if(l.cantidad !== lote.inicial) {
           cambios.cantidad_inicial = l.cantidad;
           cambios.cantidad_disponible = _r4(l.cantidad - _consumoLoteCompra(l));
-        } else if(cambios.lote === lote.lote && proveedorId === lote.proveedorId && fecha === lote.fecha && l.costo === lote.costo) continue;
+        } else if(cambios.lote === lote.lote && proveedorId === lote.proveedorId && fecha === lote.fecha && l.costo === (lote.costoOriginal??lote.costo)) continue;
+        if(lote.costoOriginal!=null && l.costo!==lote.costoOriginal) cambios.costo_conciliado=null;
         const { error } = await sb.from('inventario_lotes').update(cambios).eq('id', l.loteId)
           .eq('cantidad_inicial', lote.inicial).eq('cantidad_disponible', lote.disponible).select('id').single();
         if(error) { avisos.push('los lotes'); break; }

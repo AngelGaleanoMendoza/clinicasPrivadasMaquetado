@@ -1,6 +1,22 @@
 -- Después de migracion_informe_maestro.sql. Ejecutar el archivo completo.
 -- La revisión es parcial: no sustituye la apertura, la factura ni un cierre mensual.
 BEGIN;
+ALTER TABLE public.inventario_lotes ADD COLUMN IF NOT EXISTS costo_conciliado numeric(14,4)
+  CHECK (costo_conciliado>0);
+-- Una columna nueva vacía no debe invalidar la huella de una carga anterior.
+-- Un cambio real de costo sí debe impedir que se deshaga sin revisión.
+CREATE OR REPLACE FUNCTION public._huella_control_inventario(p_clinica bigint,p_producto bigint)
+RETURNS text LANGUAGE sql STABLE SET search_path='' SET timezone='UTC' AS $$
+  SELECT md5(jsonb_build_array(to_jsonb(i)-ARRAY['updated_at','actualizado_en'],
+    (SELECT jsonb_agg(to_jsonb(m)-ARRAY['updated_at','actualizado_en'] ORDER BY m.id) FROM public.inventario_movimientos m
+     WHERE m.clinica_id=p_clinica AND m.inventario_id=i.id),
+    (SELECT jsonb_agg(to_jsonb(l)-CASE WHEN l.costo_conciliado IS NULL
+         THEN ARRAY['updated_at','actualizado_en','costo_conciliado'] ELSE ARRAY['updated_at','actualizado_en'] END ORDER BY l.id)
+     FROM public.inventario_lotes l WHERE l.clinica_id=p_clinica AND l.inventario_id=i.id))::text)
+  FROM public.inventario i WHERE i.clinica_id=p_clinica AND i.id=p_producto;
+$$;
+REVOKE ALL ON FUNCTION public._huella_control_inventario(bigint,bigint) FROM PUBLIC,anon,authenticated;
+
 CREATE TABLE IF NOT EXISTS public.conciliaciones_fisicas (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   clinica_id bigint NOT NULL REFERENCES public.clinicas(id) ON DELETE CASCADE,
@@ -15,7 +31,22 @@ CREATE POLICY conciliaciones_lectura ON public.conciliaciones_fisicas FOR SELECT
   USING ('inventario'=ANY(public.modulos_importacion_excel(clinica_id)));
 GRANT SELECT ON public.conciliaciones_fisicas TO authenticated;
 
--- Este cálculo se repite al confirmar. Los importes de la hoja nunca sustituyen costos de lotes.
+-- La valoración del saldo disponible es independiente del costo original de compra.
+CREATE OR REPLACE FUNCTION public._valoracion_fisica(p_clinica bigint,p_producto bigint DEFAULT NULL)
+RETURNS TABLE (producto bigint, nombre text, unidad text, stock numeric, base numeric,
+               unidades_lotes numeric, valor_lotes numeric, valor numeric)
+LANGUAGE sql STABLE SET search_path='' AS $$
+  SELECT i.id::bigint, i.nombre::text, i.unidad::text, i.stock_actual::numeric, i.costo_unitario::numeric,
+    l.unidades,l.importe, CASE WHEN i.stock_actual>=l.unidades THEN
+      l.importe+CASE WHEN i.stock_actual=l.unidades THEN 0 ELSE (i.stock_actual-l.unidades)*i.costo_unitario END END
+  FROM public.inventario i CROSS JOIN LATERAL (
+    SELECT coalesce(sum(x.cantidad_disponible),0) unidades,
+      coalesce(sum(x.cantidad_disponible*coalesce(x.costo_conciliado,x.costo_unitario)),0) importe
+    FROM public.inventario_lotes x WHERE x.clinica_id=p_clinica AND x.inventario_id=i.id AND x.cantidad_disponible>0
+  ) l WHERE i.clinica_id=p_clinica AND (p_producto IS NULL OR i.id=p_producto)
+$$;
+REVOKE ALL ON FUNCTION public._valoracion_fisica(bigint,bigint) FROM PUBLIC,anon,authenticated;
+
 CREATE OR REPLACE FUNCTION public._plan_conteo_fisico(p_clinica bigint,p_fecha date,d jsonb)
 RETURNS jsonb LANGUAGE plpgsql SET search_path='' AS $$
 DECLARE
@@ -26,6 +57,10 @@ DECLARE
   lotes numeric; lotes_corte numeric; libre numeric; resto numeric; tomar numeric;
   partes jsonb:='[]'; importe numeric; costo numeric; estado text; problema text;
   fila jsonb; falta boolean:=false; pendiente boolean:=objetivo IS NULL;
+  integral boolean:=d ? 'costo_excel'; referencia boolean:=false;
+  costo_excel numeric; valor_excel numeric; valor_previo numeric; importe_lotes numeric;
+  ajustar boolean:=false; rectifica boolean:=false; previa jsonb; posteriores boolean;
+  importe_restante numeric; uds_restantes numeric; proyeccion numeric;
 BEGIN
   IF jsonb_typeof(d->'fila') IS DISTINCT FROM 'number' OR (d->>'fila')::int NOT BETWEEN 1 AND 1048576
     OR nullif(btrim(d->>'nombre'),'') IS NULL OR nullif(btrim(d->>'unidad'),'') IS NULL
@@ -37,6 +72,23 @@ BEGIN
   END IF;
   fila:=jsonb_build_object('fila',(d->>'fila')::int,'nombre',d->>'nombre','unidad',d->>'unidad',
     'existencia',excel,'conteo',objetivo,'nota',d->>'nota','par',(d->>'par')::int,'estado','bloqueado');
+  IF integral THEN
+    IF jsonb_typeof(d->'costo_excel') NOT IN ('number','null') OR jsonb_typeof(d->'valor_excel') IS DISTINCT FROM 'number'
+       OR jsonb_typeof(d->'solo_referencia') IS DISTINCT FROM 'boolean' OR jsonb_typeof(d->'marcada') IS DISTINCT FROM 'boolean' THEN
+      RAISE EXCEPTION 'Revisa la valoración de la fila %.',d->>'fila';
+    END IF;
+    costo_excel:=(d->>'costo_excel')::numeric;
+    valor_excel:=(d->>'valor_excel')::numeric;
+    referencia:=(d->>'solo_referencia')::boolean;
+    IF referencia<>pendiente OR (referencia AND (excel<>0 OR d->>'par' IS NOT NULL))
+       OR (objetivo>0 AND coalesce(costo_excel,0)<=0)
+       OR costo_excel<0 OR costo_excel>=1e9 OR costo_excel<>round(costo_excel,4)
+       OR valor_excel<>coalesce(objetivo*costo_excel,0) THEN
+      RAISE EXCEPTION 'El costo y el valor no corresponden al conteo de la fila %.',d->>'fila';
+    END IF;
+    fila:=fila||jsonb_build_object('costo_excel',costo_excel,'valor_excel',valor_excel,'marcada',d->'marcada',
+      'solo_referencia',referencia,'ajustar_costo',false,'rectifica',false);
+  END IF;
   -- El formato de valoración puede anteponer «SKU · » al nombre.
   SELECT array_agg(i.id ORDER BY i.id) INTO ids FROM public.inventario i
     WHERE i.clinica_id=p_clinica AND lower(btrim(coalesce(i.unidad,'unidad')))=lower(btrim(d->>'unidad'))
@@ -84,13 +136,35 @@ BEGIN
   stock:=p.stock_actual-posterior;
   kardex:=coalesce(base,0)+neto;
   fila:=fila||jsonb_build_object('stock',stock,'kardex',kardex,'actual',p.stock_actual,'posterior',posterior);
+  IF integral THEN
+    SELECT v.valor,v.valor_lotes INTO valor_previo,importe_lotes FROM public._valoracion_fisica(p_clinica,p.id) v;
+    SELECT EXISTS(SELECT FROM public.inventario_movimientos m WHERE m.clinica_id=p_clinica AND m.inventario_id=p.id AND m.fecha>p_fecha)
+        OR EXISTS(SELECT FROM public.inventario_lotes l2 WHERE l2.clinica_id=p_clinica AND l2.inventario_id=p.id AND l2.fecha_ingreso>p_fecha)
+      INTO posteriores;
+    fila:=fila||jsonb_build_object('valor_anterior',valor_previo,'costo_anterior',p.costo_unitario,'hay_posteriores',posteriores);
+    IF referencia THEN
+      IF stock=0 AND kardex=0 THEN RETURN fila||jsonb_build_object('estado','referencia'); END IF;
+      RETURN fila||jsonb_build_object('aviso','Falta el conteo físico. Verifica el saldo antes de aplicar un ajuste.');
+    END IF;
+    SELECT x||jsonb_build_object('comprobante',a.id) INTO previa
+      FROM public.conciliaciones_fisicas a CROSS JOIN LATERAL jsonb_array_elements(a.filas) x
+      WHERE a.clinica_id=p_clinica AND a.fecha=p_fecha AND (x->>'producto')::bigint=p.id
+      ORDER BY a.creado_en DESC,a.id LIMIT 1;
+    rectifica:=previa IS NOT NULL AND (previa->>'objetivo')::numeric IS DISTINCT FROM objetivo;
+    IF previa IS NOT NULL THEN
+      fila:=fila||jsonb_build_object('rectifica',rectifica,'comprobante_anterior',previa->'comprobante');
+    END IF;
+  END IF;
   IF EXISTS (SELECT FROM public.controles_inventario c CROSS JOIN LATERAL jsonb_array_elements(c.filas) x
       WHERE c.clinica_id=p_clinica AND c.vigente AND (x->>'inventario_id')::bigint=p.id AND
         (c.fecha>p_fecha OR (c.fecha=p_fecha AND (c.modo='cierre' OR extract(day FROM c.fecha)<>1)))) THEN
     problema:='Hay un control de bodega en este corte o posterior. Revisa el control vigente.';
   ELSIF EXISTS (SELECT FROM public.conciliaciones_fisicas a CROSS JOIN LATERAL jsonb_array_elements(a.filas) x
-      WHERE a.clinica_id=p_clinica AND a.fecha>=p_fecha AND (x->>'producto')::bigint=p.id) THEN
+      WHERE a.clinica_id=p_clinica AND (a.fecha>p_fecha OR (a.fecha=p_fecha AND NOT integral)) AND (x->>'producto')::bigint=p.id) THEN
     problema:='Ya hay una conciliación para este producto en esa fecha o después.';
+  ELSIF previa IS NOT NULL AND (stock IS DISTINCT FROM (previa->>'objetivo')::numeric OR stock IS DISTINCT FROM kardex
+      OR (rectifica AND (posteriores OR previa->>'par' IS NOT NULL))) THEN
+    problema:='El saldo ya conciliado cambió o corresponde a un traslado. Revisa el comprobante anterior.';
   ELSIF NOT anclado AND kardex IS DISTINCT FROM stock THEN
     problema:='El historial difiere de la ficha y falta un saldo de apertura comprobable.';
   ELSIF kardex<0 OR stock IS NULL OR EXISTS (SELECT FROM public.inventario_movimientos m
@@ -142,7 +216,7 @@ BEGIN
   IF problema IS NOT NULL THEN RETURN fila||jsonb_build_object('aviso',problema); END IF;
 
   -- Igual que la venta automática: primero saldo libre, después FIFO. Reservar salidas posteriores.
-  costo:=p.costo_unitario;
+  costo:=CASE WHEN integral AND delta>0 THEN costo_excel ELSE p.costo_unitario END;
   importe:=round(abs(delta)*costo,2);
   IF delta<0 THEN
     libre:=greatest(0,least(kardex+posterior-lotes,kardex+minimo-lotes_corte));
@@ -158,8 +232,8 @@ BEGIN
         AND fecha_ingreso<=p_fecha AND cantidad_disponible>0 ORDER BY fecha_ingreso,id LOOP
       EXIT WHEN resto=0;
       tomar:=least(l.cantidad_disponible,resto);
-      partes:=partes||jsonb_build_array(jsonb_build_object('lote',l.id,'cantidad',tomar,'costo',l.costo_unitario));
-      importe:=importe+round(tomar*l.costo_unitario,2);
+      partes:=partes||jsonb_build_array(jsonb_build_object('lote',l.id,'cantidad',tomar,'costo',coalesce(l.costo_conciliado,l.costo_unitario)));
+      importe:=importe+round(tomar*coalesce(l.costo_conciliado,l.costo_unitario),2);
       resto:=resto-tomar;
     END LOOP;
     IF resto>0 THEN RETURN fila||jsonb_build_object('aviso','No quedan unidades de ese corte disponibles para ajustar.'); END IF;
@@ -168,6 +242,26 @@ BEGIN
   END IF;
   estado:=CASE WHEN delta=0 AND stock=objetivo THEN 'igual' WHEN pendiente THEN 'pendiente'
     WHEN delta=0 THEN 'reparar' WHEN d->>'par' IS NOT NULL THEN 'traslado' ELSE 'ajuste' END;
+  IF integral AND objetivo>0 THEN
+    -- Comparar lo que quedaría tras consumir por FIFO, sin redondear el costo a centavos.
+    SELECT lotes-coalesce(sum((x->>'cantidad')::numeric),0),
+           importe_lotes-coalesce(sum((x->>'cantidad')::numeric*(x->>'costo')::numeric),0)
+      INTO uds_restantes,importe_restante FROM jsonb_array_elements(partes) x WHERE x ? 'lote';
+    proyeccion:=importe_restante+greatest(delta,0)*costo_excel+
+      CASE WHEN objetivo=uds_restantes+greatest(delta,0) THEN 0
+           ELSE (objetivo-uds_restantes-greatest(delta,0))*p.costo_unitario END;
+    ajustar:=costo_excel IS DISTINCT FROM p.costo_unitario OR proyeccion IS DISTINCT FROM valor_excel;
+    IF ajustar AND posteriores THEN
+      RETURN fila||jsonb_build_object('aviso','Hay operaciones posteriores. No se puede revalorar el saldo de ese corte.');
+    END IF;
+    IF ajustar THEN
+      IF estado='igual' THEN estado:='costo'; END IF;
+      fila:=fila||jsonb_build_object('ajustar_costo',true,'valor_proyectado',proyeccion,
+        'lotes_anteriores',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',z.id,'disponible',z.cantidad_disponible,
+          'original',z.costo_unitario,'conciliado',z.costo_conciliado) ORDER BY z.id),'[]'::jsonb)
+          FROM public.inventario_lotes z WHERE z.clinica_id=p_clinica AND z.inventario_id=p.id AND z.cantidad_disponible>0));
+    END IF;
+  END IF;
   RETURN fila||jsonb_build_object('estado',estado,'objetivo',objetivo,'delta',delta,'nuevo',objetivo+posterior,
     'costo',costo,'importe',importe,'partes',partes,'lotes',lotes);
 END $$;
@@ -181,6 +275,8 @@ DECLARE
   v_revision text; firma text; aviso text; motivo text; detalle text; producto bigint;
   id_carga uuid:=gen_random_uuid(); previa public.conciliaciones_fisicas%ROWTYPE;
   delta numeric; costo numeric; guardado numeric; movimiento bigint; nuevo_lote bigint; lotes jsonb; promedio numeric;
+  integral boolean; resumen jsonb:='{}'; consentimiento jsonb; costo_meta numeric; valor_guardado numeric;
+  origen jsonb; destino jsonb; valor_traslado numeric;
 BEGIN
   PERFORM public._acceso_maestro(p_clinica,false);
   IF auth.uid() IS NULL OR (NOT coalesce(public.is_superadmin(),false) AND NOT EXISTS
@@ -190,9 +286,13 @@ BEGIN
   IF p_clinica IS NULL OR p_fecha IS NULL OR NOT isfinite(p_fecha) OR p_confirmar IS NULL OR
     jsonb_typeof(p_filas) IS DISTINCT FROM 'array' OR jsonb_array_length(p_filas) NOT BETWEEN 1 AND 500 OR
     jsonb_typeof(p_seleccion) IS DISTINCT FROM 'array' OR jsonb_array_length(p_seleccion)>500 OR
-    octet_length(p_filas::text)>1500000 THEN RAISE EXCEPTION 'Revisa la fecha y selecciona de 1 a 500 filas amarillas.'; END IF;
+    octet_length(p_filas::text)>1500000 THEN RAISE EXCEPTION 'Revisa la fecha y selecciona de 1 a 500 filas.'; END IF;
   IF EXISTS (SELECT FROM jsonb_array_elements(p_filas) x GROUP BY (x->>'fila')::int HAVING count(*)>1) THEN
     RAISE EXCEPTION 'Hay filas repetidas en el conteo.';
+  END IF;
+  integral:=(p_filas->0) ? 'costo_excel';
+  IF EXISTS (SELECT FROM jsonb_array_elements(p_filas) x WHERE (x ? 'costo_excel')<>integral) THEN
+    RAISE EXCEPTION 'No se pueden combinar modalidades de conteo.';
   END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('lumea-importar-excel:'||p_clinica,0));
   firma:=md5(jsonb_build_array(p_fecha,p_filas,p_seleccion)::text);
@@ -221,6 +321,17 @@ BEGIN
   FOR r IN SELECT value FROM jsonb_array_elements(plan) LOOP
     IF r->>'par' IS NOT NULL THEN
       SELECT x INTO par FROM jsonb_array_elements(plan) x WHERE x->'fila'=r->'par';
+      IF integral AND r->>'estado'='traslado' AND par->>'estado'='traslado' THEN
+        origen:=CASE WHEN (r->>'delta')::numeric<0 THEN r ELSE par END;
+        destino:=CASE WHEN (r->>'delta')::numeric>0 THEN r ELSE par END;
+        SELECT sum((x->>'cantidad')::numeric*(x->>'costo')::numeric) INTO valor_traslado
+          FROM jsonb_array_elements(origen->'partes') x;
+        IF valor_traslado IS DISTINCT FROM (destino->>'delta')::numeric*(destino->>'costo_excel')::numeric THEN
+          r:=r||jsonb_build_object('estado','bloqueado','aviso','El costo de origen difiere del destino en el Excel. Revisa ambos lados del traslado.');
+          vista:=vista||jsonb_build_array(r);
+          CONTINUE;
+        END IF;
+      END IF;
       IF par IS NULL OR par->'par' IS DISTINCT FROM r->'fila' OR r->'par'=r->'fila' OR par->'unidad'<>r->'unidad'
          OR r->>'estado' NOT IN ('traslado','igual') OR par->>'estado'<>r->>'estado'
          OR (r->>'delta')::numeric+(par->>'delta')::numeric<>0
@@ -234,9 +345,21 @@ BEGIN
     END IF;
     vista:=vista||jsonb_build_array(r);
   END LOOP;
-  v_revision:=md5(jsonb_build_array(p_clinica,p_fecha,p_filas,vista)::text);
+  IF integral THEN
+    WITH incluidos AS (SELECT (x->>'producto')::bigint id FROM jsonb_array_elements(vista) x)
+    SELECT jsonb_build_object('valoracion',true,
+      'valor_excel',(SELECT round(sum((x->>'valor_excel')::numeric),2) FROM jsonb_array_elements(vista) x),
+      'valor_sistema',CASE WHEN count(*) FILTER(WHERE v.valor IS NULL)=0 THEN round(coalesce(sum(v.valor),0),2) END,
+      'sin_costo',count(*) FILTER(WHERE v.valor IS NULL),
+      'posteriores',EXISTS(SELECT FROM public.inventario_movimientos m WHERE m.clinica_id=p_clinica AND m.fecha>p_fecha)
+        OR EXISTS(SELECT FROM public.inventario_lotes l WHERE l.clinica_id=p_clinica AND l.fecha_ingreso>p_fecha),
+      'fuera_excel',coalesce(jsonb_agg(jsonb_build_object('nombre',v.nombre,'unidad',v.unidad,'stock',v.stock)
+        ORDER BY v.producto) FILTER(WHERE v.stock IS DISTINCT FROM 0 AND i.id IS NULL),'[]'::jsonb))
+      INTO resumen FROM public._valoracion_fisica(p_clinica) v LEFT JOIN incluidos i ON i.id=v.producto;
+  END IF;
+  v_revision:=md5(jsonb_build_array(p_clinica,p_fecha,p_filas,vista,resumen)::text);
   IF NOT p_confirmar THEN
-    RETURN jsonb_build_object('revision',v_revision,'filas',vista,'aviso',aviso);
+    RETURN resumen||jsonb_build_object('revision',v_revision,'filas',vista,'aviso',aviso);
   END IF;
   IF p_revision IS DISTINCT FROM v_revision THEN
     RAISE EXCEPTION 'Las existencias, los lotes o los movimientos cambiaron. Vuelve a revisar el conteo.';
@@ -247,13 +370,19 @@ BEGIN
     OR EXISTS (SELECT FROM jsonb_array_elements(p_seleccion) s GROUP BY s->'fila' HAVING count(*)>1) THEN
     RAISE EXCEPTION 'Selecciona filas válidas sin repetir.';
   END IF;
-  FOR r,motivo IN SELECT x,s->>'motivo' FROM jsonb_array_elements(vista) x JOIN jsonb_array_elements(p_seleccion) s
+  FOR r,motivo,consentimiento IN SELECT x,s->>'motivo',s FROM jsonb_array_elements(vista) x JOIN jsonb_array_elements(p_seleccion) s
       ON s->'fila'=x->'fila' ORDER BY (x->>'delta')::numeric LOOP
-    IF NOT ((r->>'estado' IN ('ajuste','reparar') AND motivo='conteo')
+    IF NOT ((r->>'estado' IN ('ajuste','reparar','costo') AND motivo='conteo')
       OR (r->>'estado'='pendiente' AND motivo IN ('muestra','obsoleto'))
       OR (r->>'estado'='traslado' AND motivo='traslado' AND EXISTS (
         SELECT FROM jsonb_array_elements(p_seleccion) s WHERE s->'fila'=r->'par' AND s->>'motivo'='traslado'))) THEN
       RAISE EXCEPTION 'Revisa el motivo de la fila % y selecciona ambos lados de cada traslado.',r->>'fila';
+    END IF;
+    IF r->'ajustar_costo'='true'::jsonb AND consentimiento->'acepta_costo' IS DISTINCT FROM 'true'::jsonb THEN
+      RAISE EXCEPTION 'Confirma el cambio de costo de la fila %.',r->>'fila';
+    END IF;
+    IF r->'rectifica'='true'::jsonb AND consentimiento->'acepta_rectificacion' IS DISTINCT FROM 'true'::jsonb THEN
+      RAISE EXCEPTION 'Confirma la rectificación del conteo anterior de la fila %.',r->>'fila';
     END IF;
     producto:=(r->>'producto')::bigint;
     delta:=(r->>'delta')::numeric;
@@ -289,8 +418,19 @@ BEGIN
     -- Si todas las unidades están valoradas por lotes, mantener el mismo promedio en el control mensual.
     -- En una ficha mixta el costo base también valora las unidades sueltas y no se debe sobrescribir.
     promedio:=NULL;
-    IF delta<>0 AND (r->>'nuevo')::numeric>0 THEN
-      SELECT round(sum(cantidad_disponible*costo_unitario)/sum(cantidad_disponible),4) INTO promedio
+    IF r->'ajustar_costo'='true'::jsonb THEN
+      costo_meta:=(r->>'costo_excel')::numeric;
+      IF costo_meta IS NULL OR costo_meta<=0 OR r->'hay_posteriores' IS DISTINCT FROM 'false'::jsonb THEN
+        RAISE EXCEPTION 'No es posible valorar el saldo en la fila %.',r->>'fila';
+      END IF;
+      IF (r->>'valor_proyectado')::numeric IS DISTINCT FROM (r->>'valor_excel')::numeric THEN
+        UPDATE public.inventario_lotes SET costo_conciliado=costo_meta
+          WHERE clinica_id=p_clinica AND inventario_id=producto AND cantidad_disponible>0 AND fecha_ingreso<=p_fecha
+            AND coalesce(costo_conciliado,costo_unitario) IS DISTINCT FROM costo_meta;
+      END IF;
+      promedio:=costo_meta;
+    ELSIF delta<>0 AND (r->>'nuevo')::numeric>0 THEN
+      SELECT round(sum(cantidad_disponible*coalesce(costo_conciliado,costo_unitario))/sum(cantidad_disponible),4) INTO promedio
       FROM public.inventario_lotes WHERE clinica_id=p_clinica AND inventario_id=producto
       HAVING sum(cantidad_disponible)=(r->>'nuevo')::numeric;
     END IF;
@@ -299,6 +439,13 @@ BEGIN
       costo_unitario=coalesce(promedio,costo_unitario)
       WHERE clinica_id=p_clinica AND id=producto RETURNING stock_actual INTO guardado;
     IF NOT FOUND OR guardado IS DISTINCT FROM (r->>'nuevo')::numeric THEN RAISE EXCEPTION 'No se pudo conservar el saldo de la ficha.'; END IF;
+    IF integral AND r->'hay_posteriores'='false'::jsonb THEN
+      SELECT v.valor INTO valor_guardado FROM public._valoracion_fisica(p_clinica,producto) v;
+      IF valor_guardado IS DISTINCT FROM (r->>'valor_excel')::numeric THEN
+        RAISE EXCEPTION 'El valor final de la fila % no coincide con el Excel. No se guardó la conciliación.',r->>'fila';
+      END IF;
+      r:=r||jsonb_build_object('valor_guardado',valor_guardado);
+    END IF;
     aplicadas:=aplicadas||jsonb_build_array(r||jsonb_build_object('motivo',motivo,'movimiento',movimiento,'lotes_creados',lotes));
   END LOOP;
   INSERT INTO public.conciliaciones_fisicas(id,clinica_id,fecha,revision,solicitud,filas,creado_por)
@@ -309,4 +456,5 @@ REVOKE ALL ON FUNCTION public.conciliar_inventario_fisico(bigint,date,jsonb,bool
 GRANT EXECUTE ON FUNCTION public.conciliar_inventario_fisico(bigint,date,jsonb,boolean,text,jsonb) TO authenticated;
 NOTIFY pgrst,'reload schema';
 COMMIT;
-SELECT to_regprocedure('public.conciliar_inventario_fisico(bigint,date,jsonb,boolean,text,jsonb)') IS NOT NULL AS conciliacion_fisica_lista;
+SELECT to_regprocedure('public.conciliar_inventario_fisico(bigint,date,jsonb,boolean,text,jsonb)') IS NOT NULL AS conciliacion_fisica_lista,
+  to_regprocedure('public._valoracion_fisica(bigint,bigint)') IS NOT NULL AS valoracion_excel_lista;

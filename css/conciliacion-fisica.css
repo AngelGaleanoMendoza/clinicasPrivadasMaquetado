@@ -27,6 +27,20 @@
 #modal-conteo summary{cursor:pointer;font-weight:700}
 #cf-recibos details{padding-left:12px}
 #cf-recibos p{padding:5px 0}
+#cf-vista .cf-totales{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+#cf-vista .cf-totales>div{padding:12px 14px;border:1px solid var(--border);border-radius:12px;color:var(--text-light);font-size:13px;overflow-wrap:anywhere}
+#cf-vista .cf-totales b{display:block;font-variant-numeric:tabular-nums;font-size:18px;color:var(--text);margin-top:5px}
+#cf-vista .cf-totales>div:first-child{background:var(--primary-light);border-color:transparent}
+#cf-vista .cf-acciones{display:flex;flex-wrap:wrap;gap:6px}
+#cf-vista .cf-valorada :is(th,td):first-child{width:25%}
+#cf-vista .cf-valorada :is(th,td):last-child{width:24%}
+#cf-vista .cf-compara{display:grid;align-items:center;grid-template-columns:19% 21% 29% 31%;text-align:right}
+#cf-vista .cf-compara>span{padding:4px 2px}
+#cf-vista .cf-compara>span:first-child{text-align:left}
+#cf-vista .cf-meta{background:var(--primary-light);font-weight:600;border-radius:6px}
+#cf-vista td .cf-leyenda{display:none}
+#cf-vista .cf-rectifica{font-size:12px;display:block;margin-top:4px}
+#cf-vista .cf-nota,#cf-recibos p{overflow-wrap:anywhere}
 @media(max-width:800px){
   #modal-conteo .cf-cuerpo{padding:17px}
   #modal-conteo .cf-campos{grid-template-columns:1fr}
@@ -39,4 +53,12 @@
   #modal-conteo .cf-tabla td{display:block;text-align:left;padding:6px;border:0}
   #modal-conteo .cf-tabla td:first-child,#modal-conteo .cf-tabla td:last-child{grid-column:1/-1;width:auto}
   #modal-conteo .cf-tabla td[data-col]::before{display:block;content:attr(data-col);font-size:11px;color:var(--text-light);margin-bottom:3px}
+  #cf-vista .cf-valorada tr{grid-template-columns:100%}
+  #cf-vista .cf-valorada :is(th,td):first-child,#cf-vista .cf-valorada :is(th,td):last-child{width:auto}
+  #cf-vista .cf-valorada td{padding:5px 0}
+  #cf-vista td .cf-leyenda{display:grid;font-size:11px;color:var(--text-light)}
+  #cf-vista .cf-compara{font-size:12px;grid-template-columns:20% 15% 32% 33%}
+  #cf-vista .cf-totales{grid-template-columns:100%;gap:5px}
+  #cf-vista .cf-totales>div{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 10px}
+  #cf-vista .cf-totales b{margin-top:0;font-size:14px}
 }

@@ -5,9 +5,11 @@ const ConciliacionFisica = (() => {
   const permitido = () => esEmpresaMedica() && hasPermiso('inventario') &&
     (currentUser?.key==='admin_empresa' || isSuperAdmin());
   const cantidad = n => n == null ? '—' : _cant(n);
+  const importe = n => n == null ? '—' : fmtC(n);
+  const costo = n => n == null ? '—' : _fmtCostoUnitario(Number(n));
   const normal = s => String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
   const esTraslado = f => /\b(?:traslad\w*|transfer\w*|mandar\w*|sumarl\w*)\b/.test(normal(f.nota));
-  const requiereRevision = f => f.estado==='traslado' || f.stock!==f.existencia ||
+  const requiereRevision = f => f.ajustar_costo || f.rectifica || f.estado==='costo' || f.estado==='traslado' || f.stock!==f.existencia ||
     (f.stock!==f.kardex && f.estado!=='reparar') || (f.importe==null && f.delta!==0) ||
     (f.conteo>0 && /\b(?:sacalo|sacarl[oa]|quitarl[oa]|eliminarl[oa])\b/.test(normal(f.nota)));
 
@@ -26,10 +28,12 @@ const ConciliacionFisica = (() => {
       pares.set(origen.fila,destinos[0].fila);
       pares.set(destinos[0].fila,origen.fila);
     }
-    return filas.map(({fila,nombre,unidad,existencia,conteo,pendiente,nota})=>{
+    return filas.map(({fila,nombre,unidad,existencia,conteo,pendiente,nota,costo_excel,valor_excel,solo_referencia,marcada})=>{
       if (esTraslado({nota}) && !pares.has(fila))
         throw new Error('Revisa la fila '+fila+'. El traslado debe incluir ambos productos en amarillo.');
-      return {fila,nombre,unidad,existencia,conteo,pendiente,nota,par:pares.get(fila)??null};
+      const datos={fila,nombre,unidad,existencia,conteo,pendiente,nota,par:pares.get(fila)??null};
+      if (costo_excel!==undefined) Object.assign(datos,{costo_excel,valor_excel,solo_referencia,marcada});
+      return datos;
     });
   }
 
@@ -37,7 +41,7 @@ const ConciliacionFisica = (() => {
     if (!/\.xlsx$/i.test(archivo.name) || archivo.size>5*1024*1024)
       throw new Error('Selecciona un Excel .xlsx de hasta 5 MB.');
     return new Promise((resolve,reject)=>{
-      const worker = new Worker('js/conteo-fisico-worker.js?v=20261230');
+      const worker = new Worker('js/conteo-fisico-worker.js?v=20261230valor');
       const finalizar = (error,datos) => {
         clearTimeout(timer);
         worker.terminate();
@@ -59,32 +63,40 @@ const ConciliacionFisica = (() => {
     campo('mensaje').textContent=texto;
     campo('mensaje').classList.toggle('cf-alerta',alerta);
   }
-  function seleccion() {
+  function seleccion(s) {
     const elegidos=[];
     for (const el of campo('vista').querySelectorAll('[data-fila]')) {
-      if (el.tagName==='SELECT' ? el.value : el.checked)
-        elegidos.push({fila:Number(el.dataset.fila),motivo:el.value});
+      if (el.tagName==='SELECT' ? !el.value : !el.checked) continue;
+      const f=s.porFila.get(Number(el.dataset.fila));
+      if (!f || f.solo_referencia) continue;
+      const item={fila:f.fila,motivo:el.value};
+      if (f.ajustar_costo) item.acepta_costo=true;
+      if (f.rectifica) item.acepta_rectificacion=true;
+      elegidos.push(item);
     }
     return elegidos;
   }
   function actualizar(s) {
-    const filas=s.plan?.filas||[], elegidos=seleccion();
-    const seleccionadas=filas.filter(f=>elegidos.some(e=>e.fila===f.fila));
+    const filas=s.plan?.filas||[], elegidos=seleccion(s);
+    const seleccionadas=elegidos.map(e=>s.porFila.get(e.fila));
     let centavos=0, sinCosto=0;
     for (const f of seleccionadas) {
       if (!f.delta) continue;
       if (f.importe==null) sinCosto++;
       else centavos+=Math.sign(f.delta)*Math.round(100*f.importe);
     }
+    const costos=seleccionadas.filter(f=>f.ajustar_costo).length;
+    const label=s.plan?.valoracion?'Movimientos a costo':'Ajustes valorados';
     campo('resumen').textContent=filas.length?
-      `${elegidos.length} de ${filas.length} filas · Ajustes valorados ${fmtC(centavos/100)}${sinCosto?' · '+sinCosto+' sin costo':''}`:'';
+      `${elegidos.length} de ${filas.length} filas · ${label} ${fmtC(centavos/100)}${sinCosto?' · '+sinCosto+' sin costo':''}${costos?' · '+costos+' con cambio de costo':''}`:'';
     campo('confirmar').disabled=s.ocupado || !elegidos.length || !!s.plan?.aviso || s.fecha!==campo('fecha').value;
     campo('revisar').disabled=s.ocupado || !s.datos || !campo('fecha').value;
     for (const id of ['archivo','fecha','cerrar']) campo(id).disabled=s.ocupado;
-    for (const el of campo('vista').querySelectorAll('input,select')) el.disabled=s.ocupado;
+    for (const el of campo('vista').querySelectorAll('input,select,button')) el.disabled=s.ocupado;
   }
   function limpiar(s) {
     s.plan=null;
+    s.porFila=null;
     campo('vista').replaceChildren();
     actualizar(s);
   }
@@ -94,25 +106,82 @@ const ConciliacionFisica = (() => {
       return '<strong>Revisar</strong><small>'+escAttr(falta+f.aviso)+'</small>';
     }
     if (f.estado==='igual') return '<strong>Ya coincide</strong><small>Sin cambios</small>';
+    if (f.solo_referencia || f.estado==='referencia') return '<strong>Solo referencia</strong><small>Sin conteo ni ajuste</small>';
     if (f.estado==='pendiente') return `<select data-fila="${f.fila}" aria-label="Destino de la fila ${f.fila}">
       <option value="">Sin cambios</option><option value="muestra">Baja por muestra</option>
       <option value="obsoleto">Baja por obsolescencia</option></select><small>Sin conteo. La baja deja cero al corte.</small>`;
     const traslado=f.estado==='traslado', revisar=requiereRevision(f);
-    const accion=f.estado==='reparar'?'Corregir solo la ficha':
+    const accion=f.estado==='costo'?'Actualizar costo':
+      f.estado==='reparar'?(f.ajustar_costo?'Corregir ficha y costo':'Corregir solo la ficha'):
       (traslado?'Traslado ':'Ajuste ')+(f.delta>0?'+':'')+cantidad(f.delta);
-    const aclaracion=f.estado==='reparar'?'Sin movimiento adicional':
+    const aclaracion=['reparar','costo'].includes(f.estado)?'Sin movimiento adicional':
       (traslado?'Con fila '+f.par+' · ':'')+(f.importe==null?'Sin costo registrado':fmtC(f.importe));
-    return `<label><input type="checkbox" data-fila="${f.fila}" value="${traslado?'traslado':'conteo'}" ${revisar?'':'checked'}>${accion}</label>
+    const cambia=f.ajustar_costo && !['reparar','costo'].includes(f.estado);
+    return `<label><input type="checkbox" data-fila="${f.fila}" value="${traslado?'traslado':'conteo'}" ${revisar?'':'checked'}>${accion}${cambia?' y costo':''}</label>
+      ${f.rectifica?'<strong class="cf-rectifica">Rectifica el mismo corte</strong>':''}
       <small>${aclaracion}${revisar?' · Verificar':''}</small>`;
   }
+  function tablaValorada(filas) {
+    const titulos='<div class="cf-compara cf-leyenda"><span></span><span>Unidades</span><span>Costo unitario</span><span>Valor total</span></div>';
+    return `<table class="cf-tabla cf-valorada"><thead><tr>
+      <th>Producto</th><th>${titulos}</th><th>Acción al corte</th>
+      </tr></thead><tbody>${filas.map(f=>`<tr class="${['pendiente','bloqueado'].includes(f.estado)?'cf-alerta':''}">
+      <td><b>${escAttr(f.nombre)}</b>
+        <small>Fila ${f.fila} · ${escAttr(f.unidad)}${f.marcada?' · Amarilla':''}</small>
+        ${f.nota?'<small>'+escAttr(f.nota)+'</small>':''}
+        <small>Ficha al corte ${cantidad(f.stock)} · Kárdex ${cantidad(f.kardex)}</small>
+      </td>
+      <td>${titulos}
+        <div class="cf-compara"><span>Sistema</span><span>${cantidad(f.actual??f.stock)}</span>
+          <span>${costo(f.costo_anterior)}</span><span>${importe(f.valor_anterior)}</span></div>
+        <div class="cf-compara cf-meta"><span>Excel</span><span>${cantidad(f.conteo)}</span>
+          <span>${costo(f.costo_excel)}</span><span>${importe(f.valor_excel)}</span></div>
+      </td>
+      <td>${control(f)}${f.posterior && f.nuevo!=null?'<small>Con operaciones posteriores → '+cantidad(f.nuevo)+'</small>':''}</td>
+      </tr>`).join('')}</tbody></table>`;
+  }
+  function vistaValorada(plan) {
+    const {filas,valor_excel,valor_sistema,sin_costo,posteriores,fuera_excel=[]}=plan;
+    const diferencia=valor_excel==null || valor_sistema==null || sin_costo>0 ? null :
+      (Math.round(valor_excel*100)-Math.round(valor_sistema*100))/100;
+    const sinAccion=f=>['igual','referencia'].includes(f.estado);
+    const otras=filas.filter(sinAccion);
+    const revisar=filas.filter(f=>!sinAccion(f));
+    const bloqueadas=revisar.filter(f=>f.estado==='bloqueado').length;
+    const hayCantidades=revisar.some(marcarCantidad);
+    return `<div class="cf-totales">
+      <div>Objetivo del Excel<b>${importe(valor_excel)}</b></div>
+      <div>Sistema actual<b>${importe(valor_sistema)}</b></div>
+      <div>Excel − sistema<b>${importe(diferencia)}</b></div>
+      </div>
+      ${sin_costo?'<p class="cf-nota">Productos sin costo en el sistema: '+Number(sin_costo)+'. Falta valorarlos para comparar el total.</p>':''}
+      ${posteriores?'<p class="cf-nota">El valor actual incluye movimientos posteriores al corte. Estos se conservan al ajustar el conteo.</p>':''}
+      ${fuera_excel.length?`<details class="cf-nota"><summary>Productos con saldo fuera del Excel (${fuera_excel.length}). Se conservan sin cambios.</summary>
+        ${fuera_excel.map(f=>`<p>${escAttr(f.nombre)} · ${cantidad(f.stock)} ${escAttr(f.unidad)}</p>`).join('')}</details>`:''}
+      <div class="cf-barra">
+        <b>${revisar.length} de ${filas.length} por revisar${bloqueadas?' · '+bloqueadas+' con bloqueo':''}</b>
+        <div class="cf-acciones">
+          ${hayCantidades?'<button class="btn btn-secondary btn-sm" type="button" id="cf-cantidades">Marcar solo cantidades</button>':''}
+          <button class="btn btn-secondary btn-sm" type="button" id="cf-desmarcar">Desmarcar todo</button>
+        </div>
+      </div>
+      ${revisar.length?tablaValorada(revisar):''}
+      ${otras.length?`<details><summary>Ver filas sin ajustes (${otras.length})</summary>${tablaValorada(otras)}</details>`:''}`;
+  }
+  function marcarCantidad(f) {
+    return ['ajuste','reparar'].includes(f.estado) && f.conteo!=null && !f.ajustar_costo && !f.rectifica && !f.par && !f.solo_referencia;
+  }
   function mostrar(s) {
-    const {filas,aviso}=s.plan;
+    const {filas,aviso,valoracion}=s.plan;
+    s.porFila=new Map(filas.map(f=>[f.fila,f]));
     const contar=estado=>filas.filter(f=>f.estado===estado).length;
     const bloqueadas=contar('bloqueado');
     const sinConteo=filas.filter(f=>f.conteo==null).length;
     const notaFecha=s.fecha!==s.datos.fecha?' El título indica '+formatFecha(s.datos.fecha)+'.':'';
-    mensaje(aviso || 'Revisión al '+formatFecha(s.fecha)+'.'+notaFecha+' Si el kárdex ya coincide, solo se corrige la ficha. Revisa las filas sin marcar.',!!aviso);
-    campo('vista').innerHTML=`<div class="cf-barra"><b>${filas.length} filas amarillas</b>
+    const ayuda=valoracion?' Revisa y marca por separado los costos, traslados y rectificaciones. Solo se aplican las filas seleccionadas.':
+      ' Si el kárdex ya coincide, solo se corrige la ficha. Revisa las filas sin marcar.';
+    mensaje(aviso || 'Revisión al '+formatFecha(s.fecha)+'.'+notaFecha+ayuda,!!aviso);
+    campo('vista').innerHTML=valoracion?vistaValorada(s.plan):`<div class="cf-barra"><b>${filas.length} filas amarillas</b>
       <span>${contar('igual')} coinciden · ${sinConteo} sin conteo · ${bloqueadas} ${bloqueadas===1?'bloqueada':'bloqueadas'}</span>
       <button class="btn btn-secondary btn-sm" type="button" id="cf-desmarcar">Desmarcar todo</button></div>
       <table class="cf-tabla"><thead><tr><th>Producto</th><th>Excel</th><th>Ficha</th><th>Kárdex</th><th>Físico</th><th>Acción al corte</th></tr></thead>
@@ -122,6 +191,14 @@ const ConciliacionFisica = (() => {
         <td data-col="Kárdex">${cantidad(f.kardex)}</td><td data-col="Físico"><b>${cantidad(f.conteo)}</b></td>
         <td>${control(f)}${f.posterior && f.nuevo!=null?'<small>Con operaciones posteriores → '+cantidad(f.nuevo)+'</small>':''}</td>
       </tr>`).join('')}</tbody></table>`;
+    if (campo('cantidades')) campo('cantidades').onclick=()=>{
+      if (s.ocupado) return;
+      for (const el of campo('vista').querySelectorAll('[data-fila]')) {
+        if (el.tagName==='SELECT') el.value='';
+        else el.checked=marcarCantidad(s.porFila.get(Number(el.dataset.fila)));
+      }
+      actualizar(s);
+    };
     campo('desmarcar').onclick=()=>{
       if(s.ocupado) return;
       for(const el of campo('vista').querySelectorAll('[data-fila]')) {
@@ -130,8 +207,12 @@ const ConciliacionFisica = (() => {
       actualizar(s);
     };
     campo('vista').onchange=({target})=>{
-      const f=filas.find(x=>x.fila===Number(target.dataset.fila));
-      if (f?.par) campo('vista').querySelector('[data-fila="'+f.par+'"]').checked=target.checked;
+      const f=s.porFila.get(Number(target.dataset.fila));
+      if (f?.par) {
+        const par=campo('vista').querySelector('input[data-fila="'+f.par+'"]');
+        if (par && s.porFila.get(f.par)?.par===f.fila) par.checked=target.checked;
+        else target.checked=false;
+      }
       actualizar(s);
     };
   }
@@ -147,6 +228,8 @@ const ConciliacionFisica = (() => {
       p_revision:s.plan?.revision??null,p_seleccion:seleccionadas||[]
     });
     if (error) throw error;
+    if (!seleccionadas && s.datos.valoracion && data?.valoracion!==true)
+      throw new Error('Para comparar y aplicar los costos del Excel, ejecuta migracion_conciliacion_fisica.sql en Supabase y vuelve a revisar.');
     return data;
   }
   async function revisar(s,archivo) {
@@ -162,9 +245,9 @@ const ConciliacionFisica = (() => {
       if (archivo) {
         const datos=await leer(archivo);
         if (!activa(s)) return;
-        s.datos={fecha:datos.fecha,filas:vincular(datos.filas)};
+        s.datos={fecha:datos.fecha,filas:vincular(datos.filas),valoracion:datos.valoracion===true};
         if (datos.fechaHoja && datos.fechaHoja!==datos.fecha) {
-          mensaje(`Se leyeron ${datos.filas.length} filas amarillas. La pestaña indica ${formatFecha(datos.fechaHoja)} y el título ${formatFecha(datos.fecha)}. Elige la fecha real del conteo y pulsa «Volver a revisar».`,true);
+          mensaje(`Se leyeron ${datos.filas.length} filas${datos.valoracion?'':' amarillas'}. La pestaña indica ${formatFecha(datos.fechaHoja)} y el título ${formatFecha(datos.fecha)}. Elige la fecha real del conteo y pulsa «Volver a revisar».`,true);
           return;
         }
         campo('fecha').value=datos.fecha;
@@ -193,23 +276,29 @@ const ConciliacionFisica = (() => {
       recibos.innerHTML=data.length?'<small>Últimas 10 confirmaciones</small>'+data.map(c=>`<details>
         <summary>${formatFecha(c.fecha)} · ${c.filas.length} filas · ${escAttr(c.id.slice(0,8))}</summary>
         ${c.filas.map(f=>`<p>${escAttr(f.nombre)} · Fila ${f.fila} · ${cantidad(f.stock)} → ${cantidad(f.objetivo)} ${escAttr(f.unidad)}
-          · ${f.movimiento?'Movimiento '+f.movimiento+' · '+escAttr(f.motivo):'Solo ficha, sin movimiento nuevo'}</p>`).join('')}
+          · ${f.movimiento?'Movimiento '+escAttr(f.movimiento)+' · '+escAttr(f.motivo):'Sin movimiento nuevo'}
+          ${f.ajustar_costo?' · Costo base '+costo(f.costo_anterior)+' → '+costo(f.costo_excel)+' · Valor '+importe(f.valor_anterior)+' → '+importe(f.valor_excel):''}
+          ${f.rectifica?' · Rectificación del corte':''}</p>`).join('')}
         </details>`).join(''):'Todavía no hay conciliaciones.';
     } catch(e) { if (activa(s) && turno===s.historial) recibos.textContent=errorVisible(e); }
   }
   async function confirmar(s) {
-    const elegidos=seleccion();
+    const elegidos=seleccion(s);
     if (!activa(s) || s.ocupado || !elegidos.length || !s.plan || s.plan.aviso || s.fecha!==campo('fecha').value) return;
     s.ocupado=true;
     actualizar(s);
     let guardado=false;
     try {
       const bajas=elegidos.filter(e=>['muestra','obsoleto'].includes(e.motivo)).length;
+      const costos=elegidos.filter(e=>e.acepta_costo).length;
+      const rectificaciones=elegidos.filter(e=>e.acepta_rectificacion).length;
       const pregunta=customConfirm({title:'Confirmar conciliación física',icon:'📦',okText:'Guardar ajustes',
         msg:`<strong>${escAttr(currentClinica.nombre)} · ${formatFecha(s.fecha)}</strong><br>
           ${escAttr(campo('resumen').textContent)}<br>
-          ${bajas?'<b>'+bajas+' bajas dejarán su existencia al corte en cero.</b><br>':''}
-          Confirma que el conteo corresponde a toda la empresa en esa fecha. Las ventas y compras se conservan. Cada producto solo se puede conciliar una vez por fecha.`});
+          ${bajas?'<b>Bajas ('+bajas+'). La existencia al corte quedará en cero.</b><br>':''}
+          ${costos?'<b>Cambios de costo ('+costos+').</b> Se aplicará el costo del Excel a la ficha y a los lotes disponibles. Se conservan las facturas.<br>':''}
+          ${rectificaciones?'<b>Rectificaciones ('+rectificaciones+').</b> Se corregirán saldos ya conciliados en este corte.<br>':''}
+          Confirma que el conteo corresponde a toda la empresa en esa fecha. Las ventas y compras se conservan.${s.plan.valoracion?'':' Cada producto solo se puede conciliar una vez por fecha.'}`});
       openModalOverlay('modal-confirm');
       const ok=await pregunta;
       document.getElementById('modal-confirm').style.zIndex='';
@@ -218,14 +307,32 @@ const ConciliacionFisica = (() => {
       const comprobante=await rpc(s,elegidos);
       guardado=true;
       if (!activa(s)) return;
-      const sinAplicar=s.datos.filas.length-comprobante.filas.length;
+      const sinAplicar=s.plan.filas.filter(f=>!['igual','referencia'].includes(f.estado)).length-comprobante.filas.length;
       const reparadas=comprobante.filas.filter(f=>!f.movimiento).length;
+      const valoracion=s.plan.valoracion;
+      const detalle=valoracion?` Cambios de costo: ${costos}. Rectificaciones: ${rectificaciones}.`:'';
+      const recibo=`Comprobante ${comprobante.id.slice(0,8)} · ${comprobante.filas.length} filas confirmadas, ${reparadas} sin movimiento nuevo.${detalle}`;
       limpiar(s);
-      mensaje(`Comprobante ${comprobante.id.slice(0,8)} · ${comprobante.filas.length} filas confirmadas, ${reparadas} sin movimiento nuevo. ${sinAplicar} sin aplicar. Consulta el historial o vuelve a revisar las restantes.`);
+      mensaje(recibo+(valoracion?' Verificando el inventario guardado…':` ${sinAplicar} sin aplicar. Consulta el historial o vuelve a revisar.`));
       campo('historial').open=true;
       historial(s);
       await loadAll();
-      if (activa(s)) renderInventario();
+      if (!activa(s)) return;
+      renderInventario();
+      if (valoracion) {
+        // Una confirmación puede ser parcial. Volver a consultar antes de dar el saldo por conciliado.
+        const actualizado=await rpc(s);
+        if (!activa(s)) return;
+        s.plan=actualizado;
+        mostrar(s);
+        for (const el of campo('vista').querySelectorAll('input[data-fila]')) el.checked=false;
+        const pendientes=actualizado.filas.filter(f=>!['igual','referencia'].includes(f.estado)).length;
+        const coincide=!pendientes && !actualizado.fuera_excel.length && !actualizado.posteriores &&
+          !actualizado.sin_costo && actualizado.valor_sistema!=null && actualizado.valor_sistema===actualizado.valor_excel;
+        const resultado=coincide?'El inventario coincide con el Excel. Total verificado de '+importe(actualizado.valor_sistema)+'.':
+          (pendientes?pendientes+' filas por revisar. ':'')+'Revisa la comparación antes de dar el inventario por conciliado.';
+        mensaje(recibo+' '+(actualizado.aviso||resultado),!!actualizado.aviso||!coincide);
+      }
     } catch(e) {
       if (activa(s)) {
         limpiar(s);

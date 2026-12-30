@@ -83,6 +83,24 @@ test('cambio de costo mantiene la existencia y los movimientos', async () => {
   assert.deepEqual(e.de('inventario_movimientos'), []);
 });
 
+test('una edición conserva la valoración física salvo si cambia el costo de compra', async () => {
+  for(const [cantidad, costo] of [[10,5],[12,5],[10,7]]) {
+    const e = escenario();
+    e.C.inv[0].costo = 9.0143;
+    Object.assign(e.lote,{costoOriginal:5,costo:9.0143});
+    assert.equal((await e.guardar(cantidad,costo))[0], 'success');
+    const lote = e.de('inventario_lotes')[0]?.datos;
+    const ficha = e.de('inventario')[0]?.datos;
+    if(cantidad===10 && costo===5) {
+      assert.equal(lote,undefined);
+      assert.equal(ficha,undefined);
+    } else {
+      assert.equal(lote.costo_conciliado,costo===5 ? undefined : null);
+      assert.equal(ficha.costo_unitario,costo===5 ? 9.0143 : costo);
+    }
+  }
+});
+
 test('líneas repetidas valoran lo disponible sin revivir el lote agotado', () => {
   const e = escenario(0);
   e.C.lotes.push({id:16, inicial:5, disponible:4});

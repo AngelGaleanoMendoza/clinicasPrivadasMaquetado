@@ -55,14 +55,26 @@ const ConteoFisicoParser = (() => {
     return ajustado;
   }
 
-  function leerFila(hoja, fila, XLSX) {
+  function valorCelda(c, XLSX) {
+    if (c?.t === 'e' || (c?.f && c.v == null) || (c?.t === 'n' && XLSX.SSF.is_date(c.z || 'General')))
+      throw new Error('Revisa la celda y guarda el resultado como valor.');
+    return c?.v;
+  }
+
+  function importeExacto(n) {
+    const escalado = Math.round(n*1e7);
+    if (!Number.isSafeInteger(escalado)) throw new Error('El importe excede la precisión del conteo.');
+    return BigInt(escalado);
+  }
+
+  function leerFila(hoja, fila, XLSX, valoracion, marcada) {
     const errores = [];
     function valor(col, convertir) {
-      const c = hoja[col+fila];
       try {
-        if (c?.t === 'e' || (c?.f && c.v == null) || (c?.t === 'n' && XLSX.SSF.is_date(c.z || 'General')))
-          throw new Error('Revisa la celda y guarda el resultado como valor.');
-        return convertir(c?.v);
+        const v = valorCelda(hoja[col+fila],XLSX);
+        if (valoracion && 'DEFHIJL'.includes(col) && v!=null && typeof v!=='number')
+          throw new Error('Usa una celda numérica, sin texto ni espacios.');
+        return convertir(v);
       } catch (error) {
         errores.push(col+fila+' · '+error.message);
       }
@@ -80,11 +92,51 @@ const ConteoFisicoParser = (() => {
     const costo = valor('D', v => numero(v, 'costo unitario', 4));
     const valorConocido = valor('E', v => numero(v, 'valor conocido', 7));
     const conteo = valor('F', v => numero(v, 'conteo', 3));
-    // G:J pueden estar vacías o tener cálculos de un corte anterior. K es solo una nota.
     const nota = valor('K', texto);
-    if (errores.length) throw new Error(errores.join(' '));
-    return {fila, nombre, ...saldo, conteo, costo, valor:valorConocido,
+    const registro = {fila, nombre, ...saldo, conteo, costo, valor:valorConocido,
       nota, pendiente:costo === null || valorConocido === null};
+    if (valoracion) {
+      const final = valor('H', v => numero(v, 'saldo final', 3));
+      const unitario = valor('I', v => numero(v, 'costo unitario final', 4));
+      const importe = valor('J', v => numero(v, 'valor total', 7));
+      const objetivo = valor('L', v => numero(v, 'costo a conciliar', 4));
+      if (errores.length) throw new Error(errores.join(' '));
+      if (conteo===null && saldo.existencia!==0)
+        throw new Error('F'+fila+' · Falta el conteo físico. Escribe 0 solo si verificaste que no quedan existencias.');
+      if (final!==conteo && !(conteo===null && final===0))
+        throw new Error('H'+fila+' · El saldo final debe coincidir con el conteo de F'+fila+'.');
+      if (objetivo===null || objetivo!==costo || objetivo!==unitario || (conteo>0 && objetivo===0))
+        throw new Error('D'+fila+', I'+fila+' y L'+fila+' · Los costos deben coincidir y ser positivos si hay existencias finales.');
+      const producto = BigInt(Math.round((conteo??0)*1000))*BigInt(Math.round(objetivo*10000));
+      if (importe===null || importeExacto(importe)!==producto)
+        throw new Error('J'+fila+' · El valor total debe coincidir con el saldo final por el costo unitario, sin redondear por fila.');
+      Object.assign(registro, {costo_excel:objetivo===0?null:objetivo, valor_excel:importe,
+        solo_referencia:conteo===null, marcada});
+    }
+    if (errores.length) throw new Error(errores.join(' '));
+    return registro;
+  }
+
+  function pieValoracion(hoja, encabezado, ultima, XLSX) {
+    const conDatos = (col,f) => hoja[col+f]?.v!=null || !!hoja[col+f]?.f;
+    const marca = clave(hoja['L'+encabezado]?.v);
+    if (marca!=='costo a conciliar') {
+      for (let f=encabezado; f<=ultima; f++) {
+        if (conDatos('L',f)) throw new Error('L'+encabezado+' · Usa el encabezado «Costo a conciliar» para revisar el inventario completo.');
+      }
+      return null;
+    }
+    if (hoja['!rows']?.[encabezado-1]?.hidden || [...'ACDEFHIJL'].some(c=>hoja['!cols']?.[XLSX.utils.decode_col(c)]?.hidden))
+      throw new Error('Muestra el encabezado y las columnas del conteo antes de conciliar.');
+    while (ultima>encabezado && ![...'ABCDEFGHIJKL'].some(c=>conDatos(c,ultima))) ultima--;
+    if (ultima<=encabezado+1 || hoja['!rows']?.[ultima-1]?.hidden || !['','totales'].includes(clave(hoja['A'+ultima]?.v)) ||
+        [...'CDFHIL'].some(c=>conDatos(c,ultima)))
+      throw new Error('Incluye el total de la columna J al final, en una fila visible sin producto.');
+    try {
+      const v = valorCelda(hoja['J'+ultima],XLSX);
+      if (!Number.isFinite(v) || v<0) throw new Error('Falta un total de inventario válido.');
+      return {fila:ultima, total:importeExacto(v)};
+    } catch (error) { throw new Error('J'+ultima+' · '+error.message); }
   }
 
   function leer(buffer, XLSX) {
@@ -117,15 +169,22 @@ const ConteoFisicoParser = (() => {
       .filter(v => clave(v).startsWith('inventario fisico al '));
     if (titulo.length !== 1) throw new Error('Incluye una sola fecha en el título «Inventario físico al DD/MM/AAAA».');
     const fecha = fechaCorte(titulo[0]);
+    const pie = pieValoracion(hoja,encabezado,fin.r+1,XLSX);
     const filas = [];
     const errores = [];
     const vistas = new Map();
-    for (let f=encabezado+1; f<=fin.r+1; f++) {
-      if (hoja['!rows']?.[f-1]?.hidden || !['A','C','F'].some(col => amarilla(hoja[col+f]))) continue;
-      if (['total costo','total general'].includes(clave(hoja['A'+f]?.v))) continue;
-      if (!['A','C','F','K'].some(col => texto(hoja[col+f]?.v))) continue;
+    const ultima = pie ? pie.fila-1 : fin.r+1;
+    for (let f=encabezado+1; f<=ultima; f++) {
+      const marcada = ['A','C','F'].some(col => amarilla(hoja[col+f]));
+      const oculta = hoja['!rows']?.[f-1]?.hidden;
+      if (!pie) {
+        if (oculta || !marcada) continue;
+        if (['total costo','total general'].includes(clave(hoja['A'+f]?.v))) continue;
+        if (!['A','C','F','K'].some(col => texto(hoja[col+f]?.v))) continue;
+      }
       try {
-        const registro = leerFila(hoja,f,XLSX);
+        if (oculta) throw new Error('Muestra la fila oculta antes de conciliar el inventario completo.');
+        const registro = leerFila(hoja,f,XLSX,!!pie,marcada);
         const id = clave(registro.nombre)+'|'+clave(registro.unidad);
         if (vistas.has(id)) throw new Error('El mismo producto y unidad ya aparecen en la fila '+vistas.get(id)+'. Verifica el conteo duplicado.');
         vistas.set(id,f);
@@ -134,7 +193,15 @@ const ConteoFisicoParser = (() => {
     }
     if (errores.length) throw new Error(errores.join('\n'));
     if (!filas.length) throw new Error('No hay productos visibles marcados en amarillo. Usa relleno amarillo sólido en Producto, Existencia o Conteo físico.');
-    return {fecha,fechaHoja:fechaPestana(nombre),filas};
+    const datos = {fecha,fechaHoja:fechaPestana(nombre),filas};
+    if (pie) {
+      const suma = filas.reduce((total,f)=>total+importeExacto(f.valor_excel),0n);
+      const centavos = valor => (valor+50000n)/100000n;
+      if (centavos(suma)!==centavos(pie.total))
+        throw new Error('J'+pie.fila+' · El total del inventario no coincide con la suma de los importes finales.');
+      datos.valoracion = true;
+    }
+    return datos;
   }
 
   return {leer};
